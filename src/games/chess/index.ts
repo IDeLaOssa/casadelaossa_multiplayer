@@ -2,7 +2,7 @@ import type { Move, PieceSymbol, Square } from 'chess.js'
 import type { GameInstance, GameModule, MatchSession } from '../../core/contracts'
 import { createBoard, glyph, pieceName } from './board'
 import { formatClock } from './clock'
-import { CLOCK_TICK_MS, ECHO_TIMEOUT_MS, FLAG_GRACE_MS } from './config'
+import { CLOCK_TICK_MS, ECHO_TIMEOUT_MS, FLAG_GRACE_MS, FLAG_TRUST_MS } from './config'
 import {
   applyEntry, describeOutcome, initialState, other, toMatchResult,
   type ChessMsg, type Color, type Entry,
@@ -186,9 +186,23 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
   }
 
   // ---- mensajes ----
+  /**
+   * Guarda local (logic.ts sigue siendo puro): una bandera del rival contra
+   * mi color con mi reloj aún por encima de FLAG_TRUST_MS no se aplica aquí.
+   * Si era falsa, sigo jugando y mi reporte no coincidirá con el suyo
+   * (disputa). Si era honesta, mi propio reloj llegará a 0 y la cantaré yo.
+   */
+  function distrustedFlag(entry: Entry, from: 'me' | 'opponent'): boolean {
+    if (entry.t !== 'flag' || from !== 'opponent' || entry.side !== me || state.outcome) return false
+    if (displayed(me) <= FLAG_TRUST_MS) return false
+    console.warn('ajedrez: se ignora una bandera del rival con tiempo en el reloj')
+    return true
+  }
+
   const unsubscribe = session.net.onMessage((data, from) => {
     if (destroyed || !data || typeof data !== 'object') return
     const entry = { ...(data as ChessMsg), by: from === 'me' ? me : opp } as Entry
+    if (distrustedFlag(entry, from)) return
     const moves = state.sans.length
     applyEntry(state, entry)
     if (state.sans.length !== moves) {

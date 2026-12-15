@@ -97,5 +97,5 @@ export function createLocalSession(game: GameModule, opts: LocalSessionOptions =
     }
   }
 
-  return { host: session('host'), guest: session('guest'), inject: send }
+  return { host: session('host'), guest: session('guest'), inject: (side, data) => send(data, side) }
 }

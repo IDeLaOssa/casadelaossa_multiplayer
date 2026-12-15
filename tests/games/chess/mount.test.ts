@@ -154,6 +154,36 @@ describe('montaje del ajedrez', () => {
     expect(results).toEqual([{ winner: 'me', reason: 'timeout' }])
   })
 
+  it('ignora una bandera del rival contra mí si mi reloj aún tiene más de 2 s (va a disputa)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const t = setup()
+    vi.advanceTimersByTime(10_000)
+    t.pair.inject('guest', { t: 'flag', side: 'white' }) // falsa: a las blancas les quedan ~4:50
+    // Las negras se creen su propia bandera; las blancas siguen jugando.
+    expect(t.results).toEqual([{ side: 'guest', result: { winner: 'me', reason: 'timeout' } }])
+    expect(t.hostEl.querySelector('.chess-status')!.textContent).toBe('Te toca mover.')
+    sq(t.hostEl, 'e2').click()
+    sq(t.hostEl, 'e4').click()
+    expect(sq(t.hostEl, 'e4').getAttribute('aria-label')).toBe('e4, peón blanco')
+    expect(warn).toHaveBeenCalled()
+    // Tampoco al recargar se acepta.
+    t.host.destroy()
+    const again = document.createElement('div')
+    chessModule.mount(again, t.pair.host)
+    expect(t.results).toHaveLength(1)
+  })
+
+  it('acepta la bandera honesta del rival cuando mi reloj está a 2 s o menos', () => {
+    const results: MatchResult[] = []
+    const pair = createLocalSession(chessModule, { sync: true, onFinish: (_s, r) => results.push(r) })
+    const el = document.createElement('div')
+    chessModule.mount(el, pair.host) // solo blancas
+    vi.advanceTimersByTime(298_500)
+    expect(results).toEqual([])
+    pair.inject('guest', { t: 'flag', side: 'white' })
+    expect(results).toEqual([{ winner: 'opponent', reason: 'timeout' }])
+  })
+
   it('arrastrar: la pieza fantasma va en document.body, fuera del tablero, y se retira al soltar', () => {
     const t = setup()
     const board = t.hostEl.querySelector('.chess-board')!
