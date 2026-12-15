@@ -2,7 +2,7 @@ import type { Move, PieceSymbol, Square } from 'chess.js'
 import type { GameInstance, GameModule, MatchSession } from '../../core/contracts'
 import { createBoard, glyph, pieceName } from './board'
 import { formatClock } from './clock'
-import { CLOCK_TICK_MS, FLAG_GRACE_MS } from './config'
+import { CLOCK_TICK_MS, ECHO_TIMEOUT_MS, FLAG_GRACE_MS } from './config'
 import {
   applyEntry, describeOutcome, initialState, other, toMatchResult,
   type ChessMsg, type Color, type Entry,
@@ -42,6 +42,7 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
   let promotion: { from: Square; to: Square; moves: Move[] } | null = null
   let confirmResign = false
   let timer: ReturnType<typeof setInterval> | null = null
+  let echoTimer: ReturnType<typeof setTimeout> | null = null
 
   // ---- DOM ----
   const root = el('div', 'chess-root')
@@ -79,12 +80,35 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
   const promo = el('div', 'chess-promo')
   promo.setAttribute('role', 'dialog')
   promo.setAttribute('aria-label', 'Elige la pieza de promoción')
+  promo.hidden = true
   boardWrap.append(board.el, promo)
 
   const status = el('p', 'chess-status')
   status.setAttribute('aria-live', 'polite')
   const offerBar = el('div', 'chess-offer')
   const actions = el('div', 'chess-actions')
+  offerBar.append(
+    el('span', undefined, 'Tu rival ofrece tablas.'),
+    button('Aceptar', 'chess-btn', () => send({ t: 'accept-draw' })),
+    button('Rechazar', 'chess-btn ghost', () => send({ t: 'decline-draw' })),
+  )
+  const offerBtn = button('Ofrecer tablas', 'chess-btn ghost', () => send({ t: 'offer-draw' }))
+  const resignBtn = button('Rendirse', 'chess-btn danger', () => {
+    confirmResign = true
+    renderActions()
+    noBtn.focus()
+  })
+  const confirmText = el('span', 'chess-confirm', '¿Seguro que quieres rendirte?')
+  const yesBtn = button('Sí, rendirme', 'chess-btn danger', () => {
+    confirmResign = false
+    send({ t: 'resign' })
+  })
+  const noBtn = button('No', 'chess-btn ghost', () => {
+    confirmResign = false
+    renderActions()
+    resignBtn.focus()
+  })
+  actions.append(offerBtn, resignBtn, confirmText, yesBtn, noBtn)
   const moveList = el('ol', 'chess-moves')
   moveList.setAttribute('aria-label', 'Jugadas')
 
@@ -107,9 +131,20 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
     return state.clock[c]
   }
 
-  function send(msg: ChessMsg) {
-    if (destroyed || state.outcome) return
-    session.net.send(msg)
+  function send(msg: ChessMsg): boolean {
+    if (destroyed || state.outcome) return false
+    try {
+      session.net.send(msg)
+      return true
+    } catch (e) {
+      console.error('ajedrez: no se pudo enviar', e)
+      return false
+    }
+  }
+
+  function clearEchoTimer() {
+    if (echoTimer !== null) clearTimeout(echoTimer)
+    echoTimer = null
   }
 
   function onSquareClick(sq: Square) {
@@ -124,8 +159,8 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
     const moves = state.chess.moves({ square: from, verbose: true }).filter((m) => m.to === to)
     if (moves.length === 0) return
     if (moves.some((m) => m.promotion)) {
-      promotion = { from, to, moves }
       selected = from
+      openPromotion({ from, to, moves })
       return render()
     }
     commit(moves[0]!.san)
@@ -133,9 +168,20 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
 
   function commit(san: string) {
     selected = null
-    promotion = null
+    closePromotion()
     awaitingEcho = true
-    send({ t: 'move', san, spent: Math.max(0, Math.round(now() - turnStartedAt)) })
+    if (send({ t: 'move', san, spent: Math.max(0, Math.round(now() - turnStartedAt)) })) {
+      clearEchoTimer()
+      echoTimer = setTimeout(() => {
+        echoTimer = null
+        if (destroyed || !awaitingEcho) return
+        console.warn('ajedrez: la jugada no ha vuelto por el canal; se desbloquea el tablero')
+        awaitingEcho = false
+        render()
+      }, ECHO_TIMEOUT_MS)
+    } else {
+      awaitingEcho = false
+    }
     render()
   }
 
@@ -152,9 +198,10 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
       flagSent = false
       oppZeroSince = null
       selected = null
-      promotion = null
+      closePromotion()
     }
     if (entry.t === 'move' && from === 'me') awaitingEcho = false
+    if (!awaitingEcho) clearEchoTimer()
     if (!replaying) update()
   })
   replaying = false
@@ -164,6 +211,7 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
     if (state.outcome && !finished) {
       finished = true
       stopTimer()
+      clearEchoTimer()
       session.finish(toMatchResult(state.outcome, me))
     }
     render()
@@ -225,17 +273,15 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
     }
     board.render(view)
     renderClocks()
-    renderPromotion()
     renderStatus()
     renderActions()
     renderMoves()
   }
 
-  function renderPromotion() {
+  /** El selector se construye y enfoca solo al abrirse; los repintados no tocan el foco. */
+  function openPromotion(p: NonNullable<typeof promotion>) {
+    promotion = p
     promo.replaceChildren()
-    promo.hidden = !promotion
-    if (!promotion) return
-    const p = promotion
     promo.append(el('p', 'chess-promo-title', 'Promocionar a'))
     const row = el('div', 'chess-promo-row')
     for (const type of ['q', 'r', 'b', 'n'] as PieceSymbol[]) {
@@ -246,11 +292,18 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
       row.append(b)
     }
     promo.append(row, button('Cancelar', 'chess-btn ghost', () => {
-      promotion = null
+      closePromotion()
       selected = null
       render()
     }))
+    promo.hidden = false
     ;(row.firstElementChild as HTMLElement | null)?.focus()
+  }
+
+  function closePromotion() {
+    promotion = null
+    promo.hidden = true
+    promo.replaceChildren()
   }
 
   function renderStatus() {
@@ -261,36 +314,14 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
   }
 
   function renderActions() {
-    offerBar.replaceChildren()
-    actions.replaceChildren()
-    if (state.outcome) return
-    if (state.pendingOffer === opp) {
-      offerBar.append(
-        el('span', undefined, 'Tu rival ofrece tablas.'),
-        button('Aceptar', 'chess-btn', () => send({ t: 'accept-draw' })),
-        button('Rechazar', 'chess-btn ghost', () => send({ t: 'decline-draw' })),
-      )
-    }
-    if (confirmResign) {
-      actions.append(
-        el('span', 'chess-confirm', '¿Seguro que quieres rendirte?'),
-        button('Sí, rendirme', 'chess-btn danger', () => {
-          confirmResign = false
-          send({ t: 'resign' })
-        }),
-        button('No', 'chess-btn ghost', () => {
-          confirmResign = false
-          render()
-        }),
-      )
-      return
-    }
-    const offer = button(state.pendingOffer === me ? 'Tablas ofrecidas' : 'Ofrecer tablas', 'chess-btn ghost', () => send({ t: 'offer-draw' }))
-    offer.disabled = state.pendingOffer !== null
-    actions.append(offer, button('Rendirse', 'chess-btn danger', () => {
-      confirmResign = true
-      render()
-    }))
+    const over = !!state.outcome
+    offerBar.hidden = over || state.pendingOffer !== opp
+    actions.hidden = over
+    if (over) return
+    for (const e of [resignBtn, offerBtn]) e.hidden = confirmResign
+    for (const e of [confirmText, yesBtn, noBtn]) e.hidden = !confirmResign
+    offerBtn.textContent = state.pendingOffer === me ? 'Tablas ofrecidas' : 'Ofrecer tablas'
+    offerBtn.disabled = state.pendingOffer !== null
   }
 
   function renderMoves() {
@@ -314,6 +345,7 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
       destroyed = true
       unsubscribe()
       stopTimer()
+      clearEchoTimer()
       board.destroy()
       root.remove()
     },

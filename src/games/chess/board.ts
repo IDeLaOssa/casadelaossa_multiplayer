@@ -73,7 +73,7 @@ export function createBoard(orientation: Color, h: BoardHandlers): Board {
   }
 
   let view: BoardView | null = null
-  let drag: { from: Square; id: number; x: number; y: number; ghost: HTMLElement | null } | null = null
+  let drag: { from: Square; id: number; x: number; y: number; ghost: HTMLElement | null; half: number } | null = null
   let dragEndedAt = -Infinity
 
   const squareFrom = (t: EventTarget | null): Square | null => {
@@ -91,7 +91,7 @@ export function createBoard(orientation: Color, h: BoardHandlers): Board {
     if (e.button !== 0 || drag) return
     const sq = squareFrom(e.target)
     if (!sq || !view?.draggable(sq)) return
-    drag = { from: sq, id: e.pointerId, x: e.clientX, y: e.clientY, ghost: null }
+    drag = { from: sq, id: e.pointerId, x: e.clientX, y: e.clientY, ghost: null, half: 0 }
   }
 
   const onMove = (e: PointerEvent) => {
@@ -99,20 +99,31 @@ export function createBoard(orientation: Color, h: BoardHandlers): Board {
     if (!drag.ghost) {
       if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < DRAG_THRESHOLD) return
       const src = squares.get(drag.from)!
-      const g = document.createElement('span')
-      g.className = 'chess-ghost'
+      const piece = src.querySelector('.chess-piece')!
+      const size = src.getBoundingClientRect().width
+      // Capa en document.body: el tablero (overflow/contención) no puede ser su bloque contenedor.
+      const g = document.createElement('div')
+      g.className = 'chess-root chess-drag-layer'
       g.setAttribute('aria-hidden', 'true')
-      g.textContent = src.querySelector('.chess-piece')!.textContent
-      g.classList.add(...[...src.querySelector('.chess-piece')!.classList].filter((c) => c !== 'chess-piece'))
-      g.style.width = g.style.height = `${src.getBoundingClientRect().width}px`
-      el.append(g)
+      Object.assign(g.style, {
+        position: 'fixed', left: '0px', top: '0px', width: `${size}px`, height: `${size}px`,
+        margin: '0', padding: '0', zIndex: '1000', pointerEvents: 'none',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+      })
+      const glyphEl = document.createElement('span')
+      glyphEl.className = `chess-ghost ${[...piece.classList].filter((c) => c !== 'chess-piece').join(' ')}`
+      glyphEl.textContent = piece.textContent
+      glyphEl.style.fontSize = `${Math.round(size * 0.74)}px`
+      g.append(glyphEl)
+      document.body.append(g)
       drag.ghost = g
+      drag.half = size / 2
       src.classList.add('dragging')
       el.setPointerCapture?.(e.pointerId)
       h.onDragStart(drag.from)
     }
     e.preventDefault()
-    const half = drag.ghost.offsetWidth / 2
+    const half = drag.half
     drag.ghost.style.left = `${e.clientX - half}px`
     drag.ghost.style.top = `${e.clientY - half}px`
   }

@@ -113,8 +113,8 @@
 .chess-root .chess-sq:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; z-index: 1; }
 .chess-root .chess-sq.dragging .chess-piece { opacity: 0.25; }
 
-.chess-root .chess-piece,
-.chess-root .chess-ghost {
+.chess-root .chess-ghost { line-height: 1; font-family: 'Segoe UI Symbol', 'Noto Sans Symbols 2', 'DejaVu Sans', 'Apple Symbols', serif; }
+.chess-root .chess-piece {
   font-size: clamp(22px, 8.2cqw, 56px);
   line-height: 1;
   pointer-events: none;
@@ -136,14 +136,8 @@
   text-shadow: 0 1px 1px rgba(255, 255, 255, 0.25);
 }
 
-.chess-root .chess-ghost {
-  position: fixed;
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: clamp(26px, 9cqw, 64px);
-}
+/* Capa del arrastre: va en document.body (ver board.ts); tamaño en px desde JS. */
+.chess-root.chess-drag-layer { gap: 0; }
 
 .chess-root .chess-coord {
   position: absolute;
@@ -199,8 +193,6 @@
 }
 .chess-root .chess-status.over { background: var(--accent); color: #1a1a1a; font-weight: 700; }
 
-.chess-root .chess-offer:empty,
-.chess-root .chess-actions:empty { display: none; }
 .chess-root .chess-offer,
 .chess-root .chess-actions {
   display: flex;
@@ -239,3 +231,4 @@
 .chess-root .chess-moves:empty { display: none; }
 .chess-root .chess-moves li { display: grid; grid-template-columns: 1fr 1fr; color: var(--muted); }
 .chess-root .chess-moves li span { color: var(--ink); }
+.chess-root [hidden] { display: none !important; }

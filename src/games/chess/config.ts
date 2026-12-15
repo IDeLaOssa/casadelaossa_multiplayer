@@ -5,3 +5,5 @@ export const INCREMENT_MS = 3_000
 export const FLAG_GRACE_MS = 2_000
 /** Cada cuánto se repinta el reloj. */
 export const CLOCK_TICK_MS = 100
+/** Si una jugada enviada no vuelve por el canal en este tiempo, se desbloquea el tablero. */
+export const ECHO_TIMEOUT_MS = 10_000

@@ -154,6 +154,79 @@ describe('montaje del ajedrez', () => {
     expect(results).toEqual([{ winner: 'me', reason: 'timeout' }])
   })
 
+  it('arrastrar: la pieza fantasma va en document.body, fuera del tablero, y se retira al soltar', () => {
+    const t = setup()
+    const board = t.hostEl.querySelector('.chess-board')!
+    const pe = (type: string, target: Element, x: number, y: number) =>
+      target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: x, clientY: y }))
+    pe('pointerdown', sq(t.hostEl, 'e2'), 10, 10)
+    pe('pointermove', board, 40, 40)
+    const layer = document.querySelector('.chess-drag-layer') as HTMLElement
+    expect(layer.parentElement).toBe(document.body)
+    expect(board.contains(layer)).toBe(false)
+    expect(layer.querySelector('.chess-ghost')!.classList.contains('w')).toBe(true)
+    expect(layer.style.position).toBe('fixed')
+    pe('pointerup', board, 40, 40)
+    expect(document.querySelector('.chess-drag-layer')).toBeNull()
+    // destroy a mitad de un arrastre también la retira
+    pe('pointerdown', sq(t.hostEl, 'd2'), 10, 10)
+    pe('pointermove', board, 40, 40)
+    expect(document.querySelector('.chess-drag-layer')).not.toBeNull()
+    t.host.destroy()
+    expect(document.querySelector('.chess-drag-layer')).toBeNull()
+  })
+
+  it('si la jugada no vuelve por el canal, se desbloquea a los 10 s', () => {
+    const pair = createLocalSession(chessModule, { sync: true })
+    pair.host.net.send = () => {} // se pierde
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const el = document.createElement('div')
+    chessModule.mount(el, pair.host)
+    sq(el, 'e2').click()
+    sq(el, 'e4').click()
+    sq(el, 'd2').click()
+    expect(sq(el, 'd2').classList.contains('selected')).toBe(false) // bloqueado
+    vi.advanceTimersByTime(10_000)
+    expect(warn).toHaveBeenCalled()
+    sq(el, 'd2').click()
+    expect(sq(el, 'd2').classList.contains('selected')).toBe(true)
+    warn.mockRestore()
+  })
+
+  it('si send lanza, no se queda bloqueado', () => {
+    const pair = createLocalSession(chessModule, { sync: true })
+    pair.host.net.send = () => { throw new Error('red') }
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const el = document.createElement('div')
+    chessModule.mount(el, pair.host)
+    sq(el, 'e2').click()
+    sq(el, 'e4').click()
+    sq(el, 'd2').click()
+    expect(sq(el, 'd2').classList.contains('selected')).toBe(true)
+    expect(vi.getTimerCount()).toBe(1) // solo el reloj
+    err.mockRestore()
+  })
+
+  it('los mensajes entrantes no roban el foco (botones y selector de promoción)', () => {
+    const t = setup()
+    const offer = btn(t.guestEl, 'Ofrecer tablas')
+    offer.focus()
+    t.pair.host.net.send({ t: 'move', san: 'e4', spent: 1 })
+    t.pair.host.net.send({ t: 'offer-draw' })
+    expect(document.activeElement).toBe(offer)
+    // promoción
+    const seq = ['h4', 'g5', 'hxg5', 'h6', 'gxh6', 'a6', 'h7', 'a5']
+    const u = setup()
+    seq.forEach((san, i) => (i % 2 === 0 ? u.pair.host : u.pair.guest).net.send({ t: 'move', san, spent: 100 }))
+    sq(u.hostEl, 'h7').click()
+    sq(u.hostEl, 'g8').click()
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('dama blanca')
+    const cancel = btn(u.hostEl, 'Cancelar')
+    cancel.focus()
+    u.pair.guest.net.send({ t: 'offer-draw' })
+    expect(document.activeElement).toBe(cancel)
+  })
+
   it('destroy() vacía el contenedor y no deja oyentes ni temporizadores', () => {
     const t = setup()
     expect(t.active()).toBe(2)
