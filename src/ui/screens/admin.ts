@@ -1,4 +1,14 @@
-import { annulMatch, getAllowlist, resetAvatar, resolveDisputed, saveAllowlist, watchDisputed } from '../../core/admin'
+import {
+  annulMatch,
+  getAllowlist,
+  resetAvatar,
+  resolveDisputed,
+  saveAllowlist,
+  stuckMatches,
+  watchDisputed,
+  watchStuckCandidates,
+  type MatchWithId,
+} from '../../core/admin'
 import type { MatchDoc, UserDoc } from '../../core/types'
 import { watchUsers } from '../../core/users'
 import { gameName } from '../catalog'
@@ -168,6 +178,52 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
   }
   paintDisputes()
 
+  // ---- partidas atascadas ----
+  let candidates: MatchWithId[] = []
+  const stuckList = h('div', { class: 'disputes stuck' })
+  const paintStuck = (): void => {
+    const list = stuckMatches(candidates)
+    if (list.length === 0) {
+      stuckList.replaceChildren(h('p', { class: 'fine' }, 'No hay partidas atascadas.'))
+      return
+    }
+    stuckList.replaceChildren(
+      ...list.map((m) => {
+        const [p0, p1] = m.players
+        const status = h('p', { class: 'form-status', role: 'status' })
+        const what =
+          m.status === 'active'
+            ? `Activa desde ${m.createdAt?.toDate ? dateFmt.format(m.createdAt.toDate()) : '¿?'}`
+            : 'Terminada, sin ELO aplicado'
+        const annul = h('button', { class: 'btn btn-ghost btn-small', type: 'button' }, 'Anular')
+        annul.addEventListener('click', async () => {
+          const ok = await confirmDialog('¿Anular la partida?', `${gameName(m.game)}: ${nameOf(p0)} contra ${nameOf(p1)}. No contará para el ELO.`, 'Anular')
+          if (!ok || disposed) return
+          annul.disabled = true
+          status.textContent = 'Guardando…'
+          try {
+            await annulMatch(m.id)
+          } catch (err) {
+            console.error('admin: no se pudo anular', err)
+            status.textContent = 'No se ha podido. Vuelve a intentarlo.'
+            annul.disabled = false
+          }
+        })
+        return h(
+          'article',
+          { class: 'dispute', 'data-match': m.id },
+          h('h3', {}, `${gameName(m.game)} · ${nameOf(p0)} contra ${nameOf(p1)}`),
+          h('p', { class: 'fine' }, what),
+          h('div', { class: 'row-actions' }, annul),
+          status,
+        )
+      }),
+    )
+  }
+  paintStuck()
+  // Una activa pasa a atascada con el tiempo, sin que cambie nada en Firestore.
+  const stuckTicker = setInterval(paintStuck, 60_000)
+
   container.replaceChildren(
     h(
       'main',
@@ -177,6 +233,13 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
         'div',
         { class: 'admin-layout' },
         h('section', { class: 'panel', 'aria-labelledby': 'adm-disputes' }, h('h2', { id: 'adm-disputes' }, 'Partidas en disputa'), disputeList),
+        h(
+          'section',
+          { class: 'panel', 'aria-labelledby': 'adm-stuck' },
+          h('h2', { id: 'adm-stuck' }, 'Partidas atascadas'),
+          h('p', { class: 'fine' }, 'Activas desde hace más de 1 hora o terminadas sin ELO aplicado.'),
+          stuckList,
+        ),
         h('section', { class: 'panel', 'aria-labelledby': 'adm-allow' }, h('h2', { id: 'adm-allow' }, 'Lista blanca'), allowForm),
         h('section', { class: 'panel', 'aria-labelledby': 'adm-avatars' }, h('h2', { id: 'adm-avatars' }, 'Avatares'), avatarList),
       ),
@@ -188,6 +251,11 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
     for (const u of list) users.set(u.uid, u)
     paintUsers()
     paintDisputes()
+    paintStuck()
+  })
+  const unStuck = watchStuckCandidates((list) => {
+    candidates = list
+    paintStuck()
   })
   const unDisputed = watchDisputed((list) => {
     disputed = list
@@ -197,5 +265,7 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
     disposed = true
     unUsers()
     unDisputed()
+    unStuck()
+    clearInterval(stuckTicker)
   }
 }

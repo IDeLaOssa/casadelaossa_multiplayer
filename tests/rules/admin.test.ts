@@ -1,7 +1,7 @@
 import { get, ref } from 'firebase/database';
-import { doc, getDoc, writeBatch } from 'firebase/firestore';
+import { Timestamp, doc, getDoc, writeBatch } from 'firebase/firestore';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { annulMatch, getAllowlist, mirrorKey, resetAvatar, resolveDisputed, saveAllowlist, watchDisputed } from '../../src/core/admin';
+import { STUCK_ACTIVE_MS, annulMatch, getAllowlist, mirrorKey, resetAvatar, resolveDisputed, saveAllowlist, stuckMatches, watchDisputed, watchStuckCandidates } from '../../src/core/admin';
 import { acceptChallenge, cancelChallenge, getChallenge, sendChallenge } from '../../src/core/challenges';
 import { applyMatchElo, listMatchesOf, reportResult, watchActiveMatches } from '../../src/core/matches';
 import type { FirebaseHandles } from '../../src/core/firebase';
@@ -167,6 +167,19 @@ describe('annulMatch', () => {
     expect((await userOf(admin, alice.uid)).ratings).toEqual({});
   });
 
+  it('el admin anula una partida terminada que nadie aplicó (finished) sin tocar el ELO', async () => {
+    const cid = await sendChallenge(bob.uid, 'chess', {}, alice.fb);
+    const mid = await acceptChallenge(cid, bob.fb);
+    await seedDoc(`matches/${mid}`, {
+      ...(await matchOf(admin, mid)),
+      status: 'finished',
+      reports: { [alice.uid]: { winner: alice.uid, reason: 'normal' }, [bob.uid]: { winner: alice.uid, reason: 'normal' } },
+    });
+    await annulMatch(mid, admin.fb);
+    expect((await matchOf(admin, mid)).status).toBe('annulled');
+    expect((await userOf(admin, alice.uid)).ratings).toEqual({});
+  });
+
   it('un no admin no puede anular', async () => {
     const mid = await disputedMatch();
     await expect(annulMatch(mid, bob.fb)).rejects.toMatchObject({ code: 'permission-denied' });
@@ -188,6 +201,35 @@ describe('listMatchesOf', () => {
     expect(list.map((m) => m.id)).toEqual([ids[2], ids[1]]);
     expect(list[0].players).toEqual([alice.uid, bob.uid]);
     expect(await listMatchesOf(admin.uid, 20, admin.fb)).toEqual([]);
+  });
+});
+
+describe('partidas atascadas', () => {
+  const ts = (ms: number) => Timestamp.fromMillis(ms);
+  it('stuckMatches: activas de hace más de 1 h y terminadas sin aplicar (no las recién terminadas)', () => {
+    const now = 10 * 3_600_000;
+    const m = (id: string, status: string, createdAt: number, finishedAt: number | null = null) =>
+      ({ id, status, createdAt: ts(createdAt), finishedAt: finishedAt === null ? null : ts(finishedAt) }) as unknown as MatchDoc & { id: string };
+    const list = [
+      m('nueva', 'active', now - 60_000),
+      m('vieja', 'active', now - STUCK_ACTIVE_MS - 1),
+      m('fin-reciente', 'finished', now - 120_000, now - 5_000),
+      m('fin-viejo', 'finished', now - 3_600_000, now - 3_000_000),
+      m('disputa', 'disputed', 0),
+    ];
+    expect(stuckMatches(list, now).map((x) => x.id)).toEqual(['vieja', 'fin-viejo']);
+  });
+
+  it('watchStuckCandidates entrega activas y terminadas; el admin las puede anular', async () => {
+    let seen: Array<{ id: string; status: string }> = [];
+    const stop = watchStuckCandidates((list) => (seen = list), admin.fb);
+    const cid = await sendChallenge(bob.uid, 'chess', {}, alice.fb);
+    const mid = await acceptChallenge(cid, bob.fb);
+    await seedDoc(`matches/${mid}`, { ...(await matchOf(admin, mid)), createdAt: ts(Date.now() - 2 * 3_600_000) });
+    await until(() => stuckMatches(seen as never, Date.now()).map((m) => m.id), (ids) => ids.includes(mid));
+    await annulMatch(mid, admin.fb);
+    await until(() => seen.map((m) => m.id), (ids) => !ids.includes(mid));
+    stop();
   });
 });
 

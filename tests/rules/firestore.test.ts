@@ -646,15 +646,18 @@ describe('matches: administración', () => {
     await assertFails(updateDoc(doc(db('alice'), 'matches/m1'), { status: 'applied', eloDelta: { alice: 20, bob: -20 } }));
     await assertFails(updateDoc(doc(db('alice'), 'matches/m1'), { status: 'annulled' }));
   });
-  it('el admin anula partidas activas o en disputa, no las aplicadas', async () => {
+  it('el admin anula partidas activas, en disputa o terminadas sin aplicar; no las aplicadas', async () => {
     await seed(async (d) => {
       await setDoc(doc(d, 'matches/a'), matchDoc());
       await setDoc(doc(d, 'matches/b'), matchDoc({ status: 'disputed' }));
       await setDoc(doc(d, 'matches/c'), matchDoc({ status: 'applied', eloDelta: { alice: 1, bob: -1 } }));
+      await setDoc(doc(d, 'matches/f'), matchDoc({ status: 'finished', reports: { alice: winAlice, bob: winAlice }, finishedAt: Timestamp.now() }));
     });
     await assertSucceeds(updateDoc(doc(db('root'), 'matches/a'), { status: 'annulled' }));
     await assertSucceeds(updateDoc(doc(db('root'), 'matches/b'), { status: 'annulled' }));
     await assertFails(updateDoc(doc(db('root'), 'matches/c'), { status: 'annulled' }));
+    await assertFails(updateDoc(doc(db('alice'), 'matches/f'), { status: 'annulled' }));
+    await assertSucceeds(updateDoc(doc(db('root'), 'matches/f'), { status: 'annulled', finishedAt: serverTimestamp() }));
   });
   it('el admin no puede tocar ratings sin una disputa resuelta', async () => {
     await assertFails(

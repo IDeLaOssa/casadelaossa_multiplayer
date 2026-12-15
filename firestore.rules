@@ -375,9 +375,11 @@ service cloud.firestore {
         && getAfter(userPath(p1)).data.lastMatchId == mid;
     }
 
+    // El admin anula (no cuenta para el ELO) una partida activa, en disputa
+    // o terminada que nadie llegó a aplicar (escape para partidas atascadas).
     function adminAnnul() {
       return isAdmin()
-        && resource.data.status in ['active', 'disputed']
+        && resource.data.status in ['active', 'disputed', 'finished']
         && request.resource.data.status == 'annulled'
         && changed().hasOnly(['status', 'finishedAt'])
         && (!('finishedAt' in changed()) || request.resource.data.finishedAt == request.time);

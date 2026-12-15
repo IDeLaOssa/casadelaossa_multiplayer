@@ -16,7 +16,10 @@ import type { Allowlist } from './auth'
 import { applyResult } from './elo'
 import { listenError } from './listen-error'
 import { getDefaultFirebase, type FirebaseHandles } from './firebase'
+import type { MatchWithId } from './matches'
 import type { MatchDoc, UserDoc } from './types'
+
+export type { MatchWithId }
 import { ratingOf } from './users'
 
 const clean = (list: string[]): string[] => {
@@ -131,7 +134,36 @@ export async function resolveDisputed(
   })
 }
 
-/** Anula una partida activa o en disputa: no cuenta para el ELO. */
+/** Una partida activa más antigua que esto se considera atascada. */
+export const STUCK_ACTIVE_MS = 60 * 60_000
+/** Una terminada sin aplicar se considera atascada pasado este margen (lo normal es aplicarla al momento). */
+export const STUCK_FINISHED_MS = 60_000
+
+/** De las candidatas, las atascadas a `now`: activas de hace más de 1 h y terminadas sin aplicar. La más antigua primero. */
+export function stuckMatches(list: MatchWithId[], now: number = Date.now()): MatchWithId[] {
+  return list
+    .filter((m) => {
+      if (m.status === 'active') return (m.createdAt?.toMillis() ?? 0) < now - STUCK_ACTIVE_MS
+      if (m.status === 'finished') return (m.finishedAt?.toMillis() ?? 0) < now - STUCK_FINISHED_MS
+      return false
+    })
+    .sort((a, b) => (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0))
+}
+
+/**
+ * Partidas activas o terminadas sin aplicar (candidatas a atascadas; filtrar
+ * con stuckMatches). Un solo campo con `in`: no necesita índice compuesto.
+ */
+export function watchStuckCandidates(cb: (list: MatchWithId[]) => void, fb: FirebaseHandles = getDefaultFirebase()): () => void {
+  const q = query(collection(fb.db, 'matches'), where('status', 'in', ['active', 'finished']))
+  return onSnapshot(
+    q,
+    (snap) => cb(snap.docs.map((d) => ({ ...(d.data() as MatchDoc), id: d.id }))),
+    listenError('partidas atascadas'),
+  )
+}
+
+/** Anula una partida activa, en disputa o terminada sin aplicar: no cuenta para el ELO. */
 export async function annulMatch(matchId: string, fb: FirebaseHandles = getDefaultFirebase()): Promise<void> {
   await updateDoc(doc(fb.db, 'matches', matchId), { status: 'annulled', finishedAt: serverTimestamp() })
 }
