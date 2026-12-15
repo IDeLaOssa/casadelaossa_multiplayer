@@ -1,11 +1,16 @@
 import { initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
-import { get, goOffline, ref } from 'firebase/database';
+import { get, goOffline, ref, set, type Database } from 'firebase/database';
 import { deleteApp } from 'firebase/app';
 import { doc, setDoc } from 'firebase/firestore';
 import { createFirebase, type FirebaseHandles } from '../../../src/core/firebase';
 
 const PROJECT_ID = 'casadelaossa-multiplayer';
+/** Espacio de nombres de RTDB que usa la app (el de databaseURL), distinto del que usa por defecto el entorno de pruebas. */
+const APP_RTDB_URL = 'http://127.0.0.1:9000/?ns=casadelaossa-multiplayer-default-rtdb';
+
+/** Clave del espejo de la lista blanca en RTDB (igual que src/core/admin.ts). */
+const mirrorKey = (email: string) => email.trim().toLowerCase().replaceAll('.', ',');
 
 let envPromise: Promise<RulesTestEnvironment> | null = null;
 let scope = 0; // cada resetEmulators() abre un ámbito nuevo: mismos correos, uids nuevos
@@ -68,15 +73,32 @@ export async function signInTestUser(name: string, email: string): Promise<Fireb
   return fb;
 }
 
-/** Escribe config/allowlist saltándose las reglas. */
+/**
+ * Escribe config/allowlist y su espejo en RTDB (allowlist/{clave}: true y
+ * admins/{clave}: true) saltándose las reglas.
+ */
 export async function seedAllowlist(emails: string[], admins: string[] = []): Promise<void> {
   const env = await getEnv();
+  const toMap = (list: string[]) => (list.length ? Object.fromEntries(list.map((e) => [mirrorKey(e), true])) : null);
   await env.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(doc(ctx.firestore(), 'config', 'allowlist'), {
       emails: emails.map((e) => e.toLowerCase()),
       admins: admins.map((e) => e.toLowerCase()),
     });
+    const db = ctx.database(APP_RTDB_URL) as unknown as Database;
+    await set(ref(db, 'allowlist'), toMap(emails));
+    await set(ref(db, 'admins'), toMap(admins));
   });
+}
+
+/** Lee un nodo de la RTDB de la app saltándose las reglas. */
+export async function readRtdb(path: string): Promise<unknown> {
+  const env = await getEnv();
+  let out: unknown = null;
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    out = (await get(ref(ctx.database(APP_RTDB_URL) as unknown as Database, path))).val();
+  });
+  return out;
 }
 
 /** Escribe un documento saltándose las reglas (para preparar estados imposibles de crear desde el cliente). */
@@ -93,6 +115,9 @@ export async function resetEmulators(): Promise<void> {
   const env = await getEnv();
   await env.clearFirestore();
   await env.clearDatabase();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await set(ref(ctx.database(APP_RTDB_URL) as unknown as Database, '/'), null);
+  });
   // Borra también las cuentas del emulador de Auth: cada test empieza con uids nuevos.
   await fetch(`http://127.0.0.1:9099/emulator/v1/projects/${PROJECT_ID}/accounts`, { method: 'DELETE' });
 }

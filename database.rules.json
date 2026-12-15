@@ -3,9 +3,9 @@
     ".read": false,
     ".write": false,
     "status": {
-      ".read": "auth != null && auth.token.email_verified === true",
+      ".read": "auth != null && auth.token.email_verified === true && root.child('allowlist').child(auth.token.email.toLowerCase().replace('.', ',')).exists()",
       "$uid": {
-        ".write": "auth != null && auth.token.email_verified === true && auth.uid === $uid",
+        ".write": "auth != null && auth.token.email_verified === true && auth.uid === $uid && root.child('allowlist').child(auth.token.email.toLowerCase().replace('.', ',')).exists()",
         "state": {
           ".validate": "newData.isString() && newData.val().matches(/^(online|playing|offline)$/)"
         },
@@ -20,6 +20,20 @@
         "$other": {
           ".validate": false
         }
+      }
+    },
+    "allowlist": {
+      ".read": "auth != null && auth.token.email_verified === true && root.child('allowlist').child(auth.token.email.toLowerCase().replace('.', ',')).exists()",
+      ".write": "auth != null && auth.token.email_verified === true && root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).exists()",
+      "$key": {
+        ".validate": "$key.length <= 254 && newData.isBoolean() && newData.val() === true"
+      }
+    },
+    "admins": {
+      ".read": "auth != null && auth.token.email_verified === true && root.child('allowlist').child(auth.token.email.toLowerCase().replace('.', ',')).exists()",
+      ".write": "auth != null && auth.token.email_verified === true && root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).exists()",
+      "$key": {
+        ".validate": "$key.length <= 254 && newData.isBoolean() && newData.val() === true"
       }
     }
   }

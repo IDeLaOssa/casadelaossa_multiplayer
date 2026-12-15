@@ -11,6 +11,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore'
+import { ref, set } from 'firebase/database'
 import type { Allowlist } from './auth'
 import { applyResult } from './elo'
 import { listenError } from './listen-error'
@@ -28,9 +29,26 @@ const clean = (list: string[]): string[] => {
 }
 
 /**
+ * Clave de un correo en el espejo de RTDB (las claves no admiten '.'): en
+ * minúsculas y con todos los '.' cambiados por ','. Las reglas de
+ * database.rules.json calculan lo mismo con email.toLowerCase().replace('.', ',').
+ */
+export function mirrorKey(email: string): string {
+  return email.trim().toLowerCase().replaceAll('.', ',')
+}
+
+const mirrorOf = (list: string[]): Record<string, true> | null =>
+  list.length ? Object.fromEntries(list.map((e) => [mirrorKey(e), true as const])) : null
+
+/**
  * Guarda config/allowlist: correos en minúsculas, sin duplicados; todo admin
  * está también en emails. Lanza Error('self-removal') si el admin que guarda
  * se quitaría a sí mismo (perdería el acceso a esta pantalla).
+ *
+ * Después escribe el espejo de RTDB (allowlist/{clave}: true y
+ * admins/{clave}: true, nodos enteros), que es lo que permite leer y escribir
+ * la presencia. Si falla, lanza Error('mirror-failed') (Firestore ya está
+ * guardado; basta con volver a guardar).
  */
 export async function saveAllowlist(
   emails: string[],
@@ -42,6 +60,13 @@ export async function saveAllowlist(
   const me = fb.auth.currentUser?.email?.trim().toLowerCase()
   if (me && !a.includes(me)) throw new Error('self-removal')
   await setDoc(doc(fb.db, 'config', 'allowlist'), { emails: e, admins: a })
+  try {
+    await set(ref(fb.rtdb, 'allowlist'), mirrorOf(e))
+    await set(ref(fb.rtdb, 'admins'), mirrorOf(a))
+  } catch (err) {
+    console.error('admin: no se pudo actualizar el espejo de la lista en Realtime Database', err)
+    throw new Error('mirror-failed')
+  }
   return { emails: e, admins: a }
 }
 

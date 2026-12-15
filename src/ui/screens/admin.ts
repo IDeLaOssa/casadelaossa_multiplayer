@@ -77,7 +77,9 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
       alStatus.textContent =
         err instanceof Error && err.message === 'self-removal'
           ? 'No puedes quitarte a ti mismo de la lista ni de los administradores.'
-          : 'No se ha podido guardar.'
+          : err instanceof Error && err.message === 'mirror-failed'
+            ? 'Lista guardada, pero no se ha podido copiar a la base de presencia. Vuelve a guardar; si sigue fallando, revisa que tu correo esté en «admins» de Realtime Database.'
+            : 'No se ha podido guardar.'
     } finally {
       save.disabled = false
     }

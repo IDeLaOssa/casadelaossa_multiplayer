@@ -1,12 +1,13 @@
+import { get, ref } from 'firebase/database';
 import { doc, getDoc, writeBatch } from 'firebase/firestore';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { annulMatch, getAllowlist, resetAvatar, resolveDisputed, saveAllowlist, watchDisputed } from '../../src/core/admin';
+import { annulMatch, getAllowlist, mirrorKey, resetAvatar, resolveDisputed, saveAllowlist, watchDisputed } from '../../src/core/admin';
 import { acceptChallenge, cancelChallenge, getChallenge, sendChallenge } from '../../src/core/challenges';
 import { applyMatchElo, listMatchesOf, reportResult, watchActiveMatches } from '../../src/core/matches';
 import type { FirebaseHandles } from '../../src/core/firebase';
 import type { MatchDoc, UserDoc } from '../../src/core/types';
 import { ensureUserDoc, saveAvatar } from '../../src/core/users';
-import { cleanupEmulators, resetEmulators, seedAllowlist, seedDoc, signInTestUser, teardownApps, until } from './helpers/emulator-users';
+import { cleanupEmulators, readRtdb, resetEmulators, seedAllowlist, seedDoc, signInTestUser, teardownApps, until } from './helpers/emulator-users';
 
 let appSeq = 0;
 type P = { fb: FirebaseHandles; uid: string };
@@ -61,6 +62,22 @@ describe('saveAllowlist', () => {
 
   it('un no admin no puede', async () => {
     await expect(saveAllowlist(['alice@test.com'], ['alice@test.com'], alice.fb)).rejects.toMatchObject({ code: 'permission-denied' });
+  });
+
+  it('mirrorKey: minúsculas y todos los puntos cambiados por comas', () => {
+    expect(mirrorKey(' Ana.Maria.Lopez@Mail.Example.com ')).toBe('ana,maria,lopez@mail,example,com');
+  });
+
+  it('escribe también el espejo de RTDB (nodos enteros) para gatear la presencia', async () => {
+    await saveAllowlist(['admin@test.com', 'Carol.X@Test.com'], ['admin@test.com', 'boss@test.com'], admin.fb);
+    expect(await readRtdb('allowlist')).toEqual({
+      'admin@test,com': true,
+      'carol,x@test,com': true,
+      'boss@test,com': true,
+    });
+    expect(await readRtdb('admins')).toEqual({ 'admin@test,com': true, 'boss@test,com': true });
+    // alice y bob ya no están en el espejo: fuera también de la presencia.
+    await expect(get(ref(alice.fb.rtdb, 'status'))).rejects.toThrow();
   });
 });
 
