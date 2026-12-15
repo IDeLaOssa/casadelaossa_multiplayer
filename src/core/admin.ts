@@ -1,4 +1,17 @@
-import { FieldPath, doc, runTransaction, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore'
+import {
+  FieldPath,
+  collection,
+  doc,
+  getDoc,
+  onSnapshot,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore'
+import type { Allowlist } from './auth'
 import { applyResult } from './elo'
 import { getDefaultFirebase, type FirebaseHandles } from './firebase'
 import type { MatchDoc, UserDoc } from './types'
@@ -23,6 +36,25 @@ export async function saveAllowlist(
   const e = clean([...emails, ...a])
   await setDoc(doc(fb.db, 'config', 'allowlist'), { emails: e, admins: a })
   return { emails: e, admins: a }
+}
+
+/** Lee config/allowlist (vacía si no existe). */
+export async function getAllowlist(fb: FirebaseHandles = getDefaultFirebase()): Promise<Allowlist> {
+  const d = (await getDoc(doc(fb.db, 'config', 'allowlist'))).data() as Partial<Allowlist> | undefined
+  return { emails: d?.emails ?? [], admins: d?.admins ?? [] }
+}
+
+/** Partidas en disputa, la más antigua primero. */
+export function watchDisputed(
+  cb: (list: Array<MatchDoc & { id: string }>) => void,
+  fb: FirebaseHandles = getDefaultFirebase(),
+): () => void {
+  const q = query(collection(fb.db, 'matches'), where('status', '==', 'disputed'))
+  return onSnapshot(q, (snap) => {
+    const list = snap.docs.map((d) => ({ ...(d.data() as MatchDoc), id: d.id }))
+    list.sort((a, b) => (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0))
+    cb(list)
+  })
 }
 
 /** Deja el avatar del usuario a null: la próxima vez que entre lo vuelve a crear. */

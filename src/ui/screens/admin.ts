@@ -1,0 +1,196 @@
+import { annulMatch, getAllowlist, resetAvatar, resolveDisputed, saveAllowlist, watchDisputed } from '../../core/admin'
+import type { MatchDoc, UserDoc } from '../../core/types'
+import { watchUsers } from '../../core/users'
+import { gameName } from '../catalog'
+import { avatarThumb } from '../components/avatar-thumb'
+import { confirmDialog } from '../components/modal'
+import { h, type Cleanup } from '../dom'
+
+export type AdminParams = { isAdmin: boolean }
+
+const lines = (s: string): string[] => s.split(/[\s,;]+/).filter((x) => x !== '')
+
+const dateFmt = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+export function render(container: HTMLElement, params: AdminParams): Cleanup {
+  if (!params.isAdmin) {
+    container.replaceChildren(
+      h(
+        'main',
+        { class: 'screen screen-placeholder' },
+        h('h1', {}, 'No tienes permisos'),
+        h('p', { class: 'lede' }, 'Esta página es solo para el administrador.'),
+        h('p', {}, h('a', { href: '#/lobby', class: 'link' }, 'Volver al lobby')),
+      ),
+    )
+    return () => {}
+  }
+  let disposed = false
+  const users = new Map<string, UserDoc>()
+  let disputed: Array<MatchDoc & { id: string }> = []
+  const nameOf = (uid: string): string => users.get(uid)?.name ?? uid.slice(0, 6)
+
+  // ---- lista blanca ----
+  const emails = h('textarea', { id: 'al-emails', class: 'textarea', rows: 8, spellcheck: false, disabled: true })
+  const admins = h('textarea', { id: 'al-admins', class: 'textarea', rows: 3, spellcheck: false, disabled: true })
+  const alStatus = h('p', { class: 'form-status', role: 'status', 'aria-live': 'polite' }, 'Cargando…')
+  const save = h('button', { class: 'btn btn-primary', type: 'submit', disabled: true }, 'Guardar lista')
+  const allowForm = h(
+    'form',
+    { class: 'admin-form' },
+    h('label', { class: 'legend', for: 'al-emails' }, 'Correos con acceso (uno por línea)'),
+    emails,
+    h('label', { class: 'legend', for: 'al-admins' }, 'Administradores (también tienen acceso)'),
+    admins,
+    h('div', { class: 'row-actions' }, save, alStatus),
+  )
+  const fill = (al: { emails: string[]; admins: string[] }): void => {
+    emails.value = al.emails.join('\n')
+    admins.value = al.admins.join('\n')
+  }
+  getAllowlist()
+    .then((al) => {
+      if (disposed) return
+      fill(al)
+      emails.disabled = admins.disabled = save.disabled = false
+      alStatus.textContent = `${al.emails.length} correos`
+    })
+    .catch((err) => {
+      console.error('admin: no se pudo leer la lista blanca', err)
+      alStatus.textContent = 'No se ha podido leer la lista.'
+    })
+  allowForm.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const list = lines(emails.value)
+    if (list.length === 0) {
+      alStatus.textContent = 'La lista no puede quedarse vacía.'
+      return
+    }
+    save.disabled = true
+    alStatus.textContent = 'Guardando…'
+    try {
+      const saved = await saveAllowlist(list, lines(admins.value))
+      fill(saved)
+      alStatus.textContent = `Guardada: ${saved.emails.length} correos, ${saved.admins.length} admin.`
+    } catch (err) {
+      console.error('admin: no se pudo guardar la lista', err)
+      alStatus.textContent = 'No se ha podido guardar.'
+    } finally {
+      save.disabled = false
+    }
+  })
+
+  // ---- avatares ----
+  const avatarList = h('ul', { class: 'admin-users' })
+  const paintUsers = (): void => {
+    const list = [...users.values()].sort((a, b) => a.name.localeCompare(b.name, 'es'))
+    avatarList.replaceChildren(
+      ...list.map((u) => {
+        const btn = h('button', { class: 'btn btn-ghost btn-small', type: 'button', disabled: !u.avatar }, u.avatar ? 'Reiniciar avatar' : 'Sin avatar')
+        btn.addEventListener('click', async () => {
+          const ok = await confirmDialog(
+            `¿Reiniciar el avatar de ${u.name}?`,
+            'La próxima vez que entre tendrá que crear uno nuevo.',
+            'Reiniciar',
+            true,
+          )
+          if (!ok) return
+          btn.disabled = true
+          try {
+            await resetAvatar(u.uid)
+          } catch (err) {
+            console.error('admin: no se pudo reiniciar el avatar', err)
+            btn.disabled = false
+          }
+        })
+        return h('li', { class: 'admin-user' }, avatarThumb(u, 36), h('span', { class: 'admin-user-name' }, u.name), btn)
+      }),
+    )
+  }
+
+  // ---- disputas ----
+  const disputeList = h('div', { class: 'disputes' })
+  const paintDisputes = (): void => {
+    if (disputed.length === 0) {
+      disputeList.replaceChildren(h('p', { class: 'fine' }, 'No hay partidas en disputa.'))
+      return
+    }
+    disputeList.replaceChildren(
+      ...disputed.map((m) => {
+        const [p0, p1] = m.players
+        const status = h('p', { class: 'form-status', role: 'status' })
+        const claim = (p: string): string => {
+          const r = m.reports?.[p]
+          if (!r) return `${nameOf(p)}: sin reporte`
+          const w = r.winner === 'draw' ? 'tablas' : `ganó ${nameOf(r.winner)}`
+          return `${nameOf(p)} dice: ${w}`
+        }
+        const act = (label: string, run: () => Promise<void>, ask: string): HTMLButtonElement => {
+          const b = h('button', { class: label === 'Anular' ? 'btn btn-ghost btn-small' : 'btn btn-primary btn-small', type: 'button' }, label)
+          b.addEventListener('click', async () => {
+            if (!(await confirmDialog(ask, `${gameName(m.game)}: ${nameOf(p0)} contra ${nameOf(p1)}.`, label))) return
+            for (const x of box.querySelectorAll('button')) x.disabled = true
+            status.textContent = 'Guardando…'
+            try {
+              await run()
+            } catch (err) {
+              console.error('admin: no se pudo resolver', err)
+              status.textContent = 'No se ha podido. Vuelve a intentarlo.'
+              for (const x of box.querySelectorAll('button')) x.disabled = false
+            }
+          })
+          return b
+        }
+        const box = h(
+          'article',
+          { class: 'dispute' },
+          h('h3', {}, `${gameName(m.game)} · ${nameOf(p0)} contra ${nameOf(p1)}`),
+          h('p', { class: 'fine' }, m.createdAt?.toDate ? dateFmt.format(m.createdAt.toDate()) : ''),
+          h('ul', { class: 'claims' }, h('li', {}, claim(p0)), h('li', {}, claim(p1))),
+          h(
+            'div',
+            { class: 'row-actions' },
+            act(`Dar victoria a ${nameOf(p0)}`, () => resolveDisputed(m.id, p0), `¿Dar la victoria a ${nameOf(p0)}?`),
+            act(`Dar victoria a ${nameOf(p1)}`, () => resolveDisputed(m.id, p1), `¿Dar la victoria a ${nameOf(p1)}?`),
+            act('Tablas', () => resolveDisputed(m.id, 'draw'), '¿Dar la partida por tablas?'),
+            act('Anular', () => annulMatch(m.id), '¿Anular la partida? No contará para el ELO.'),
+          ),
+          status,
+        )
+        return box
+      }),
+    )
+  }
+  paintDisputes()
+
+  container.replaceChildren(
+    h(
+      'main',
+      { class: 'screen screen-admin' },
+      h('div', { class: 'screen-head' }, h('h1', {}, 'Administración')),
+      h(
+        'div',
+        { class: 'admin-layout' },
+        h('section', { class: 'panel', 'aria-labelledby': 'adm-disputes' }, h('h2', { id: 'adm-disputes' }, 'Partidas en disputa'), disputeList),
+        h('section', { class: 'panel', 'aria-labelledby': 'adm-allow' }, h('h2', { id: 'adm-allow' }, 'Lista blanca'), allowForm),
+        h('section', { class: 'panel', 'aria-labelledby': 'adm-avatars' }, h('h2', { id: 'adm-avatars' }, 'Avatares'), avatarList),
+      ),
+    ),
+  )
+
+  const unUsers = watchUsers((list) => {
+    users.clear()
+    for (const u of list) users.set(u.uid, u)
+    paintUsers()
+    paintDisputes()
+  })
+  const unDisputed = watchDisputed((list) => {
+    disputed = list
+    paintDisputes()
+  })
+  return () => {
+    disposed = true
+    unUsers()
+    unDisputed()
+  }
+}

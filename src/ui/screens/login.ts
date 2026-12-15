@@ -3,6 +3,7 @@ import type { Avatar } from '../../core/types'
 import { drawAvatar } from '../../shared/avatar/draw'
 import { prepareCanvas } from '../avatar-canvas'
 import { h, type Cleanup } from '../dom'
+import { devSignInForm } from './dev-sign-in'
 import { googleIcon, signInErrorMessage } from './sign-in-helpers'
 
 /** Plantilla de la portada: cinco jugadores de la casa en el campo. */
@@ -62,6 +63,9 @@ export function render(container: HTMLElement): Cleanup {
       h('p', { class: 'fine' }, 'Solo pueden entrar las cuentas de la lista de la casa.'),
     ),
   )
+  if (import.meta.env.VITE_USE_EMULATORS === 'true') {
+    screen.querySelector('.login-actions')?.append(devSignInForm())
+  }
   container.replaceChildren(screen)
 
   const repaint = (): void => paintLineup(lineup)

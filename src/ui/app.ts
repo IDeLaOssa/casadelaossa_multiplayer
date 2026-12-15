@@ -5,12 +5,17 @@ import type { UserDoc } from '../core/types'
 import { ensureUserDoc, saveAvatar } from '../core/users'
 import { h, type Cleanup } from './dom'
 import { currentRoute, navigate, onRoute, routeHash, type Route } from './router'
+import { mountChallengeToasts, type ToastHandle } from './components/challenge-toast'
+import * as admin from './screens/admin'
 import * as avatarEditor from './screens/avatar-editor'
 import * as denied from './screens/denied'
 import * as loading from './screens/loading'
 import * as lobby from './screens/lobby'
 import * as login from './screens/login'
-import * as placeholder from './screens/placeholder'
+import * as match from './screens/match'
+import * as profile from './screens/profile'
+import * as rankings from './screens/rankings'
+import * as result from './screens/result'
 import * as sessionError from './screens/session-error'
 
 type Ready = Extract<SessionState, { status: 'ready' }>
@@ -27,12 +32,25 @@ export function startApp(root: HTMLElement): void {
   const userName = h('span', { class: 'user-name' })
   const userPic = h('span', { class: 'user-pic', 'aria-hidden': 'true' })
   const signOutBtn = h('button', { class: 'btn btn-small btn-ghost', type: 'button' }, 'Cerrar sesión')
+  const nav = h('nav', { class: 'app-nav', 'aria-label': 'Principal' })
   const header = h(
     'header',
     { class: 'app-header', hidden: true },
     h('a', { class: 'brand', href: '#/lobby' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, 'O'), h('span', { class: 'brand-name' }, 'Casa de la Ossa')),
+    nav,
     h('div', { class: 'user-chip' }, userPic, userName, signOutBtn),
   )
+  const paintNav = (s: Ready, r: Route): void => {
+    const link = (label: string, href: string, active: boolean): HTMLElement =>
+      h('a', { class: `nav-link${active ? ' is-active' : ''}`, href, 'aria-current': active ? 'page' : null }, label)
+    const links = [
+      link('Lobby', '#/lobby', r.name === 'lobby'),
+      link('Rankings', routeHash('rankings'), r.name === 'rankings'),
+      link('Perfil', routeHash('profile', { uid: s.uid }), r.name === 'profile' && r.params.uid === s.uid),
+    ]
+    if (s.isAdmin) links.push(link('Admin', '#/admin', r.name === 'admin'))
+    nav.replaceChildren(...links)
+  }
   const outlet = h('div', { class: 'app-outlet' })
   root.replaceChildren(header, outlet)
 
@@ -63,6 +81,7 @@ export function startApp(root: HTMLElement): void {
   let bootSeq = 0
   let session: Ready | null = null
   let stopPresence: (() => void) | null = null
+  let toasts: ToastHandle | null = null
   let offRoute: (() => void) | null = null
   /** Hay una pantalla de error a la vista: un 'ready' nuevo sí debe rearrancar. */
   let errorShowing = false
@@ -74,6 +93,8 @@ export function startApp(root: HTMLElement): void {
     offRoute = null
     stopPresence?.()
     stopPresence = null
+    toasts?.destroy()
+    toasts = null
     errorShowing = false
     setUser(null)
   }
@@ -102,30 +123,30 @@ export function startApp(root: HTMLElement): void {
   const renderRoute = (r: Route): void => {
     const s = session
     if (!s) return
+    paintNav(s, r)
+    toasts?.setHidden(r.name === 'match')
     switch (r.name) {
       case 'login':
       case 'avatar':
         navigate('#/lobby', { replace: true })
         return
       case 'lobby':
-        show((c) => lobby.render(c, { onSignOut: signOut }))
+        show((c) => lobby.render(c, { uid: s.uid }))
         return
       case 'match':
-        show((c) => placeholder.render(c, { title: 'Partida (próximamente)', detail: `Partida ${r.params.id}` }))
+        show((c) => match.render(c, { id: r.params.id, uid: s.uid }))
         return
       case 'result':
-        show((c) => placeholder.render(c, { title: 'Resultado (próximamente)' }))
+        show((c) => result.render(c, { id: r.params.id, uid: s.uid }))
         return
       case 'rankings':
-        show((c) => placeholder.render(c, { title: 'Rankings (próximamente)' }))
+        show((c) => rankings.render(c, { game: r.params.game, uid: s.uid }))
         return
       case 'profile':
-        show((c) => placeholder.render(c, { title: 'Perfil (próximamente)' }))
+        show((c) => profile.render(c, { uid: r.params.uid, me: s.uid }))
         return
       case 'admin':
-        show((c) =>
-          placeholder.render(c, s.isAdmin ? { title: 'Administración (próximamente)' } : { title: 'Solo para administradores' }),
-        )
+        show((c) => admin.render(c, { isAdmin: s.isAdmin }))
         return
     }
   }
@@ -176,6 +197,7 @@ export function startApp(root: HTMLElement): void {
       }
       if (stale()) return
 
+      toasts = mountChallengeToasts(root, s.uid)
       offRoute = onRoute(renderRoute)
       const r = currentRoute()
       const target = matchId

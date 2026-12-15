@@ -18,11 +18,33 @@ vi.mock('../../src/core/auth', () => ({
   signOutUser: h.signOutUser,
   signInWithGoogle: vi.fn(),
 }))
-vi.mock('../../src/core/users', () => ({ ensureUserDoc: h.ensureUserDoc, saveAvatar: vi.fn() }))
-vi.mock('../../src/core/presence', () => ({ startPresence: h.startPresence }))
+vi.mock('../../src/core/users', () => ({
+  ensureUserDoc: h.ensureUserDoc,
+  saveAvatar: vi.fn(),
+  watchUsers: vi.fn(() => () => {}),
+  ratingOf: vi.fn(() => ({ elo: 1200, games: 0, wins: 0, losses: 0, draws: 0 })),
+  rankings: vi.fn(() => []),
+}))
+vi.mock('../../src/core/presence', () => ({
+  startPresence: h.startPresence,
+  watchPresence: vi.fn(() => () => {}),
+  setPlaying: vi.fn(async () => {}),
+}))
+vi.mock('../../src/core/challenges', () => ({
+  CHALLENGE_TTL_MS: 30_000,
+  watchIncoming: vi.fn(() => () => {}),
+  watchOutgoing: vi.fn(() => () => {}),
+  sendChallenge: vi.fn(),
+  acceptChallenge: vi.fn(),
+  declineChallenge: vi.fn(),
+  cancelChallenge: vi.fn(),
+}))
 vi.mock('../../src/core/matches', () => ({
   concedePendingAbandons: vi.fn(async () => {}),
   resumeActiveMatch: vi.fn(async () => null),
+  watchMatch: vi.fn(() => () => {}),
+  claimAbandon: vi.fn(),
+  listMatchesOf: vi.fn(async () => []),
 }))
 
 import { startApp } from '../../src/ui/app'
@@ -89,6 +111,17 @@ describe('startApp', () => {
     emit(ready)
     await flush()
     expect(h.ensureUserDoc).toHaveBeenCalledTimes(1)
+  })
+
+  it('tras entrar pinta el lobby, la navegación y el hueco de avisos de retos', async () => {
+    h.ensureUserDoc.mockResolvedValue({ uid: 'u1', name: 'Ana', photoURL: null, avatar })
+    startApp(root)
+    emit({ ...ready, isAdmin: true })
+    await flush()
+    await flush()
+    expect(root.querySelector('.screen-lobby')).not.toBeNull()
+    expect([...root.querySelectorAll('.nav-link')].map((a) => a.textContent)).toEqual(['Lobby', 'Rankings', 'Perfil', 'Admin'])
+    expect(root.querySelector('.toasts')).not.toBeNull()
   })
 
   it('si cerrar sesión falla, vuelve a arrancar la presencia', async () => {

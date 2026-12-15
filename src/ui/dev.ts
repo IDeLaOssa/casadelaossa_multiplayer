@@ -1,7 +1,7 @@
 /**
  * Banco de pruebas de pantallas, solo para `npm run dev` (dev/ui.html no está
  * en las entradas del build). Monta una pantalla sin pasar por Firebase:
- *   /casadelaossa_multiplayer/dev/ui.html?screen=login|avatar|denied|error|lobby|gallery
+ *   /casadelaossa_multiplayer/dev/ui.html?screen=login|avatar|denied|error|gallery
  */
 import './styles.css'
 import { AVATAR_OPTIONS } from '../shared/avatar/model'
@@ -9,7 +9,6 @@ import { avatarCanvas } from './avatar-canvas'
 import { h } from './dom'
 import * as avatarEditor from './screens/avatar-editor'
 import * as denied from './screens/denied'
-import * as lobby from './screens/lobby'
 import * as login from './screens/login'
 import * as sessionError from './screens/session-error'
 
@@ -32,9 +31,6 @@ switch (screen) {
     break
   case 'error':
     sessionError.render(outlet, { message: 'Failed to get document because the client is offline.', onSignOut: () => {} })
-    break
-  case 'lobby':
-    lobby.render(outlet, { onSignOut: async () => {} })
     break
   case 'gallery':
     // Los 6 peinados y las 4 zapatillas a 48, 96 y 160 px.

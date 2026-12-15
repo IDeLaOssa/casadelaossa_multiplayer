@@ -1,12 +1,12 @@
 import { doc, getDoc } from 'firebase/firestore';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { annulMatch, resetAvatar, resolveDisputed, saveAllowlist } from '../../src/core/admin';
+import { annulMatch, getAllowlist, resetAvatar, resolveDisputed, saveAllowlist, watchDisputed } from '../../src/core/admin';
 import { acceptChallenge, sendChallenge } from '../../src/core/challenges';
 import { applyMatchElo, listMatchesOf, reportResult } from '../../src/core/matches';
 import type { FirebaseHandles } from '../../src/core/firebase';
 import type { MatchDoc, UserDoc } from '../../src/core/types';
 import { ensureUserDoc, saveAvatar } from '../../src/core/users';
-import { cleanupEmulators, resetEmulators, seedAllowlist, seedDoc, signInTestUser, teardownApps } from './helpers/emulator-users';
+import { cleanupEmulators, resetEmulators, seedAllowlist, seedDoc, signInTestUser, teardownApps, until } from './helpers/emulator-users';
 
 let appSeq = 0;
 type P = { fb: FirebaseHandles; uid: string };
@@ -140,5 +140,24 @@ describe('listMatchesOf', () => {
     expect(list.map((m) => m.id)).toEqual([ids[2], ids[1]]);
     expect(list[0].players).toEqual([alice.uid, bob.uid]);
     expect(await listMatchesOf(admin.uid, 20, admin.fb)).toEqual([]);
+  });
+});
+
+describe('lecturas del admin', () => {
+  it('getAllowlist devuelve la lista guardada', async () => {
+    expect(await getAllowlist(admin.fb)).toEqual({
+      emails: ['admin@test.com', 'alice@test.com', 'bob@test.com'],
+      admins: ['admin@test.com'],
+    });
+  });
+
+  it('watchDisputed entrega las partidas en disputa y las quita al resolverlas', async () => {
+    let seen: Array<{ id: string }> = [];
+    const stop = watchDisputed((list) => (seen = list), admin.fb);
+    const mid = await disputedMatch();
+    await until(() => seen.map((m) => m.id), (ids) => ids.length === 1 && ids[0] === mid);
+    await annulMatch(mid, admin.fb);
+    await until(() => seen.length, (n) => n === 0);
+    stop();
   });
 });
