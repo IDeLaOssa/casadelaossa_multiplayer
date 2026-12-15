@@ -91,6 +91,47 @@ describe('canal por Firestore', () => {
   })
 })
 
+describe('canal: registro y oyentes', () => {
+  it('un onMessage tardío recibe lo anterior en orden, una vez, y lo posterior una vez', async () => {
+    const a = createFirestoreChannel(mid, alice.uid, alice.fb)
+    const b = createFirestoreChannel(mid, bob.uid, bob.fb)
+    const first = collect(b)
+    a.send(1); a.send(2); a.send(3)
+    await until(() => first.length, (n) => n === 3)
+    const late = collect(b)
+    expect(late.map((g) => g.data)).toEqual([1, 2, 3])
+    a.send(4)
+    await until(() => late.length, (n) => n >= 4)
+    await new Promise((r) => setTimeout(r, 200))
+    expect(late.map((g) => g.data)).toEqual([1, 2, 3, 4])
+    expect(await b.history()).toEqual([1, 2, 3, 4])
+    a.close(); b.close()
+  })
+
+  it('un oyente que lanza no corta la entrega', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const a = createFirestoreChannel(mid, alice.uid, alice.fb)
+    const b = createFirestoreChannel(mid, bob.uid, bob.fb)
+    b.onMessage(() => { throw new Error('boom') })
+    const gb = collect(b)
+    a.send(1); a.send(2)
+    await until(() => gb.length, (n) => n === 2)
+    expect(spy).toHaveBeenCalled()
+    spy.mockRestore()
+    a.close(); b.close()
+  })
+
+  it('send tras close no hace nada', async () => {
+    const a = createFirestoreChannel(mid, alice.uid, alice.fb)
+    const b = createFirestoreChannel(mid, bob.uid, bob.fb)
+    a.close()
+    a.send('x')
+    await new Promise((r) => setTimeout(r, 300))
+    expect(await b.history()).toEqual([])
+    b.close()
+  })
+})
+
 describe('MatchSession', () => {
   const input: InputSource = { get: () => 0, destroy() {} }
   const userOf = async (p: P) => (await getDoc(doc(p.fb.db, 'users', p.uid))).data() as UserDoc

@@ -1,5 +1,5 @@
 import {
-  collection, doc, getDocs, onSnapshot, orderBy, query, runTransaction, serverTimestamp,
+  collection, doc, onSnapshot, orderBy, query, runTransaction, serverTimestamp,
 } from 'firebase/firestore'
 import type { NetChannel } from '../core/contracts'
 import { getDefaultFirebase, type FirebaseHandles } from '../core/firebase'
@@ -7,9 +7,21 @@ import { getDefaultFirebase, type FirebaseHandles } from '../core/firebase'
 const pad = (n: number) => String(n).padStart(6, '0')
 const MAX_ATTEMPTS = 5
 
+function safeCall(cb: Listener, data: unknown, from: 'me' | 'opponent') {
+  try {
+    cb(data, from)
+  } catch (e) {
+    console.error('canal: error en un oyente', e)
+  }
+}
+
 type Listener = (data: unknown, from: 'me' | 'opponent') => void
 
 /**
+ * Uso: los juegos reconstruyen su estado solo con onMessage (que reproduce de
+ * forma síncrona todo lo ya entregado y luego sigue en vivo); history() es una
+ * instantánea de conveniencia, coherente con ese mismo registro.
+ *
  * Canal de partida por turnos sobre matches/{id}/messages/{seq}. Entrega cada
  * seq una sola vez y en orden; los envíos propios se serializan en una cola.
  */
@@ -21,6 +33,9 @@ export function createFirestoreChannel(
   const col = collection(fb.db, 'matches', matchId, 'messages')
   const listeners = new Set<Listener>()
   const delivered = new Set<number>()
+  const log: { data: unknown; from: 'me' | 'opponent' }[] = []
+  let markReady!: () => void
+  const ready = new Promise<void>((r) => (markReady = r))
   let lastSeq = 0
   let closed = false
   let queue: Promise<void> = Promise.resolve()
@@ -37,10 +52,15 @@ export function createFirestoreChannel(
         if (closed || delivered.has(m.seq)) continue
         delivered.add(m.seq)
         const from = m.from === myUid ? 'me' : 'opponent'
-        for (const cb of [...listeners]) cb(m.data, from)
+        log.push({ data: m.data, from })
+        for (const cb of [...listeners]) safeCall(cb, m.data, from)
       }
+      markReady()
     },
-    (err) => console.error('canal: error de escucha', err),
+    (err) => {
+      console.error('canal: error de escucha', err)
+      markReady()
+    },
   )
 
   async function write(data: unknown): Promise<void> {
@@ -70,18 +90,21 @@ export function createFirestoreChannel(
 
   return {
     send(data) {
+      if (closed) return
       queue = queue.then(() => writeRetrying(data)).catch((e) => console.error('canal: no se pudo enviar', e))
     },
     onMessage(cb) {
+      for (const m of [...log]) safeCall(cb, m.data, m.from)
       listeners.add(cb)
       return () => listeners.delete(cb)
     },
     async history() {
-      const snap = await getDocs(query(col, orderBy('seq')))
-      return snap.docs.map((d) => d.data().data as unknown)
+      await ready
+      return log.map((m) => m.data)
     },
     close() {
       closed = true
+      markReady()
       listeners.clear()
       unsub()
     },
