@@ -17,6 +17,8 @@ import { getDefaultFirebase, type FirebaseHandles } from './firebase'
 import type { ChallengeDoc, MatchDoc } from './types'
 
 export const CHALLENGE_TTL_MS = 30_000
+/** Desfase de reloj cliente/servidor que se tolera al interpretar un rechazo de aceptación como caducidad. */
+const CLOCK_SKEW_MS = 5_000
 /** Cuánto tiempo sigue entregando watchOutgoing un reto ya aceptado (para que el retador salte a la partida). */
 const OUTGOING_ACCEPTED_WINDOW_MS = 2 * 60_000
 
@@ -110,29 +112,42 @@ export async function acceptChallenge(id: string, fb: FirebaseHandles = getDefau
   }
 
   const mref = doc(collection(fb.db, 'matches'))
-  const outcome = await runTransaction(fb.db, async (tx) => {
-    const snap = await tx.get(cref)
-    const c = snap.data() as ChallengeDoc | undefined
-    if (!c) throw new Error('challenge-not-found')
-    if (c.status !== 'pending') throw new Error(`challenge-${c.status}`)
-    if (expired(c)) {
-      tx.update(cref, { status: 'expired' })
-      return 'expired' as const
-    }
-    tx.update(cref, { status: 'accepted', matchId: mref.id })
-    tx.set(mref, {
-      game: c.game,
-      players: [c.from, c.to],
-      options: c.options,
-      challengeId: id,
-      status: 'active',
-      reports: {},
-      eloDelta: null,
-      createdAt: serverTimestamp(),
-      finishedAt: null,
+  let outcome: 'expired' | 'accepted'
+  try {
+    outcome = await runTransaction(fb.db, async (tx) => {
+      const snap = await tx.get(cref)
+      const c = snap.data() as ChallengeDoc | undefined
+      if (!c) throw new Error('challenge-not-found')
+      if (c.status !== 'pending') throw new Error(`challenge-${c.status}`)
+      if (expired(c)) {
+        tx.update(cref, { status: 'expired' })
+        return 'expired' as const
+      }
+      tx.update(cref, { status: 'accepted', matchId: mref.id })
+      tx.set(mref, {
+        game: c.game,
+        players: [c.from, c.to],
+        options: c.options,
+        challengeId: id,
+        status: 'active',
+        reports: {},
+        eloDelta: null,
+        createdAt: serverTimestamp(),
+        finishedAt: null,
+      })
+      return 'accepted' as const
     })
-    return 'accepted' as const
-  })
+  } catch (err) {
+    // Con el reloj local atrasado respecto al del servidor, el reto puede
+    // haber caducado para las reglas (request.time > expiresAt) aunque aquí
+    // pareciera vigente: eso es un challenge-expired, no un error de permisos.
+    if ((err as { code?: string }).code !== 'permission-denied') throw err
+    const now = (await getDoc(cref)).data() as ChallengeDoc | undefined
+    if (now?.status === 'pending' && now.expiresAt.toMillis() <= Date.now() + CLOCK_SKEW_MS) {
+      throw new Error('challenge-expired')
+    }
+    throw err
+  }
   if (outcome === 'expired') throw new Error('challenge-expired')
   return mref.id
 }

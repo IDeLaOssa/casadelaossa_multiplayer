@@ -147,6 +147,7 @@ export async function reportResult(
 ): Promise<ReportOutcome> {
   const uid = currentUid(fb)
   let status = await writeReportRetrying(fb.db, matchId, uid, report)
+  if (status === 'annulled') throw new Error('match-annulled')
   if (status === 'finished') status = await applyMatchElo(matchId, fb)
   return outcomeOf(status) ?? 'waiting'
 }

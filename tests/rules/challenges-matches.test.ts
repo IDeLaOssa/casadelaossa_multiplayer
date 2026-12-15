@@ -1,6 +1,6 @@
 import { Timestamp, collection, doc, getDoc, getDocs, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { get, ref } from 'firebase/database';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   acceptChallenge,
   cancelChallenge,
@@ -100,6 +100,22 @@ describe('retos', () => {
     expect(await matchCount(bob)).toBe(0);
   });
 
+  it('reloj local atrasado: el rechazo de las reglas por caducidad se traduce a challenge-expired', async () => {
+    const realNow = Date.now();
+    await seedDoc('challenges/skew', {
+      from: alice.uid, to: bob.uid, game: 'chess', options: {}, status: 'pending', matchId: null,
+      createdAt: Timestamp.fromMillis(realNow - 31_000), expiresAt: Timestamp.fromMillis(realNow - 1_000),
+    });
+    // El cliente va 3 s atrasado: para él el reto aún vive 2 s; para el servidor ya caducó.
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => realNow - 3_000);
+    try {
+      await expect(acceptChallenge('skew', bob.fb)).rejects.toThrow('challenge-expired');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await matchCount(bob)).toBe(0);
+  });
+
   it('aceptar cuando el retador ya está en una partida activa lanza opponent-busy', async () => {
     await startMatch(alice, carol);
     const cid = await sendChallenge(bob.uid, 'chess', {}, alice.fb);
@@ -182,6 +198,24 @@ describe('partidas y ELO', () => {
     expect(m.eloDelta).toBeNull();
     expect((await userOf(alice, alice.uid)).ratings).toEqual({});
     expect((await userOf(alice, bob.uid)).ratings).toEqual({});
+  });
+
+  it('un tercero que reporta en una partida ajena recibe permission-denied (no se oculta en los reintentos)', async () => {
+    const mid = await startMatch(alice, bob);
+    await expect(reportResult(mid, { winner: carol.uid, reason: 'normal' }, carol.fb)).rejects.toMatchObject({
+      code: 'permission-denied',
+    });
+    expect((await matchOf(alice, mid)).reports).toEqual({});
+  });
+
+  it('reportar en una partida anulada lanza match-annulled', async () => {
+    await seedDoc('matches/annulled', {
+      game: 'chess', players: [alice.uid, bob.uid], options: {}, challengeId: 'x', status: 'annulled',
+      reports: {}, eloDelta: null, createdAt: Timestamp.now(), finishedAt: Timestamp.now(),
+    });
+    await expect(reportResult('annulled', { winner: alice.uid, reason: 'normal' }, alice.fb)).rejects.toThrow(
+      'match-annulled',
+    );
   });
 
   it('watchMatch entrega los cambios de la partida', async () => {
