@@ -1,0 +1,189 @@
+import type { Color as PieceColor, PieceSymbol, Square } from 'chess.js'
+import type { Color } from './logic'
+
+export type BoardPiece = { type: PieceSymbol; color: PieceColor } | null
+
+export type BoardView = {
+  /** `chess.board()`: filas de la 8 a la 1, columnas de la a a la h. */
+  pieces: BoardPiece[][]
+  selected: Square | null
+  targets: Square[]
+  lastMove: { from: Square; to: Square } | null
+  check: Square | null
+  /** Casillas con pieza que se pueden coger (arrastrar). */
+  draggable: (sq: Square) => boolean
+}
+
+export type BoardHandlers = {
+  onSquareClick(sq: Square): void
+  /** Empieza un arrastre (selecciona la pieza). */
+  onDragStart(sq: Square): void
+  onDrop(from: Square, to: Square | null): void
+}
+
+export type Board = {
+  el: HTMLElement
+  render(v: BoardView): void
+  destroy(): void
+}
+
+const FILES = 'abcdefgh'
+const GLYPH: Record<PieceSymbol, string> = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
+const NAME: Record<PieceSymbol, [string, 'm' | 'f']> = {
+  k: ['rey', 'm'], q: ['dama', 'f'], r: ['torre', 'f'], b: ['alfil', 'm'], n: ['caballo', 'm'], p: ['peón', 'm'],
+}
+
+/** Nombre en español de una pieza: "dama blanca", "peón negro". */
+export function pieceName(type: PieceSymbol, color: PieceColor): string {
+  const [n, g] = NAME[type]
+  const adj = color === 'w' ? (g === 'f' ? 'blanca' : 'blanco') : g === 'f' ? 'negra' : 'negro'
+  return `${n} ${adj}`
+}
+
+/** Carácter de pieza en modo texto (U+FE0E evita el emoji en móviles). */
+export const glyph = (type: PieceSymbol) => `${GLYPH[type]}︎`
+
+const DRAG_THRESHOLD = 4
+
+export function createBoard(orientation: Color, h: BoardHandlers): Board {
+  const el = document.createElement('div')
+  el.className = 'chess-board'
+  el.setAttribute('role', 'group')
+  el.setAttribute('aria-label', 'Tablero')
+  const squares = new Map<Square, HTMLButtonElement>()
+
+  const ranks = orientation === 'white' ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8]
+  const files = orientation === 'white' ? [...FILES] : [...FILES].reverse()
+  for (const r of ranks) {
+    for (const f of files) {
+      const sq = `${f}${r}` as Square
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.dataset.square = sq
+      b.className = `chess-sq ${(FILES.indexOf(f) + r) % 2 === 0 ? 'light' : 'dark'}`
+      const piece = document.createElement('span')
+      piece.className = 'chess-piece'
+      piece.setAttribute('aria-hidden', 'true')
+      b.append(piece)
+      if (f === files[0]) b.append(coord('rank', String(r)))
+      if (r === ranks[7]) b.append(coord('file', f))
+      squares.set(sq, b)
+      el.append(b)
+    }
+  }
+
+  let view: BoardView | null = null
+  let drag: { from: Square; id: number; x: number; y: number; ghost: HTMLElement | null } | null = null
+  let dragEndedAt = -Infinity
+
+  const squareFrom = (t: EventTarget | null): Square | null => {
+    const b = (t as Element | null)?.closest?.('[data-square]') as HTMLElement | null
+    return b && el.contains(b) ? (b.dataset.square as Square) : null
+  }
+
+  const onClick = (e: MouseEvent) => {
+    if (performance.now() - dragEndedAt < 80) return
+    const sq = squareFrom(e.target)
+    if (sq) h.onSquareClick(sq)
+  }
+
+  const onDown = (e: PointerEvent) => {
+    if (e.button !== 0 || drag) return
+    const sq = squareFrom(e.target)
+    if (!sq || !view?.draggable(sq)) return
+    drag = { from: sq, id: e.pointerId, x: e.clientX, y: e.clientY, ghost: null }
+  }
+
+  const onMove = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return
+    if (!drag.ghost) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < DRAG_THRESHOLD) return
+      const src = squares.get(drag.from)!
+      const g = document.createElement('span')
+      g.className = 'chess-ghost'
+      g.setAttribute('aria-hidden', 'true')
+      g.textContent = src.querySelector('.chess-piece')!.textContent
+      g.classList.add(...[...src.querySelector('.chess-piece')!.classList].filter((c) => c !== 'chess-piece'))
+      g.style.width = g.style.height = `${src.getBoundingClientRect().width}px`
+      el.append(g)
+      drag.ghost = g
+      src.classList.add('dragging')
+      el.setPointerCapture?.(e.pointerId)
+      h.onDragStart(drag.from)
+    }
+    e.preventDefault()
+    const half = drag.ghost.offsetWidth / 2
+    drag.ghost.style.left = `${e.clientX - half}px`
+    drag.ghost.style.top = `${e.clientY - half}px`
+  }
+
+  const endDrag = (e: PointerEvent, drop: boolean) => {
+    if (!drag || e.pointerId !== drag.id) return
+    const d = drag
+    drag = null
+    if (!d.ghost) return // fue un clic: lo gestiona onClick
+    d.ghost.remove()
+    squares.get(d.from)?.classList.remove('dragging')
+    if (el.hasPointerCapture?.(e.pointerId)) el.releasePointerCapture(e.pointerId)
+    dragEndedAt = performance.now()
+    if (!drop) return h.onDrop(d.from, null)
+    const target = document.elementFromPoint?.(e.clientX, e.clientY) ?? null
+    h.onDrop(d.from, squareFrom(target))
+  }
+  const onUp = (e: PointerEvent) => endDrag(e, true)
+  const onCancel = (e: PointerEvent) => endDrag(e, false)
+
+  el.addEventListener('click', onClick)
+  el.addEventListener('pointerdown', onDown)
+  el.addEventListener('pointermove', onMove)
+  el.addEventListener('pointerup', onUp)
+  el.addEventListener('pointercancel', onCancel)
+
+  function render(v: BoardView) {
+    view = v
+    const targets = new Set(v.targets)
+    v.pieces.forEach((row, ri) => row.forEach((p, fi) => {
+      const sq = `${FILES[fi]}${8 - ri}` as Square
+      const b = squares.get(sq)!
+      const span = b.querySelector('.chess-piece') as HTMLElement
+      span.textContent = p ? glyph(p.type) : ''
+      span.className = `chess-piece${p ? (p.color === 'w' ? ' w' : ' b') : ''}`
+      const t = targets.has(sq)
+      b.classList.toggle('selected', v.selected === sq)
+      b.classList.toggle('target', t)
+      b.classList.toggle('capture', t && !!p)
+      b.classList.toggle('last', !!v.lastMove && (v.lastMove.from === sq || v.lastMove.to === sq))
+      b.classList.toggle('check', v.check === sq)
+      b.classList.toggle('grab', v.draggable(sq))
+      const parts = [sq, p ? pieceName(p.type, p.color) : 'vacía']
+      if (v.check === sq) parts.push('en jaque')
+      if (v.selected === sq) parts.push('seleccionada')
+      if (t) parts.push(p ? 'se puede capturar' : 'movimiento posible')
+      b.setAttribute('aria-label', parts.join(', '))
+      b.setAttribute('aria-pressed', String(v.selected === sq))
+    }))
+  }
+
+  return {
+    el,
+    render,
+    destroy() {
+      el.removeEventListener('click', onClick)
+      el.removeEventListener('pointerdown', onDown)
+      el.removeEventListener('pointermove', onMove)
+      el.removeEventListener('pointerup', onUp)
+      el.removeEventListener('pointercancel', onCancel)
+      drag?.ghost?.remove()
+      drag = null
+      el.remove()
+    },
+  }
+}
+
+function coord(kind: 'rank' | 'file', text: string) {
+  const s = document.createElement('span')
+  s.className = `chess-coord ${kind}`
+  s.setAttribute('aria-hidden', 'true')
+  s.textContent = text
+  return s
+}

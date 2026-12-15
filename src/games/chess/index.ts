@@ -1,0 +1,328 @@
+import type { Move, PieceSymbol, Square } from 'chess.js'
+import type { GameInstance, GameModule, MatchSession } from '../../core/contracts'
+import { createBoard, glyph, pieceName } from './board'
+import { formatClock } from './clock'
+import { CLOCK_TICK_MS, FLAG_GRACE_MS } from './config'
+import {
+  applyEntry, describeOutcome, initialState, other, toMatchResult,
+  type ChessMsg, type Color, type Entry,
+} from './logic'
+import './chess.css'
+
+const now = () => performance.now()
+const COLOR_LABEL: Record<Color, string> = { white: 'Blancas', black: 'Negras' }
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag)
+  if (cls) e.className = cls
+  if (text !== undefined) e.textContent = text
+  return e
+}
+
+function button(text: string, cls: string, onClick: () => void): HTMLButtonElement {
+  const b = el('button', cls, text)
+  b.type = 'button'
+  b.addEventListener('click', onClick)
+  return b
+}
+
+export function mountChess(container: HTMLElement, session: MatchSession): GameInstance {
+  const me: Color = session.isHost ? 'white' : 'black'
+  const opp = other(me)
+  const state = initialState()
+
+  let destroyed = false
+  let finished = false
+  let replaying = true
+  let turnStartedAt = now()
+  let awaitingEcho = false
+  let flagSent = false
+  let oppZeroSince: number | null = null
+  let selected: Square | null = null
+  let promotion: { from: Square; to: Square; moves: Move[] } | null = null
+  let confirmResign = false
+  let timer: ReturnType<typeof setInterval> | null = null
+
+  // ---- DOM ----
+  const root = el('div', 'chess-root')
+  root.setAttribute('aria-label', 'Partida de ajedrez')
+  const playerBar = (color: Color, name: string) => {
+    const bar = el('div', `chess-player ${color}`)
+    const who = el('div', 'chess-who')
+    who.append(el('span', `chess-dot ${color}`), el('span', 'chess-name', name), el('span', 'chess-side', COLOR_LABEL[color]))
+    const clock = el('div', 'chess-clock')
+    clock.setAttribute('role', 'timer')
+    clock.setAttribute('aria-label', `Reloj de ${COLOR_LABEL[color].toLowerCase()}`)
+    bar.append(who, clock)
+    return { bar, clock }
+  }
+  const top = playerBar(opp, session.opponent.name)
+  const bottom = playerBar(me, session.me.name)
+  const byColor = <T>(mine: T, theirs: T): Record<Color, T> =>
+    me === 'white' ? { white: mine, black: theirs } : { white: theirs, black: mine }
+  const clocks = byColor(bottom.clock, top.clock)
+  const bars = byColor(bottom.bar, top.bar)
+
+  const board = createBoard(me, {
+    onSquareClick,
+    onDragStart(sq) {
+      selected = sq
+      render()
+    },
+    onDrop(from, to) {
+      if (to && to !== from && targetsOf(from).includes(to)) return tryMove(from, to)
+      if (to !== from) selected = null
+      render()
+    },
+  })
+  const boardWrap = el('div', 'chess-board-wrap')
+  const promo = el('div', 'chess-promo')
+  promo.setAttribute('role', 'dialog')
+  promo.setAttribute('aria-label', 'Elige la pieza de promoción')
+  boardWrap.append(board.el, promo)
+
+  const status = el('p', 'chess-status')
+  status.setAttribute('aria-live', 'polite')
+  const offerBar = el('div', 'chess-offer')
+  const actions = el('div', 'chess-actions')
+  const moveList = el('ol', 'chess-moves')
+  moveList.setAttribute('aria-label', 'Jugadas')
+
+  const side = el('div', 'chess-side-panel')
+  side.append(status, offerBar, actions, moveList)
+  const main = el('div', 'chess-main')
+  main.append(top.bar, boardWrap, bottom.bar)
+  root.append(main, side)
+  container.append(root)
+
+  // ---- lógica de interacción ----
+  const myTurn = () => !state.outcome && state.turn === me && !awaitingEcho
+  const pieceAt = (sq: Square) => state.chess.get(sq)
+  const mine = (sq: Square) => pieceAt(sq)?.color === (me === 'white' ? 'w' : 'b')
+  const targetsOf = (sq: Square): Square[] =>
+    myTurn() && mine(sq) ? [...new Set(state.chess.moves({ square: sq, verbose: true }).map((m) => m.to))] : []
+
+  function displayed(c: Color): number {
+    if (!state.outcome && state.turn === c) return state.clock[c] - (now() - turnStartedAt)
+    return state.clock[c]
+  }
+
+  function send(msg: ChessMsg) {
+    if (destroyed || state.outcome) return
+    session.net.send(msg)
+  }
+
+  function onSquareClick(sq: Square) {
+    if (promotion) return
+    if (selected && sq !== selected && targetsOf(selected).includes(sq)) return tryMove(selected, sq)
+    selected = selected !== sq && mine(sq) && myTurn() ? sq : null
+    render()
+  }
+
+  function tryMove(from: Square, to: Square) {
+    if (!myTurn() || displayed(me) <= 0) return
+    const moves = state.chess.moves({ square: from, verbose: true }).filter((m) => m.to === to)
+    if (moves.length === 0) return
+    if (moves.some((m) => m.promotion)) {
+      promotion = { from, to, moves }
+      selected = from
+      return render()
+    }
+    commit(moves[0]!.san)
+  }
+
+  function commit(san: string) {
+    selected = null
+    promotion = null
+    awaitingEcho = true
+    send({ t: 'move', san, spent: Math.max(0, Math.round(now() - turnStartedAt)) })
+    render()
+  }
+
+  // ---- mensajes ----
+  const unsubscribe = session.net.onMessage((data, from) => {
+    if (destroyed || !data || typeof data !== 'object') return
+    const entry = { ...(data as ChessMsg), by: from === 'me' ? me : opp } as Entry
+    const moves = state.sans.length
+    applyEntry(state, entry)
+    if (state.sans.length !== moves) {
+      // empieza el turno del otro en este cliente
+      turnStartedAt = now()
+      awaitingEcho = false
+      flagSent = false
+      oppZeroSince = null
+      selected = null
+      promotion = null
+    }
+    if (entry.t === 'move' && from === 'me') awaitingEcho = false
+    if (!replaying) update()
+  })
+  replaying = false
+  turnStartedAt = now() // tras recargar, el turno en curso vuelve a contar desde 0 (limitación aceptada)
+
+  function update() {
+    if (state.outcome && !finished) {
+      finished = true
+      stopTimer()
+      session.finish(toMatchResult(state.outcome, me))
+    }
+    render()
+  }
+
+  // ---- reloj ----
+  function tick() {
+    if (destroyed || state.outcome) return stopTimer()
+    renderClocks()
+    if (flagSent) return
+    const t = state.turn
+    if (displayed(t) > 0) {
+      oppZeroSince = null
+      return
+    }
+    if (t === me) {
+      flagSent = true
+      send({ t: 'flag', side: me })
+    } else {
+      oppZeroSince ??= now()
+      if (now() - oppZeroSince >= FLAG_GRACE_MS) {
+        flagSent = true
+        send({ t: 'flag', side: opp })
+      }
+    }
+  }
+  function stopTimer() {
+    if (timer !== null) clearInterval(timer)
+    timer = null
+  }
+
+  // ---- pintado ----
+  function renderClocks() {
+    for (const c of ['white', 'black'] as const) {
+      const ms = displayed(c)
+      clocks[c].textContent = formatClock(ms)
+      clocks[c].classList.toggle('running', !state.outcome && state.turn === c)
+      clocks[c].classList.toggle('low', ms < 20_000)
+      bars[c].classList.toggle('to-move', !state.outcome && state.turn === c)
+    }
+  }
+
+  function checkSquare(): Square | null {
+    if (!state.chess.inCheck()) return null
+    const k = state.chess.turn()
+    for (const row of state.chess.board()) for (const p of row) if (p && p.type === 'k' && p.color === k) return p.square
+    return null
+  }
+
+  function render() {
+    if (destroyed) return
+    const view = {
+      pieces: state.chess.board(),
+      selected,
+      targets: selected ? targetsOf(selected) : [],
+      lastMove: state.lastMove,
+      check: checkSquare(),
+      draggable: (sq: Square) => !promotion && myTurn() && mine(sq),
+    }
+    board.render(view)
+    renderClocks()
+    renderPromotion()
+    renderStatus()
+    renderActions()
+    renderMoves()
+  }
+
+  function renderPromotion() {
+    promo.replaceChildren()
+    promo.hidden = !promotion
+    if (!promotion) return
+    const p = promotion
+    promo.append(el('p', 'chess-promo-title', 'Promocionar a'))
+    const row = el('div', 'chess-promo-row')
+    for (const type of ['q', 'r', 'b', 'n'] as PieceSymbol[]) {
+      const m = p.moves.find((x) => x.promotion === type)
+      if (!m) continue
+      const b = button(glyph(type), `chess-promo-btn ${me === 'white' ? 'w' : 'b'}`, () => commit(m.san))
+      b.setAttribute('aria-label', pieceName(type, me === 'white' ? 'w' : 'b'))
+      row.append(b)
+    }
+    promo.append(row, button('Cancelar', 'chess-btn ghost', () => {
+      promotion = null
+      selected = null
+      render()
+    }))
+    ;(row.firstElementChild as HTMLElement | null)?.focus()
+  }
+
+  function renderStatus() {
+    status.classList.toggle('over', !!state.outcome)
+    if (state.outcome) status.textContent = describeOutcome(state.outcome, me)
+    else if (state.turn === me) status.textContent = state.chess.inCheck() ? '¡Jaque! Te toca mover.' : 'Te toca mover.'
+    else status.textContent = state.chess.inCheck() ? 'Jaque al rival. Esperando su jugada…' : 'Esperando la jugada del rival…'
+  }
+
+  function renderActions() {
+    offerBar.replaceChildren()
+    actions.replaceChildren()
+    if (state.outcome) return
+    if (state.pendingOffer === opp) {
+      offerBar.append(
+        el('span', undefined, 'Tu rival ofrece tablas.'),
+        button('Aceptar', 'chess-btn', () => send({ t: 'accept-draw' })),
+        button('Rechazar', 'chess-btn ghost', () => send({ t: 'decline-draw' })),
+      )
+    }
+    if (confirmResign) {
+      actions.append(
+        el('span', 'chess-confirm', '¿Seguro que quieres rendirte?'),
+        button('Sí, rendirme', 'chess-btn danger', () => {
+          confirmResign = false
+          send({ t: 'resign' })
+        }),
+        button('No', 'chess-btn ghost', () => {
+          confirmResign = false
+          render()
+        }),
+      )
+      return
+    }
+    const offer = button(state.pendingOffer === me ? 'Tablas ofrecidas' : 'Ofrecer tablas', 'chess-btn ghost', () => send({ t: 'offer-draw' }))
+    offer.disabled = state.pendingOffer !== null
+    actions.append(offer, button('Rendirse', 'chess-btn danger', () => {
+      confirmResign = true
+      render()
+    }))
+  }
+
+  function renderMoves() {
+    if (moveList.childElementCount === Math.ceil(state.sans.length / 2) && moveList.dataset.n === String(state.sans.length)) return
+    moveList.replaceChildren()
+    for (let i = 0; i < state.sans.length; i += 2) {
+      const li = el('li')
+      li.append(el('span', 'w', state.sans[i]), el('span', 'b', state.sans[i + 1] ?? ''))
+      moveList.append(li)
+    }
+    moveList.dataset.n = String(state.sans.length)
+    moveList.scrollTop = moveList.scrollHeight
+  }
+
+  update()
+  if (!state.outcome) timer = setInterval(tick, CLOCK_TICK_MS)
+
+  return {
+    destroy() {
+      if (destroyed) return
+      destroyed = true
+      unsubscribe()
+      stopTimer()
+      board.destroy()
+      root.remove()
+    },
+  }
+}
+
+export const chessModule: GameModule = {
+  id: 'chess',
+  name: 'Ajedrez',
+  mode: 'turns',
+  mount: mountChess,
+}

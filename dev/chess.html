@@ -4,9 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Ajedrez · Banco de pruebas</title>
+    <style>
+      body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; background: #1c1f24; color: #eee; }
+      .dev-title { font-size: 1.2rem; margin: 0 0 12px; }
+      .dev-boards { display: flex; flex-wrap: wrap; gap: 24px; }
+      .dev-boards section { flex: 1 1 420px; min-width: 0; }
+      h2 { font-size: 1rem; margin: 8px 0; }
+      #log { font-family: ui-monospace, monospace; font-size: 0.85rem; }
+    </style>
   </head>
   <body>
     <div id="app"></div>
-    <!-- Task 7 enlazará aquí el banco de pruebas del ajedrez -->
+    <script type="module" src="../src/games/chess/dev.ts"></script>
   </body>
 </html>
