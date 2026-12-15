@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkAccess } from '../../src/core/auth';
+import { checkAccess, profileOf } from '../../src/core/auth';
 
 const list = { emails: ['ana@gmail.com', 'root@gmail.com'], admins: ['root@gmail.com', 'solo@gmail.com'] };
 
@@ -22,5 +22,21 @@ describe('checkAccess', () => {
   it('deniega con email o lista nulos', () => {
     expect(checkAccess(null, list)).toBe('denied');
     expect(checkAccess('ana@gmail.com', null)).toBe('denied');
+  });
+});
+
+describe('profileOf', () => {
+  it('usa displayName y la foto', () => {
+    expect(profileOf({ displayName: 'Ana Ossa', email: 'ana@gmail.com', photoURL: 'https://x/p.jpg' })).toEqual({
+      name: 'Ana Ossa',
+      photoURL: 'https://x/p.jpg',
+    });
+  });
+  it('sin displayName usa la parte local del correo; sin foto, null', () => {
+    expect(profileOf({ displayName: null, email: 'ana@gmail.com', photoURL: null })).toEqual({ name: 'ana', photoURL: null });
+    expect(profileOf({ displayName: '  ', email: 'ana@gmail.com', photoURL: null }).name).toBe('ana');
+  });
+  it('sin nada → "Jugador"', () => {
+    expect(profileOf({ displayName: null, email: null, photoURL: null }).name).toBe('Jugador');
   });
 });

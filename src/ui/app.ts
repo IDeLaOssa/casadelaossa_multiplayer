@@ -1,5 +1,4 @@
 import { signOutUser, watchSession, type SessionState } from '../core/auth'
-import { getDefaultFirebase } from '../core/firebase'
 import { concedePendingAbandons, resumeActiveMatch } from '../core/matches'
 import { startPresence } from '../core/presence'
 import type { UserDoc } from '../core/types'
@@ -65,6 +64,8 @@ export function startApp(root: HTMLElement): void {
   let session: Ready | null = null
   let stopPresence: (() => void) | null = null
   let offRoute: (() => void) | null = null
+  /** Hay una pantalla de error a la vista: un 'ready' nuevo sí debe rearrancar. */
+  let errorShowing = false
 
   const teardown = (): void => {
     bootSeq++
@@ -73,14 +74,23 @@ export function startApp(root: HTMLElement): void {
     offRoute = null
     stopPresence?.()
     stopPresence = null
+    errorShowing = false
     setUser(null)
   }
 
   /** Cierra la presencia antes de cerrar sesión (después ya no hay permiso para escribirla). */
   const signOut = async (): Promise<void> => {
+    const uid = session?.uid
+    const hadPresence = stopPresence !== null
     stopPresence?.()
     stopPresence = null
-    await signOutUser()
+    try {
+      await signOutUser()
+    } catch (err) {
+      // Seguimos dentro: se vuelve a marcar la presencia de esta pestaña.
+      if (hadPresence && uid && session?.uid === uid && !stopPresence) stopPresence = startPresence(uid)
+      throw err
+    }
   }
   signOutBtn.addEventListener('click', () => {
     signOutBtn.disabled = true
@@ -126,9 +136,7 @@ export function startApp(root: HTMLElement): void {
     session = s
     show((c) => loading.render(c, { text: 'Entrando…' }))
     try {
-      const fbUser = getDefaultFirebase().auth.currentUser
-      if (!fbUser || fbUser.uid !== s.uid) return // la sesión cambió mientras tanto
-      const user = await ensureUserDoc({ uid: fbUser.uid, displayName: fbUser.displayName, photoURL: fbUser.photoURL })
+      const user = await ensureUserDoc({ uid: s.uid, displayName: s.name, photoURL: s.photoURL })
       if (stale()) return
       setUser(user)
 
@@ -180,11 +188,24 @@ export function startApp(root: HTMLElement): void {
       if (stale()) return
       console.error('arranque: error', err)
       const message = err instanceof Error ? err.message : String(err)
-      show((c) => sessionError.render(c, { message, onSignOut: () => void signOut() }))
+      showError(message)
     }
   }
 
-  watchSession((state) => {
+  const showError = (message: string): void => {
+    errorShowing = true
+    show((c) => sessionError.render(c, { message, onRetry: retry, onSignOut: () => void signOut() }))
+  }
+
+  /** Vuelve a comprobar el acceso sin recargar: al resuscribirse, Auth emite el usuario actual. */
+  const retry = (): void => {
+    unwatch()
+    teardown()
+    show((c) => loading.render(c, { text: 'Comprobando acceso…' }))
+    unwatch = watchSession(onSession)
+  }
+
+  const onSession = (state: SessionState): void => {
     switch (state.status) {
       case 'signed-out':
         teardown()
@@ -198,12 +219,18 @@ export function startApp(root: HTMLElement): void {
         return
       case 'error':
         teardown()
-        show((c) => sessionError.render(c, { message: state.message, onSignOut: () => void signOut() }))
+        showError(state.message)
         return
       case 'ready':
+        // Un 'ready' repetido del mismo usuario no debe tirar el editor ni sacarle de la partida.
+        if (session && session.uid === state.uid && !errorShowing) {
+          session = state
+          return
+        }
         teardown()
         void boot(state)
         return
     }
-  })
+  }
+  let unwatch = watchSession(onSession)
 }

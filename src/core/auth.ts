@@ -7,7 +7,7 @@ export type Access = 'allowed' | 'admin' | 'denied';
 export type SessionState =
   | { status: 'signed-out' }
   | { status: 'denied'; email: string }
-  | { status: 'ready'; uid: string; isAdmin: boolean }
+  | { status: 'ready'; uid: string; isAdmin: boolean; name: string; photoURL: string | null }
   | { status: 'error'; message: string };
 
 const norm = (s: string): string => s.trim().toLowerCase();
@@ -17,6 +17,15 @@ export function checkAccess(email: string | null, allowlist: Allowlist | null): 
   const e = norm(email);
   if (!allowlist.emails?.some((a) => norm(a) === e)) return 'denied';
   return allowlist.admins?.some((a) => norm(a) === e) ? 'admin' : 'allowed';
+}
+
+/** Nombre y foto a mostrar: displayName o, si falta, la parte local del correo. */
+export function profileOf(user: { displayName: string | null; email: string | null; photoURL: string | null }): {
+  name: string;
+  photoURL: string | null;
+} {
+  const name = user.displayName?.trim() || user.email?.split('@')[0]?.trim() || 'Jugador';
+  return { name, photoURL: user.photoURL ?? null };
 }
 
 export async function signInWithGoogle(fb: FirebaseHandles = getDefaultFirebase()): Promise<void> {
@@ -73,7 +82,7 @@ export function watchSession(
       }
       return;
     }
-    cb({ status: 'ready', uid: user.uid, isAdmin: access === 'admin' });
+    cb({ status: 'ready', uid: user.uid, isAdmin: access === 'admin', ...profileOf(user) });
   });
   return () => {
     disposed = true;
