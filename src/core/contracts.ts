@@ -1,0 +1,51 @@
+import type { Avatar } from './types'
+
+export type GameId = 'chess' | 'futsal' | 'basketball' | 'racing' | 'airhockey' | 'billiards' | 'cardsoccer'
+
+export type InputAction = 'moveX' | 'moveY' | 'aimX' | 'aimY' | 'action1' | 'action2' | 'dribble' | 'steal'
+
+export interface InputSource {
+  /** -1..1 o 0/1; aimX/aimY en px del contenedor */
+  get(a: InputAction): number
+  destroy(): void
+}
+
+export interface NetChannel {
+  send(data: unknown): void
+  onMessage(cb: (data: unknown, from: 'me' | 'opponent') => void): () => void
+  history(): Promise<unknown[]>
+  close(): void
+}
+
+export type PlayerInfo = { uid: string; name: string; avatar: Avatar | null; elo: number }
+
+export type GameOption = { key: string; label: string; choices: { value: string; label: string }[] }
+
+export type MatchResult = {
+  winner: 'me' | 'opponent' | 'draw'
+  score?: string
+  reason?: 'normal' | 'abandon' | 'timeout' | 'resign'
+}
+
+export interface MatchSession {
+  matchId: string
+  me: PlayerInfo
+  opponent: PlayerInfo
+  isHost: boolean
+  options: Record<string, string>
+  net: NetChannel
+  input: InputSource
+  finish(result: MatchResult): void
+}
+
+export interface GameInstance {
+  destroy(): void
+}
+
+export interface GameModule {
+  id: GameId
+  name: string
+  mode: 'realtime' | 'turns'
+  options?: GameOption[]
+  mount(container: HTMLElement, session: MatchSession): GameInstance
+}

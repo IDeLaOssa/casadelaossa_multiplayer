@@ -1,0 +1,131 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const h = vi.hoisted(() => ({
+  outgoing: null as null | ((list: unknown[]) => void),
+  send: vi.fn(),
+  cancel: vi.fn(),
+  get: vi.fn(),
+  unwatch: vi.fn(),
+}))
+vi.mock('../../src/core/challenges', () => ({
+  CHALLENGE_TTL_MS: 30_000,
+  sendChallenge: h.send,
+  cancelChallenge: h.cancel,
+  getChallenge: h.get,
+  watchOutgoing: (_uid: string, cb: (l: unknown[]) => void) => {
+    h.outgoing = cb
+    return h.unwatch
+  },
+}))
+
+import { startChallengeFlow } from '../../src/ui/components/outgoing-challenge'
+
+const ts = (ms: number) => ({ toMillis: () => ms })
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await Promise.resolve()
+}
+const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent === text)!
+
+describe('reto enviado: caducidad y cancelación contra el servidor', () => {
+  let expiresAt = 0
+  const flows: Array<() => void> = []
+  beforeEach(() => {
+    vi.useFakeTimers()
+    document.body.replaceChildren()
+    window.location.hash = '#/lobby'
+    h.send.mockReset().mockResolvedValue('c1')
+    h.cancel.mockReset()
+    h.get.mockReset()
+    h.unwatch.mockReset()
+    expiresAt = Date.now() + 30_000
+  })
+  afterEach(() => {
+    // Cierra los flujos que quedaron abiertos (no dejan oyentes de pagehide).
+    for (const close of flows.splice(0)) close()
+    vi.useRealTimers()
+  })
+
+  const pendingNow = () => h.outgoing!([{ id: 'c1', status: 'pending', matchId: null, expiresAt: ts(expiresAt) }])
+
+  async function startDirect() {
+    flows.push(startChallengeFlow({ me: 'a', opponent: { uid: 'b', name: 'Bea' }, game: 'chess', options: {} }))
+    await flush()
+    pendingNow()
+  }
+
+  it('al caducar, si cancelar falla porque ya lo aceptó, va a la partida', async () => {
+    h.cancel.mockRejectedValue(Object.assign(new Error('denied'), { code: 'permission-denied' }))
+    h.get.mockResolvedValue({ id: 'c1', status: 'accepted', matchId: 'm9' })
+    await startDirect()
+    vi.advanceTimersByTime(30_500)
+    await flush()
+    expect(h.cancel).toHaveBeenCalledWith('c1')
+    expect(window.location.hash).toBe('#/match/m9')
+  })
+
+  it('al caducar, si cancelar funciona, avisa de que no respondió', async () => {
+    h.cancel.mockResolvedValue(undefined)
+    await startDirect()
+    vi.advanceTimersByTime(30_500)
+    await flush()
+    expect(document.querySelector('.challenge-final')!.textContent).toContain('no ha respondido a tiempo')
+    expect(window.location.hash).toBe('#/lobby')
+  })
+
+  it('una aceptación que llega tarde (tras el aviso de caducado) aún lleva a la partida', async () => {
+    h.cancel.mockRejectedValue(new Error('red'))
+    h.get.mockResolvedValue(null)
+    await startDirect()
+    vi.advanceTimersByTime(30_500)
+    await flush()
+    expect(document.querySelector('.challenge-final')).not.toBeNull()
+    h.outgoing!([{ id: 'c1', status: 'accepted', matchId: 'm7', expiresAt: ts(expiresAt) }])
+    expect(window.location.hash).toBe('#/match/m7')
+  })
+
+  it('tras 5 s de margen deja de escuchar', async () => {
+    h.cancel.mockResolvedValue(undefined)
+    await startDirect()
+    vi.advanceTimersByTime(30_500)
+    await flush()
+    expect(h.unwatch).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(5_100)
+    expect(h.unwatch).toHaveBeenCalled()
+  })
+
+  it('Cancelar que llega tarde (ya aceptado) lleva a la partida en vez de dejarla huérfana', async () => {
+    h.cancel.mockRejectedValue(Object.assign(new Error('denied'), { code: 'permission-denied' }))
+    h.get.mockResolvedValue({ id: 'c1', status: 'accepted', matchId: 'm3' })
+    await startDirect()
+    button('Cancelar').click()
+    await flush()
+    expect(window.location.hash).toBe('#/match/m3')
+  })
+
+  it('Cancelar a tiempo retira el reto y cierra', async () => {
+    h.cancel.mockResolvedValue(undefined)
+    await startDirect()
+    button('Cancelar').click()
+    await flush()
+    expect(h.cancel).toHaveBeenCalledWith('c1')
+    expect(document.querySelector('dialog')).toBeNull()
+    expect(window.location.hash).toBe('#/lobby')
+  })
+
+  it('al cerrar la pestaña (pagehide) con el reto pendiente lo retira', async () => {
+    h.cancel.mockResolvedValue(undefined)
+    await startDirect()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(h.cancel).toHaveBeenCalledWith('c1')
+  })
+
+  it('pagehide sin reto pendiente (ya cerrado) no hace nada', async () => {
+    h.cancel.mockResolvedValue(undefined)
+    await startDirect()
+    button('Cancelar').click()
+    await flush()
+    h.cancel.mockClear()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(h.cancel).not.toHaveBeenCalled()
+  })
+})

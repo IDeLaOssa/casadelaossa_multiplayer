@@ -1,0 +1,11 @@
+node_modules
+dist
+.superpowers/
+*-debug.log
+firebase-debug.log
+firestore-debug.log
+database-debug.log
+ui-debug.log
+*.local
+.firebase/
+*.log

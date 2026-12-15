@@ -1,0 +1,417 @@
+rules_version = '2';
+
+// Reglas de Firestore de casadelaossa_multiplayer.
+//
+// Plan Spark sin Cloud Functions: estas reglas son la única frontera de
+// seguridad. Solo los correos de config/allowlist.emails (verificados) pueden
+// leer o escribir. Los admins viven en config/allowlist.admins y además deben
+// estar en emails.
+//
+// ELO: las reglas recalculan el Δ exacto de src/core/elo.ts (esperanza,
+// K = 40/32, redondeo, mínimo ±1) a partir de los ratings previos de los dos
+// jugadores, y exigen que el rating guardado sea el anterior + Δ con el
+// contador de partidas y V/E/D coherentes con el resultado.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Acceso ----------
+
+    function allowlist() {
+      return get(/databases/$(database)/documents/config/allowlist).data;
+    }
+
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function allowed() {
+      return signedIn() && request.auth.token.email.lower() in allowlist().emails;
+    }
+
+    function isAdmin() {
+      return allowed() && request.auth.token.email.lower() in allowlist().admins;
+    }
+
+    // ---------- Utilidades ----------
+
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    function hasExactly(m, keys) {
+      return m.keys().hasAll(keys) && m.keys().hasOnly(keys);
+    }
+
+    function matchPath(id) {
+      return /databases/$(database)/documents/matches/$(id);
+    }
+
+    function userPath(id) {
+      return /databases/$(database)/documents/users/$(id);
+    }
+
+    function challengePath(id) {
+      return /databases/$(database)/documents/challenges/$(id);
+    }
+
+    function gameIds() {
+      return ['chess', 'futsal', 'basketball', 'racing', 'airhockey', 'billiards', 'cardsoccer'];
+    }
+
+    function intIn(v, lo, hi) {
+      return v is int && v >= lo && v <= hi;
+    }
+
+    function hexColor(v) {
+      return v is string && v.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    // ---------- config/allowlist ----------
+
+    match /config/allowlist {
+      allow read: if allowed();
+      allow create, update: if isAdmin()
+        && hasExactly(request.resource.data, ['emails', 'admins'])
+        && request.resource.data.emails is list
+        && request.resource.data.admins is list;
+    }
+
+    // ---------- users/{uid} ----------
+
+    function validAvatar(a) {
+      return a is map
+        && hasExactly(a, ['skin', 'hair', 'hairColor', 'shirt', 'shorts', 'number', 'shoes'])
+        && intIn(a.skin, 0, 5)
+        && intIn(a.hair, 0, 5)
+        && hexColor(a.hairColor)
+        && hexColor(a.shirt)
+        && hexColor(a.shorts)
+        && intIn(a.number, 0, 99)
+        && intIn(a.shoes, 0, 3);
+    }
+
+    function validProfile(d) {
+      return d.name is string && d.name.size() <= 100
+        && (d.photoURL == null || (d.photoURL is string && d.photoURL.size() <= 2048));
+    }
+
+    function validNewUser(uid) {
+      let d = request.resource.data;
+      return request.auth.uid == uid
+        && hasExactly(d, ['uid', 'name', 'photoURL', 'avatar', 'ratings', 'lastMatchId', 'createdAt'])
+        && d.uid == uid
+        && validProfile(d)
+        && d.avatar == null
+        && d.ratings == {}
+        && d.lastMatchId == null
+        && d.createdAt == request.time;
+    }
+
+    // Propio: nombre y foto libres; avatar solo de null a un valor válido.
+    function ownProfileUpdate(uid) {
+      return request.auth.uid == uid
+        && changed().hasOnly(['name', 'photoURL', 'avatar'])
+        && validProfile(request.resource.data)
+        && (!('avatar' in changed())
+            || (resource.data.avatar == null && validAvatar(request.resource.data.avatar)));
+    }
+
+    function adminAvatarReset() {
+      return isAdmin()
+        && changed().hasOnly(['avatar'])
+        && request.resource.data.avatar == null;
+    }
+
+    // ---------- ELO (espejo de src/core/elo.ts) ----------
+
+    // Rating de `uid` en `game` antes de esta escritura (1200/0 si no hay).
+    function ratingBefore(uid, game) {
+      return get(userPath(uid)).data.ratings.get(game, { 'elo': 1200, 'games': 0, 'wins': 0, 'losses': 0, 'draws': 0 });
+    }
+
+    // Δ exacto para quien tiene `own` frente a `rival` con puntuación s
+    // (1, 0.5 o 0). math.floor(x + 0.5) reproduce Math.round de JS.
+    function eloDeltaFor(own, rival, s) {
+      let e = 1.0 / (1.0 + math.pow(10.0, (rival.elo - own.elo) / 400.0));
+      let k = own.games < 10 ? 40 : 32;
+      let raw = math.floor(k * (s - e) + 0.5);
+      return s == 1 ? (raw < 1 ? 1 : raw) : (s == 0 ? (raw > -1 ? -1 : raw) : raw);
+    }
+
+    // eloDelta tiene exactamente los dos jugadores y su Δ exacto cuando p0
+    // puntúa s0 (y p1 puntúa 1 - s0).
+    function exactDeltas(e, p0, p1, game, s0) {
+      let r0 = ratingBefore(p0, game);
+      let r1 = ratingBefore(p1, game);
+      return e is map
+        && hasExactly(e, [p0, p1])
+        && e[p0] == eloDeltaFor(r0, r1, s0)
+        && e[p1] == eloDeltaFor(r1, r0, 1 - s0);
+    }
+
+    function otherPlayer(m, uid) {
+      return m.players[0] == uid ? m.players[1] : m.players[0];
+    }
+
+    // Puntuación de `uid` deducida de su Δ (resolución del admin). Los Δ de
+    // victoria, tablas y derrota de un mismo jugador nunca coinciden (se
+    // separan al menos K/2), y la regla de matches ya exige que sea uno de
+    // los tres.
+    function scoreFromDelta(uid, m) {
+      let own = ratingBefore(uid, m.game);
+      let rival = ratingBefore(otherPlayer(m, uid), m.game);
+      let d = m.eloDelta[uid];
+      return d == eloDeltaFor(own, rival, 1) ? 1 : (d == eloDeltaFor(own, rival, 0.5) ? 0.5 : 0);
+    }
+
+    function scoreFromReports(uid, m) {
+      let w = m.reports[uid].winner;
+      return w == uid ? 1 : (w == 'draw' ? 0.5 : 0);
+    }
+
+    // El rating nuevo de `uid` en el juego de la partida `m` (ya aplicada)
+    // debe ser el anterior + eloDelta[uid], con V/E/D según su puntuación s.
+    // Solo cambia la clave de ese juego.
+    function ratingFollowsMatch(uid, m, s) {
+      let g = m.game;
+      let before = resource.data.ratings.get(g, { 'elo': 1200, 'games': 0, 'wins': 0, 'losses': 0, 'draws': 0 });
+      let after = request.resource.data.ratings.get(g, null);
+      return request.resource.data.ratings.diff(resource.data.ratings).affectedKeys().hasOnly([g])
+        && after is map
+        && hasExactly(after, ['elo', 'games', 'wins', 'losses', 'draws'])
+        && after.elo == before.elo + m.eloDelta[uid]
+        && after.games == before.games + 1
+        && after.wins == before.wins + (s == 1 ? 1 : 0)
+        && after.draws == before.draws + (s == 0.5 ? 1 : 0)
+        && after.losses == before.losses + (s == 0 ? 1 : 0);
+    }
+
+    // Transacción de ELO de un jugador: la partida pasa finished → applied en
+    // esta misma escritura y ambos (quien escribe y el destinatario) juegan.
+    function playerRatingsUpdate(uid) {
+      let mid = request.resource.data.lastMatchId;
+      let m = getAfter(matchPath(mid)).data;
+      return changed().hasOnly(['ratings', 'lastMatchId'])
+        && mid is string
+        && get(matchPath(mid)).data.status == 'finished'
+        && m.status == 'applied'
+        && request.auth.uid in m.players
+        && uid in m.players
+        && ratingFollowsMatch(uid, m, scoreFromReports(uid, m));
+    }
+
+    // Resolución de disputa por el admin: disputed → applied en esta escritura.
+    function adminRatingsUpdate(uid) {
+      let mid = request.resource.data.lastMatchId;
+      let m = getAfter(matchPath(mid)).data;
+      return isAdmin()
+        && changed().hasOnly(['ratings', 'lastMatchId'])
+        && mid is string
+        && get(matchPath(mid)).data.status == 'disputed'
+        && m.status == 'applied'
+        && uid in m.players
+        && ratingFollowsMatch(uid, m, scoreFromDelta(uid, m));
+    }
+
+    match /users/{uid} {
+      allow read: if allowed();
+      allow create: if allowed() && validNewUser(uid);
+      allow update: if allowed() && (
+        ownProfileUpdate(uid)
+        || adminAvatarReset()
+        || playerRatingsUpdate(uid)
+        || adminRatingsUpdate(uid)
+      );
+    }
+
+    // ---------- challenges/{id} ----------
+
+    function validNewChallenge() {
+      let d = request.resource.data;
+      return hasExactly(d, ['from', 'to', 'game', 'options', 'status', 'matchId', 'createdAt', 'expiresAt'])
+        && d.from == request.auth.uid
+        && d.to is string
+        && d.to != d.from
+        && exists(userPath(d.to))
+        && d.game in gameIds()
+        && d.options is map
+        && d.options.size() <= 10
+        && d.status == 'pending'
+        && d.matchId == null
+        && d.createdAt == request.time
+        && d.expiresAt is timestamp
+        && d.expiresAt >= request.time + duration.value(25, 's')
+        && d.expiresAt <= request.time + duration.value(35, 's');
+    }
+
+    // Aceptar: solo el retado, antes de caducar, y creando en la misma
+    // escritura por lotes la partida nueva matches/{matchId}.
+    function acceptChallenge() {
+      let d = request.resource.data;
+      return request.auth.uid == resource.data.to
+        && d.status == 'accepted'
+        && changed().hasOnly(['status', 'matchId'])
+        && d.matchId is string
+        && request.time <= resource.data.expiresAt
+        && !exists(matchPath(d.matchId))
+        && existsAfter(matchPath(d.matchId));
+    }
+
+    function simpleChallengeTransition(who, to) {
+      return request.auth.uid == who
+        && request.resource.data.status == to
+        && changed().hasOnly(['status']);
+    }
+
+    function expireChallenge() {
+      return request.auth.uid in [resource.data.from, resource.data.to]
+        && request.resource.data.status == 'expired'
+        && changed().hasOnly(['status'])
+        && request.time > resource.data.expiresAt;
+    }
+
+    match /challenges/{cid} {
+      allow read: if allowed();
+      allow create: if allowed() && validNewChallenge();
+      allow update: if allowed()
+        && resource.data.status == 'pending'
+        && (
+          acceptChallenge()
+          || simpleChallengeTransition(resource.data.to, 'declined')
+          || simpleChallengeTransition(resource.data.from, 'cancelled')
+          || expireChallenge()
+        );
+    }
+
+    // ---------- matches/{id} ----------
+
+    // Creación: solo el retado, en el mismo lote en que acepta el reto.
+    function validNewMatch(mid) {
+      let d = request.resource.data;
+      let cpath = challengePath(d.challengeId);
+      let c = getAfter(cpath).data;
+      return hasExactly(d, ['game', 'players', 'options', 'challengeId', 'status', 'reports', 'eloDelta', 'createdAt', 'finishedAt'])
+        && d.challengeId is string
+        && get(cpath).data.status == 'pending'
+        && c.status == 'accepted'
+        && c.matchId == mid
+        && c.to == request.auth.uid
+        && d.players == [c.from, c.to]
+        && d.game == c.game
+        && d.options == c.options
+        && d.status == 'active'
+        && d.reports == {}
+        && d.eloDelta == null
+        && d.createdAt == request.time
+        && d.finishedAt == null;
+    }
+
+    function validReport(r, players) {
+      return r is map
+        && r.keys().hasAll(['winner', 'reason'])
+        && r.keys().hasOnly(['winner', 'reason', 'score'])
+        && (r.winner == 'draw' || r.winner in players)
+        && r.reason in ['normal', 'abandon', 'timeout', 'resign']
+        && (!('score' in r) || (r.score is string && r.score.size() <= 50));
+    }
+
+    // tx1: cada jugador añade solo reports.{su uid}. Con un reporte la
+    // partida sigue activa; con los dos pasa a finished (coinciden los
+    // ganadores) o disputed, con finishedAt = hora del servidor.
+    function playerReport() {
+      let uid = request.auth.uid;
+      let old = resource.data;
+      let d = request.resource.data;
+      let reps = d.reports;
+      let repDiff = reps.diff(old.reports);
+      return old.status == 'active'
+        && uid in old.players
+        && repDiff.addedKeys() == [uid].toSet()
+        && repDiff.affectedKeys() == [uid].toSet()
+        && validReport(reps[uid], old.players)
+        && (reps.size() == 1
+            ? changed().hasOnly(['reports'])
+            : (changed().hasOnly(['reports', 'status', 'finishedAt'])
+               && d.finishedAt == request.time
+               && d.status == (reps[old.players[0]].winner == reps[old.players[1]].winner ? 'finished' : 'disputed')));
+    }
+
+    // tx2: un jugador pasa finished → applied con el eloDelta exacto del
+    // resultado acordado, y en la misma transacción actualiza los dos users
+    // (ratings + lastMatchId).
+    function applyElo(mid) {
+      let old = resource.data;
+      let d = request.resource.data;
+      let p0 = old.players[0];
+      let p1 = old.players[1];
+      return old.status == 'finished'
+        && request.auth.uid in old.players
+        && d.status == 'applied'
+        && changed().hasOnly(['status', 'eloDelta'])
+        && exactDeltas(d.eloDelta, p0, p1, old.game, scoreFromReports(p0, old))
+        && getAfter(userPath(p0)).data.lastMatchId == mid
+        && getAfter(userPath(p1)).data.lastMatchId == mid;
+    }
+
+    // El admin resuelve una disputa (victoria de uno o tablas): eloDelta
+    // exacto para uno de los tres resultados, `resolution` (uid del ganador
+    // o 'draw') coherente con ese resultado, y los dos users actualizados en
+    // la misma escritura. Para no aplicar nada, se anula.
+    function adminResolve(mid) {
+      let old = resource.data;
+      let d = request.resource.data;
+      let p0 = old.players[0];
+      let p1 = old.players[1];
+      return isAdmin()
+        && old.status == 'disputed'
+        && d.status == 'applied'
+        && changed().hasOnly(['status', 'eloDelta', 'resolution'])
+        && ((d.get('resolution', null) == p0 && exactDeltas(d.eloDelta, p0, p1, old.game, 1))
+            || (d.get('resolution', null) == 'draw' && exactDeltas(d.eloDelta, p0, p1, old.game, 0.5))
+            || (d.get('resolution', null) == p1 && exactDeltas(d.eloDelta, p0, p1, old.game, 0)))
+        && getAfter(userPath(p0)).data.lastMatchId == mid
+        && getAfter(userPath(p1)).data.lastMatchId == mid;
+    }
+
+    // El admin anula (no cuenta para el ELO) una partida activa, en disputa
+    // o terminada que nadie llegó a aplicar (escape para partidas atascadas).
+    function adminAnnul() {
+      return isAdmin()
+        && resource.data.status in ['active', 'disputed', 'finished']
+        && request.resource.data.status == 'annulled'
+        && changed().hasOnly(['status', 'finishedAt'])
+        && (!('finishedAt' in changed()) || request.resource.data.finishedAt == request.time);
+    }
+
+    function validMessage(mid, seq) {
+      let d = request.resource.data;
+      let m = get(matchPath(mid)).data;
+      return m.status == 'active'
+        && request.auth.uid in m.players
+        && hasExactly(d, ['seq', 'from', 'data', 'at'])
+        && d.from == request.auth.uid
+        && seq.matches('^[0-9]{6}$')
+        && d.seq is int
+        && d.seq == int(seq)
+        && d.at == request.time;
+    }
+
+    match /matches/{mid} {
+      allow read: if allowed();
+      allow create: if allowed() && validNewMatch(mid);
+      allow update: if allowed() && (
+        playerReport()
+        || applyElo(mid)
+        || adminResolve(mid)
+        || adminAnnul()
+      );
+
+      match /messages/{seq} {
+        allow read: if allowed() && request.auth.uid in get(matchPath(mid)).data.players;
+        allow create: if allowed() && validMessage(mid, seq);
+      }
+    }
+  }
+}
