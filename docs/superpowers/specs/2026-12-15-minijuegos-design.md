@@ -11,7 +11,7 @@ Se aloja gratis: frontend estático en GitHub Pages y Firebase (plan gratuito Sp
 ## 2. Objetivos, no-objetivos y anti-objetivos
 
 **Objetivos**
-- Seis juegos 1v1 online: ajedrez, fútbol sala, baloncesto, carreras, air hockey y billar (bola 8).
+- Siete juegos 1v1 online: ajedrez, fútbol sala, baloncesto, carreras, air hockey, billar (bola 8) y fútbol de cartas (estrategia en tiempo real).
 - ELO por juego + ranking global.
 - Lista de amigos conectados con estado (libre / jugando) y retos directos.
 - Avatar personalizable una única vez para fútbol y baloncesto.
@@ -67,7 +67,7 @@ Red en tiempo real (decisión de Claude): conexión directa navegador-a-navegado
 Todos los juegos implementan la misma interfaz, para que el agente de interfaz los integre sin conocer sus detalles:
 
 ```ts
-type GameId = 'chess' | 'futsal' | 'basketball' | 'racing' | 'airhockey' | 'billiards';
+type GameId = 'chess' | 'futsal' | 'basketball' | 'racing' | 'airhockey' | 'billiards' | 'cardsoccer';
 
 interface GameModule {
   id: GameId;
@@ -103,6 +103,7 @@ Los juegos no leen el teclado directamente; leen acciones abstractas (`moveX`, `
 
 - **Juegos de acción (fútbol, baloncesto, carreras, air hockey):** modelo de anfitrión autoritativo. El anfitrión (retador) simula todo; el invitado envía sus entradas ~30 veces/s; el anfitrión envía instantáneas del estado ~20–30 veces/s y el invitado interpola. Predicción local del propio jugador en el invitado para que su movimiento se sienta inmediato.
 - **Transporte:** WebRTC DataChannel (servidores STUN públicos). Señalización por Realtime Database. Si la conexión directa falla en 10 s, se usa la Realtime Database como relé a ~15 actualizaciones/s.
+- **Fútbol de cartas:** simulación determinista en ambos clientes (lockstep). Solo se envían las cartas jugadas (carta, posición, tic de simulación) con un retraso de ejecución de unos 150 ms; el anfitrión envía cada pocos segundos un resumen del estado para detectar desincronizaciones.
 - **Juegos por turnos (ajedrez, billar):** cada jugada se escribe en Firestore (ajedrez) o se envía como tiro (ángulo, fuerza, efecto) y ambos clientes simulan; el anfitrión manda el estado final de la mesa como referencia para corregir desvíos.
 - **Desconexión:** si un jugador desaparece más de 30 s, pierde la partida. Abandonar voluntariamente cuenta como derrota.
 
@@ -165,6 +166,32 @@ Todas las duraciones y valores son iniciales y se ajustan probando.
 - Apuntar con el ratón, fuerza arrastrando, efecto opcional.
 - Física propia determinista para que el tiro se reproduzca igual en ambos clientes; el anfitrión manda el estado final para corregir diferencias.
 
+### 9.7 Fútbol de cartas (estrategia en tiempo real)
+- Juego original del género "estrategia de cartas en tiempo real": nombre, personajes, cartas y aspecto propios, sin copiar juegos existentes. Nombre definitivo pendiente (provisional: "Fútbol de cartas").
+- Campo visto desde arriba, un balón y una portería por lado. Partido de 3 minutos; empate → gol de oro.
+- Barra de energía de 0 a 10 que sube 1 cada 2 s (doble velocidad en el último minuto).
+- Mazo de 8 cartas elegidas entre **todas** las disponibles (todas desbloqueadas desde el principio; sin progresión ni niveles, para que el ELO mida solo la habilidad). Mano de 4 cartas; al jugar una, entra la siguiente del mazo.
+- Las cartas se sueltan en tu mitad del campo. Los personajes actúan solos según su comportamiento; el jugador no los controla directamente.
+- Cartas iniciales propuestas (decisión de Claude, a equilibrar probando):
+
+| Carta | Coste | Comportamiento |
+|---|---|---|
+| Corredor | 2 | Muy rápido, va al balón y lo empuja hacia la portería rival |
+| Delantero | 3 | Conduce el balón hacia la portería y chuta cerca del área |
+| Cañonero | 4 | Lento; chuta muy fuerte desde lejos |
+| Extremo | 3 | Sube por la banda y centra hacia el área |
+| Gemelos | 4 | Dos jugadores pequeños y rápidos |
+| Defensa | 3 | Se queda atrás e intercepta balones |
+| Placador | 3 | Derriba al rival más cercano |
+| Muro | 5 | Pesado y lento; bloquea una zona |
+| Guardameta | 4 | Se coloca bajo tu portería durante 12 s |
+| Capitán | 5 | Acelera a los compañeros cercanos |
+| Ráfaga (acción) | 2 | Empuja el balón en una dirección |
+| Barro (acción) | 3 | Zona que ralentiza durante 6 s |
+| Silbato (acción) | 4 | Aturde a los rivales de una zona 2 s |
+
+- Física y comportamientos propios y deterministas (paso fijo, sin `Math.random` sin semilla); Phaser solo dibuja.
+
 ## 10. Pantallas
 
 1. **Entrar con Google** (y mensaje claro si tu correo no está en la lista).
@@ -175,10 +202,11 @@ Todas las duraciones y valores son iniciales y se ajustan probando.
 6. **Rankings:** pestaña por juego + global.
 7. **Perfil:** ELO por juego, historial de partidas, cara a cara contra cada amigo.
 8. **Administración:** lista blanca, reiniciar avatares, partidas en disputa.
+9. **Mazo (fútbol de cartas):** elegir y guardar el mazo de 8; se puede cambiar cuando quieras, fuera de partida.
 
 ## 11. Agentes de Claude Code
 
-Ocho agentes en `.claude/agents/`, todos trabajando a partir de este documento:
+Nueve agentes en `.claude/agents/`, todos trabajando a partir de este documento:
 
 | Agente | Responsabilidad |
 |---|---|
@@ -190,6 +218,7 @@ Ocho agentes en `.claude/agents/`, todos trabajando a partir de este documento:
 | `juego-carreras` | Carreras y circuitos |
 | `juego-air-hockey` | Air hockey |
 | `juego-billar` | Billar con física propia |
+| `juego-futbol-cartas` | Fútbol de cartas: cartas, comportamientos, simulación determinista |
 
 Coordinación: `sistema-online` define el contrato (`src/core/contracts.ts`); los agentes de juego solo implementan `GameModule` dentro de `src/games/<juego>/` y no tocan nada fuera de su carpeta; `interfaz-general` registra cada juego en `src/games/registry.ts` y es el único que modifica la interfaz. Cualquier cambio del contrato se pide a `sistema-online`.
 
@@ -199,7 +228,8 @@ Coordinación: `sistema-online` define el contrato (`src/core/contracts.ts`); lo
 2. **Air hockey:** valida la red en tiempo real con el juego más simple.
 3. **Fútbol sala y baloncesto.**
 4. **Carreras y billar.**
-5. **Móvil:** adaptador táctil con joystick flotante y botones; interfaz adaptable.
+5. **Fútbol de cartas.**
+6. **Móvil:** adaptador táctil con joystick flotante y botones; interfaz adaptable.
 
 ## 13. Decisiones dejadas al constructor
 
