@@ -27,6 +27,8 @@ export function googleIcon(): SVGSVGElement {
 export function signInErrorMessage(err: unknown): string {
   const code = (err as { code?: string })?.code ?? ''
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return ''
+  if (code === 'auth/unauthorized-domain')
+    return 'Esta web no está autorizada para entrar con Google. El administrador debe añadir este dominio en Firebase (Authentication → Configuración → Dominios autorizados).'
   if (code === 'auth/popup-blocked') return 'El navegador ha bloqueado la ventana de Google. Permite las ventanas emergentes para esta web y vuelve a intentarlo.'
   if (code === 'auth/network-request-failed') return 'No hay conexión. Comprueba tu red y vuelve a intentarlo.'
   return 'No se ha podido entrar con Google. Vuelve a intentarlo.'
