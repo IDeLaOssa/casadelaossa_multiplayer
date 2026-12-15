@@ -1,0 +1,70 @@
+import { FieldPath, doc, runTransaction, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore'
+import { applyResult } from './elo'
+import { getDefaultFirebase, type FirebaseHandles } from './firebase'
+import type { MatchDoc, UserDoc } from './types'
+import { ratingOf } from './users'
+
+const clean = (list: string[]): string[] => {
+  const out: string[] = []
+  for (const raw of list) {
+    const e = raw.trim().toLowerCase()
+    if (e && !out.includes(e)) out.push(e)
+  }
+  return out
+}
+
+/** Guarda config/allowlist: correos en minúsculas, sin duplicados; todo admin está también en emails. */
+export async function saveAllowlist(
+  emails: string[],
+  admins: string[],
+  fb: FirebaseHandles = getDefaultFirebase(),
+): Promise<{ emails: string[]; admins: string[] }> {
+  const a = clean(admins)
+  const e = clean([...emails, ...a])
+  await setDoc(doc(fb.db, 'config', 'allowlist'), { emails: e, admins: a })
+  return { emails: e, admins: a }
+}
+
+/** Deja el avatar del usuario a null: la próxima vez que entre lo vuelve a crear. */
+export async function resetAvatar(uid: string, fb: FirebaseHandles = getDefaultFirebase()): Promise<void> {
+  await updateDoc(doc(fb.db, 'users', uid), { avatar: null })
+}
+
+/**
+ * Resuelve una partida en disputa: en UNA transacción calcula el ELO exacto
+ * con los ratings actuales y escribe la partida (applied + eloDelta) y los dos
+ * users (ratings.<juego> + lastMatchId). Lanza 'match-not-disputed' si ya no lo está.
+ */
+export async function resolveDisputed(
+  matchId: string,
+  winner: string | 'draw',
+  fb: FirebaseHandles = getDefaultFirebase(),
+): Promise<void> {
+  const mref = doc(fb.db, 'matches', matchId)
+  await runTransaction(fb.db, async (tx) => {
+    const m = (await tx.get(mref)).data() as MatchDoc | undefined
+    if (!m) throw new Error('match-not-found')
+    if (m.status !== 'disputed') throw new Error('match-not-disputed')
+    const [p0, p1] = m.players
+    if (winner !== 'draw' && winner !== p0 && winner !== p1) throw new Error('invalid-winner')
+    const r0ref = doc(fb.db, 'users', p0)
+    const r1ref = doc(fb.db, 'users', p1)
+    const u0 = (await tx.get(r0ref)).data() as UserDoc
+    const u1 = (await tx.get(r1ref)).data() as UserDoc
+    const before0 = ratingOf(u0, m.game)
+    const before1 = ratingOf(u1, m.game)
+    const s0 = winner === 'draw' ? 0.5 : winner === p0 ? 1 : 0
+    const [after0, after1] = applyResult(before0, before1, s0)
+    tx.update(mref, {
+      status: 'applied',
+      eloDelta: { [p0]: after0.elo - before0.elo, [p1]: after1.elo - before1.elo },
+    })
+    tx.update(r0ref, new FieldPath('ratings', m.game), after0, 'lastMatchId', matchId)
+    tx.update(r1ref, new FieldPath('ratings', m.game), after1, 'lastMatchId', matchId)
+  })
+}
+
+/** Anula una partida activa o en disputa: no cuenta para el ELO. */
+export async function annulMatch(matchId: string, fb: FirebaseHandles = getDefaultFirebase()): Promise<void> {
+  await updateDoc(doc(fb.db, 'matches', matchId), { status: 'annulled', finishedAt: serverTimestamp() })
+}

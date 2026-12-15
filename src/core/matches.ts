@@ -180,6 +180,23 @@ export async function resumeActiveMatch(uid: string, fb: FirebaseHandles = getDe
   return active[0].id
 }
 
+export type MatchWithId = MatchDoc & { id: string }
+
+/**
+ * Últimas `max` partidas de `uid` (cualquier estado), la más reciente primero.
+ * Solo array-contains (sin índice compuesto): se ordena en el cliente.
+ */
+export async function listMatchesOf(
+  uid: string,
+  max = 20,
+  fb: FirebaseHandles = getDefaultFirebase(),
+): Promise<MatchWithId[]> {
+  const q = query(collection(fb.db, 'matches'), where('players', 'array-contains', uid))
+  const all = (await getDocs(q)).docs.map((d) => ({ ...(d.data() as MatchDoc), id: d.id }))
+  all.sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0))
+  return all.slice(0, max)
+}
+
 /** Reclama la victoria por abandono del rival (> 30 s offline). La partida sigue activa hasta que él lo admita. */
 export async function claimAbandon(matchId: string, fb: FirebaseHandles = getDefaultFirebase()): Promise<void> {
   const uid = currentUid(fb)
