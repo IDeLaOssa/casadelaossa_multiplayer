@@ -79,6 +79,14 @@ export async function seedAllowlist(emails: string[], admins: string[] = []): Pr
   });
 }
 
+/** Escribe un documento saltándose las reglas (para preparar estados imposibles de crear desde el cliente). */
+export async function seedDoc(path: string, data: Record<string, unknown>): Promise<void> {
+  const env = await getEnv();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), path), data);
+  });
+}
+
 /** Vacía Firestore y Realtime Database (la lista blanca incluida). */
 export async function resetEmulators(): Promise<void> {
   scope++;

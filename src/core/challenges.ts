@@ -1,0 +1,146 @@
+import {
+  Timestamp,
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  query,
+  runTransaction,
+  serverTimestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore'
+import type { GameId } from './contracts'
+import { getDefaultFirebase, type FirebaseHandles } from './firebase'
+import type { ChallengeDoc, MatchDoc } from './types'
+
+export const CHALLENGE_TTL_MS = 30_000
+/** Cuánto tiempo sigue entregando watchOutgoing un reto ya aceptado (para que el retador salte a la partida). */
+const OUTGOING_ACCEPTED_WINDOW_MS = 2 * 60_000
+
+export type ChallengeWithId = ChallengeDoc & { id: string }
+
+function currentUid(fb: FirebaseHandles): string {
+  const uid = fb.auth.currentUser?.uid
+  if (!uid) throw new Error('not-signed-in')
+  return uid
+}
+
+/** Crea un reto pendiente que caduca a los 30 s. Devuelve su id. */
+export async function sendChallenge(
+  to: string,
+  game: GameId,
+  options: Record<string, string>,
+  fb: FirebaseHandles = getDefaultFirebase(),
+): Promise<string> {
+  const from = currentUid(fb)
+  const ref = await addDoc(collection(fb.db, 'challenges'), {
+    from,
+    to,
+    game,
+    options,
+    status: 'pending',
+    matchId: null,
+    createdAt: serverTimestamp(),
+    expiresAt: Timestamp.fromMillis(Date.now() + CHALLENGE_TTL_MS),
+  })
+  return ref.id
+}
+
+/** Retos pendientes dirigidos a `uid` (incluidos los ya caducados que nadie marcó: la UI mira expiresAt). */
+export function watchIncoming(
+  uid: string,
+  cb: (c: ChallengeWithId[]) => void,
+  fb: FirebaseHandles = getDefaultFirebase(),
+): () => void {
+  const q = query(collection(fb.db, 'challenges'), where('to', '==', uid), where('status', '==', 'pending'))
+  return onSnapshot(q, (snap) => cb(snap.docs.map((d) => ({ ...(d.data() as ChallengeDoc), id: d.id }))))
+}
+
+/**
+ * Retos enviados por `uid` pendientes o aceptados hace poco (el aceptado trae
+ * matchId para entrar en la partida). Solo filtros de igualdad: no necesita
+ * índice compuesto; los aceptados antiguos se descartan en el cliente.
+ */
+export function watchOutgoing(
+  uid: string,
+  cb: (c: ChallengeWithId[]) => void,
+  fb: FirebaseHandles = getDefaultFirebase(),
+): () => void {
+  const q = query(
+    collection(fb.db, 'challenges'),
+    where('from', '==', uid),
+    where('status', 'in', ['pending', 'accepted']),
+  )
+  return onSnapshot(q, (snap) => {
+    const cutoff = Date.now() - OUTGOING_ACCEPTED_WINDOW_MS
+    cb(
+      snap.docs
+        .map((d) => ({ ...(d.data() as ChallengeDoc), id: d.id }))
+        .filter((c) => c.status === 'pending' || (c.expiresAt?.toMillis() ?? 0) >= cutoff),
+    )
+  })
+}
+
+/** ¿Tiene `uid` una partida activa en la que aún no ha reportado? */
+async function isBusy(uid: string, fb: FirebaseHandles): Promise<boolean> {
+  const q = query(collection(fb.db, 'matches'), where('players', 'array-contains', uid), where('status', '==', 'active'))
+  const snap = await getDocs(q)
+  return snap.docs.some((d) => !(uid in ((d.data() as MatchDoc).reports ?? {})))
+}
+
+/**
+ * Acepta el reto (solo el retado). Lanza Error('challenge-expired') si ha
+ * caducado (y lo marca expired) o Error('opponent-busy') si alguno de los dos
+ * está en una partida activa. Devuelve el id de la partida nueva.
+ */
+export async function acceptChallenge(id: string, fb: FirebaseHandles = getDefaultFirebase()): Promise<string> {
+  const cref = doc(fb.db, 'challenges', id)
+  const expired = (c: ChallengeDoc) => Date.now() > c.expiresAt.toMillis()
+
+  // Comprobación previa (sin transacción: las consultas no pueden ir dentro).
+  const first = (await getDoc(cref)).data() as ChallengeDoc | undefined
+  if (!first) throw new Error('challenge-not-found')
+  if (first.status !== 'pending') throw new Error(`challenge-${first.status}`)
+  if (!expired(first)) {
+    const [fromBusy, toBusy] = await Promise.all([isBusy(first.from, fb), isBusy(first.to, fb)])
+    if (fromBusy || toBusy) throw new Error('opponent-busy')
+  }
+
+  const mref = doc(collection(fb.db, 'matches'))
+  const outcome = await runTransaction(fb.db, async (tx) => {
+    const snap = await tx.get(cref)
+    const c = snap.data() as ChallengeDoc | undefined
+    if (!c) throw new Error('challenge-not-found')
+    if (c.status !== 'pending') throw new Error(`challenge-${c.status}`)
+    if (expired(c)) {
+      tx.update(cref, { status: 'expired' })
+      return 'expired' as const
+    }
+    tx.update(cref, { status: 'accepted', matchId: mref.id })
+    tx.set(mref, {
+      game: c.game,
+      players: [c.from, c.to],
+      options: c.options,
+      challengeId: id,
+      status: 'active',
+      reports: {},
+      eloDelta: null,
+      createdAt: serverTimestamp(),
+      finishedAt: null,
+    })
+    return 'accepted' as const
+  })
+  if (outcome === 'expired') throw new Error('challenge-expired')
+  return mref.id
+}
+
+export async function declineChallenge(id: string, fb: FirebaseHandles = getDefaultFirebase()): Promise<void> {
+  await updateDoc(doc(fb.db, 'challenges', id), { status: 'declined' })
+}
+
+export async function cancelChallenge(id: string, fb: FirebaseHandles = getDefaultFirebase()): Promise<void> {
+  await updateDoc(doc(fb.db, 'challenges', id), { status: 'cancelled' })
+}
