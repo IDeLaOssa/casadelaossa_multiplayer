@@ -1,6 +1,6 @@
 # Minijuegos entre amigos — Documento de diseño
 
-Fecha: 2026-12-15 · Estado: borrador pendiente de aprobación
+Fecha: 2026-12-15 · Estado: aprobado
 
 ## 1. Intención
 
