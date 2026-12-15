@@ -88,7 +88,7 @@ type MatchDoc = { game: GameId; players: [hostUid: string, guestUid: string]; op
 
 ---
 
-### Tarea 1: Proyecto, herramientas y despliegue
+### Task 1: Proyecto, herramientas y despliegue
 
 **Files:**
 - Create: `package.json`, `tsconfig.json`, `vite.config.ts` (entradas `index.html` y `dev/chess.html`), `index.html`, `src/main.ts`, `src/ui/styles.css`, `.github/workflows/deploy.yml`, `.gitignore`, `firebase.json`, `.firebaserc`, `tests/smoke.test.ts`
@@ -103,7 +103,7 @@ type MatchDoc = { game: GameId; players: [hostUid: string, guestUid: string]; op
 - [ ] **Step 5:** `firebase.json` con `firestore.rules`, `database.rules.json` y emuladores `auth` 9099, `firestore` 8080, `database` 9000; `.firebaserc` con `default: casadelaossa-multiplayer`.
 - [ ] **Step 6:** Commit `chore: proyecto Vite + TypeScript, tests y despliegue a Pages`.
 
-### Tarea 2: Contrato, entrada y ELO
+### Task 2: Contrato, entrada y ELO
 
 **Files:**
 - Create: `src/core/contracts.ts`, `src/core/types.ts`, `src/core/elo.ts`, `src/input/keyboard-mouse.ts`
@@ -146,7 +146,7 @@ expect(globalRating({ chess: { ...DEFAULT_RATING, games: 4 } })).toBeNull()
 - [ ] **Step 4:** Test de entrada: con jsdom, disparar `keydown` de `KeyD` → `get('moveX') === 1`; `keyup` → `0`; `mousemove` a (50, 20) sobre el contenedor → `aimX === 50`, `aimY === 20`; tras `destroy()` los eventos ya no cambian el estado. Implementar y pasar.
 - [ ] **Step 5:** `npm test` → PASS. Commit `feat: contrato de juegos, capa de entrada y cálculo ELO`.
 
-### Tarea 3: Firebase, inicio de sesión y lista blanca
+### Task 3: Firebase, inicio de sesión y lista blanca
 
 **Files:**
 - Create: `src/core/firebase.ts`, `src/core/auth.ts`
@@ -170,7 +170,7 @@ Config del proyecto (pública por diseño):
 - [ ] **Step 3:** `watchSession`: con usuario autenticado lee `config/allowlist`; si la lectura falla por permisos o da `'denied'`, cierra sesión y emite `denied` con el correo. Sin test unitario (se cubre con las reglas y la prueba manual de la Tarea 10).
 - [ ] **Step 4:** Commit `feat: inicio de sesión con Google y lista blanca`.
 
-### Tarea 4: Reglas de seguridad
+### Task 4: Reglas de seguridad
 
 **Files:**
 - Create: `firestore.rules`, `database.rules.json`
@@ -192,7 +192,7 @@ Reglas que hay que expresar:
 - [ ] **Step 2:** `npm run test:rules` → FAIL (sin reglas). Escribir reglas. → PASS.
 - [ ] **Step 3:** Commit `feat: reglas de seguridad de Firestore y Realtime Database`.
 
-### Tarea 5: Usuarios, avatar y presencia
+### Task 5: Usuarios, avatar y presencia
 
 **Files:**
 - Create: `src/core/users.ts`, `src/core/presence.ts`
@@ -206,7 +206,7 @@ Reglas que hay que expresar:
 - [ ] **Step 2:** FAIL → implementar (presencia: cada pestaña añade `status/{uid}/connections/{pushId}` con `onDisconnect().remove()`; el estado es `offline` si no hay conexiones, si no `state`) → PASS.
 - [ ] **Step 3:** Commit `feat: perfiles, avatar bloqueado y presencia`.
 
-### Tarea 6: Retos, partidas y aplicación del ELO
+### Task 6: Retos, partidas y aplicación del ELO
 
 **Files:**
 - Create: `src/core/challenges.ts`, `src/core/matches.ts`
@@ -226,7 +226,7 @@ Reglas de negocio:
 - [ ] **Step 3:** FAIL → implementar → PASS.
 - [ ] **Step 4:** Commit `feat: retos, partidas y aplicación del ELO`.
 
-### Tarea 7: Canal de partida por turnos y MatchSession
+### Task 7: Canal de partida por turnos y MatchSession
 
 **Files:**
 - Create: `src/net/firestore-channel.ts`, `src/core/session.ts`
@@ -240,7 +240,7 @@ Reglas de negocio:
 - [ ] **Step 2:** FAIL → implementar → PASS.
 - [ ] **Step 3:** Commit `feat: canal de partida por Firestore y MatchSession`.
 
-### Tarea 8: Ajedrez
+### Task 8: Ajedrez
 
 **Files:**
 - Create: `src/games/chess/index.ts`, `src/games/chess/logic.ts`, `src/games/chess/board.ts`, `src/games/chess/clock.ts`, `src/games/chess/config.ts`, `src/games/chess/chess.css`, `src/games/registry.ts`, `src/games/local-session.ts`
@@ -277,7 +277,7 @@ expect(clockAfter(0, [], 300_000, 3_000)).toEqual({ white: 300_000, black: 300_0
 - [ ] **Step 4:** Implementar `board.ts` e `index.ts` (DOM, sin dependencias de UI). Añadir una página de desarrollo `dev/chess.html` (entrada extra de Vite, no enlazada desde la web) que monta el juego con `createLocalSession`, y probar a mano una partida con mate y otra con rendición.
 - [ ] **Step 5:** Commit `feat: ajedrez online`.
 
-### Tarea 9: Interfaz — marco, inicio de sesión y avatar
+### Task 9: Interfaz — marco, inicio de sesión y avatar
 
 **Files:**
 - Create: `src/ui/router.ts`, `src/ui/app.ts`, `src/ui/screens/login.ts`, `src/ui/screens/denied.ts`, `src/shared/avatar/model.ts`, `src/shared/avatar/draw.ts`, `src/ui/screens/avatar-editor.ts`
@@ -293,7 +293,7 @@ expect(clockAfter(0, [], 300_000, 3_000)).toEqual({ white: 300_000, black: 300_0
 - [ ] **Step 3:** Flujo en `main.ts`: `signed-out` → login; `denied` → pantalla "Tu cuenta (correo) no tiene acceso. Pide al administrador que te añada." con botón "Usar otra cuenta"; `ready` sin avatar → editor (vista previa en vivo, aviso "Tu avatar no se podrá cambiar después", confirmar); `ready` con avatar → `resumeActiveMatch` → partida o lobby; arrancar presencia y `concedePendingAbandons`.
 - [ ] **Step 4:** Commit `feat: marco de la interfaz, inicio de sesión y editor de avatar`.
 
-### Tarea 10: Interfaz — lobby, partida, resultado, rankings, perfil y administración
+### Task 10: Interfaz — lobby, partida, resultado, rankings, perfil y administración
 
 **Files:**
 - Create: `src/ui/screens/lobby.ts`, `match.ts`, `result.ts`, `rankings.ts`, `profile.ts`, `admin.ts`, `src/ui/components/challenge-toast.ts`
@@ -315,7 +315,7 @@ Comportamiento:
 - [ ] **Step 3:** Prueba completa con emuladores (`VITE_USE_EMULATORS=true npm run dev`, dos navegadores con dos usuarios de prueba del emulador de Auth): crear avatar, ver al otro conectado, retar, aceptar, jugar un mate rápido, ver +20/−20 en el resultado y en rankings, recargar a mitad de partida y continuar, cerrar una pestaña 30 s → victoria por abandono al otro.
 - [ ] **Step 4:** `npm test && npm run test:rules && npm run build` → todo PASS. Commit `feat: lobby, partidas, rankings, perfil y administración`.
 
-### Tarea 11: Puesta en marcha (pasos manuales del usuario + despliegue)
+### Task 11: Puesta en marcha (pasos manuales del usuario + despliegue)
 
 - [ ] **Step 1 (usuario, consola de Firebase):** Authentication → Google activado; Authentication → Configuración → Dominios autorizados: añadir `idelaossa.github.io`; Firestore → crear documento `config/allowlist` con `emails` (los 10 correos en minúsculas) y `admins` (su correo).
 - [ ] **Step 2 (usuario, GitHub):** Settings → Pages → Source: "GitHub Actions".
