@@ -146,6 +146,30 @@ describe('presencia', () => {
     unwatch();
   });
 
+  it('jugando: tras un corte de red (goOffline/goOnline) vuelve a verse playing, no online', async () => {
+    const tab = await signInTestUser('play1', 'alice@test.com');
+    const watcher = await signInTestUser('play2', 'bob@test.com');
+    const uid = tab.auth.currentUser!.uid;
+    let map: Record<string, string> = {};
+    const unwatch = watchPresence((m) => (map = m), watcher);
+    track(startPresence(uid, tab));
+    await until(() => map[uid], (v) => v === 'online');
+    await setPlaying(uid, true, tab);
+    await until(async () => (await get(ref(watcher.rtdb, `status/${uid}/state`))).val(), (v) => v === 'playing');
+    goOffline(tab.rtdb);
+    await until(() => map[uid], (v) => v === 'offline');
+    goOnline(tab.rtdb);
+    await until(() => map[uid], (v) => v === 'playing');
+    // Al terminar la partida se vuelve a online, y otro corte ya no la recupera como playing.
+    await setPlaying(uid, false, tab);
+    await until(() => map[uid], (v) => v === 'online');
+    goOffline(tab.rtdb);
+    await until(() => map[uid], (v) => v === 'offline');
+    goOnline(tab.rtdb);
+    await until(() => map[uid], (v) => v === 'online');
+    unwatch();
+  });
+
   it('el unsubscribe de watchPresence deja de llamar al callback', async () => {
     const tab = await signInTestUser('w1', 'alice@test.com');
     const watcher = await signInTestUser('w2', 'bob@test.com');
