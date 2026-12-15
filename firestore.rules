@@ -7,11 +7,10 @@ rules_version = '2';
 // leer o escribir. Los admins viven en config/allowlist.admins y además deben
 // estar en emails.
 //
-// Limitación conocida: la aritmética exacta del ELO (esperanza, factor K) no
-// se comprueba aquí. Sí se comprueba que el resultado es el acordado por los
-// dos reportes, que |Δ| ≤ 40, que el ganador suma ≥ 1 y el perdedor resta ≥ 1,
-// y que el rating guardado es exactamente el anterior + Δ con el contador de
-// partidas y V/E/D coherentes.
+// ELO: las reglas recalculan el Δ exacto de src/core/elo.ts (esperanza,
+// K = 40/32, redondeo, mínimo ±1) a partir de los ratings previos de los dos
+// jugadores, y exigen que el rating guardado sea el anterior + Δ con el
+// contador de partidas y V/E/D coherentes con el resultado.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -125,22 +124,68 @@ service cloud.firestore {
         && request.resource.data.avatar == null;
     }
 
+    // ---------- ELO (espejo de src/core/elo.ts) ----------
+
+    // Rating de `uid` en `game` antes de esta escritura (1200/0 si no hay).
+    function ratingBefore(uid, game) {
+      return get(userPath(uid)).data.ratings.get(game, { 'elo': 1200, 'games': 0, 'wins': 0, 'losses': 0, 'draws': 0 });
+    }
+
+    // Δ exacto para quien tiene `own` frente a `rival` con puntuación s
+    // (1, 0.5 o 0). math.floor(x + 0.5) reproduce Math.round de JS.
+    function eloDeltaFor(own, rival, s) {
+      let e = 1.0 / (1.0 + math.pow(10.0, (rival.elo - own.elo) / 400.0));
+      let k = own.games < 10 ? 40 : 32;
+      let raw = math.floor(k * (s - e) + 0.5);
+      return s == 1 ? (raw < 1 ? 1 : raw) : (s == 0 ? (raw > -1 ? -1 : raw) : raw);
+    }
+
+    // eloDelta tiene exactamente los dos jugadores y su Δ exacto cuando p0
+    // puntúa s0 (y p1 puntúa 1 - s0).
+    function exactDeltas(e, p0, p1, game, s0) {
+      let r0 = ratingBefore(p0, game);
+      let r1 = ratingBefore(p1, game);
+      return e is map
+        && hasExactly(e, [p0, p1])
+        && e[p0] == eloDeltaFor(r0, r1, s0)
+        && e[p1] == eloDeltaFor(r1, r0, 1 - s0);
+    }
+
+    function otherPlayer(m, uid) {
+      return m.players[0] == uid ? m.players[1] : m.players[0];
+    }
+
+    // Puntuación de `uid` deducida de su Δ (resolución del admin). Los Δ de
+    // victoria, tablas y derrota de un mismo jugador nunca coinciden (se
+    // separan al menos K/2), y la regla de matches ya exige que sea uno de
+    // los tres.
+    function scoreFromDelta(uid, m) {
+      let own = ratingBefore(uid, m.game);
+      let rival = ratingBefore(otherPlayer(m, uid), m.game);
+      let d = m.eloDelta[uid];
+      return d == eloDeltaFor(own, rival, 1) ? 1 : (d == eloDeltaFor(own, rival, 0.5) ? 0.5 : 0);
+    }
+
+    function scoreFromReports(uid, m) {
+      let w = m.reports[uid].winner;
+      return w == uid ? 1 : (w == 'draw' ? 0.5 : 0);
+    }
+
     // El rating nuevo de `uid` en el juego de la partida `m` (ya aplicada)
-    // debe ser el anterior + eloDelta[uid], con V/E/D según el ganador
-    // acordado en los reportes. Solo cambia la clave de ese juego.
-    function ratingFollowsMatch(uid, m) {
+    // debe ser el anterior + eloDelta[uid], con V/E/D según su puntuación s.
+    // Solo cambia la clave de ese juego.
+    function ratingFollowsMatch(uid, m, s) {
       let g = m.game;
       let before = resource.data.ratings.get(g, { 'elo': 1200, 'games': 0, 'wins': 0, 'losses': 0, 'draws': 0 });
       let after = request.resource.data.ratings.get(g, null);
-      let w = m.reports[uid].winner;
       return request.resource.data.ratings.diff(resource.data.ratings).affectedKeys().hasOnly([g])
         && after is map
         && hasExactly(after, ['elo', 'games', 'wins', 'losses', 'draws'])
         && after.elo == before.elo + m.eloDelta[uid]
         && after.games == before.games + 1
-        && after.wins == before.wins + (w == uid ? 1 : 0)
-        && after.draws == before.draws + (w == 'draw' ? 1 : 0)
-        && after.losses == before.losses + ((w != uid && w != 'draw') ? 1 : 0);
+        && after.wins == before.wins + (s == 1 ? 1 : 0)
+        && after.draws == before.draws + (s == 0.5 ? 1 : 0)
+        && after.losses == before.losses + (s == 0 ? 1 : 0);
     }
 
     // Transacción de ELO de un jugador: la partida pasa finished → applied en
@@ -154,7 +199,7 @@ service cloud.firestore {
         && m.status == 'applied'
         && request.auth.uid in m.players
         && uid in m.players
-        && ratingFollowsMatch(uid, m);
+        && ratingFollowsMatch(uid, m, scoreFromReports(uid, m));
     }
 
     // Resolución de disputa por el admin: disputed → applied en esta escritura.
@@ -166,7 +211,8 @@ service cloud.firestore {
         && mid is string
         && get(matchPath(mid)).data.status == 'disputed'
         && m.status == 'applied'
-        && uid in m.players;
+        && uid in m.players
+        && ratingFollowsMatch(uid, m, scoreFromDelta(uid, m));
     }
 
     match /users/{uid} {
@@ -191,6 +237,7 @@ service cloud.firestore {
         && exists(userPath(d.to))
         && d.game in gameIds()
         && d.options is map
+        && d.options.size() <= 10
         && d.status == 'pending'
         && d.matchId == null
         && d.createdAt == request.time
@@ -291,21 +338,9 @@ service cloud.firestore {
                && d.status == (reps[old.players[0]].winner == reps[old.players[1]].winner ? 'finished' : 'disputed')));
     }
 
-    function validDelta(e, p0, p1) {
-      return e is map
-        && hasExactly(e, [p0, p1])
-        && intIn(e[p0], -40, 40)
-        && intIn(e[p1], -40, 40);
-    }
-
-    function deltaFitsWinner(e, w, p0, p1) {
-      return w == 'draw'
-        || (w == p0 && e[p0] >= 1 && e[p1] <= -1)
-        || (w == p1 && e[p1] >= 1 && e[p0] <= -1);
-    }
-
-    // tx2: un jugador pasa finished → applied con eloDelta, y en la misma
-    // transacción actualiza los dos users (ratings + lastMatchId).
+    // tx2: un jugador pasa finished → applied con el eloDelta exacto del
+    // resultado acordado, y en la misma transacción actualiza los dos users
+    // (ratings + lastMatchId).
     function applyElo(mid) {
       let old = resource.data;
       let d = request.resource.data;
@@ -315,20 +350,28 @@ service cloud.firestore {
         && request.auth.uid in old.players
         && d.status == 'applied'
         && changed().hasOnly(['status', 'eloDelta'])
-        && validDelta(d.eloDelta, p0, p1)
-        && deltaFitsWinner(d.eloDelta, old.reports[p0].winner, p0, p1)
+        && exactDeltas(d.eloDelta, p0, p1, old.game, scoreFromReports(p0, old))
         && getAfter(userPath(p0)).data.lastMatchId == mid
         && getAfter(userPath(p1)).data.lastMatchId == mid;
     }
 
-    function adminResolve() {
+    // El admin resuelve una disputa (victoria de uno o tablas): eloDelta
+    // exacto para uno de los tres resultados y los dos users actualizados en
+    // la misma escritura. Para no aplicar nada, se anula.
+    function adminResolve(mid) {
       let old = resource.data;
       let d = request.resource.data;
+      let p0 = old.players[0];
+      let p1 = old.players[1];
       return isAdmin()
         && old.status == 'disputed'
         && d.status == 'applied'
         && changed().hasOnly(['status', 'eloDelta'])
-        && validDelta(d.eloDelta, old.players[0], old.players[1]);
+        && (exactDeltas(d.eloDelta, p0, p1, old.game, 1)
+            || exactDeltas(d.eloDelta, p0, p1, old.game, 0.5)
+            || exactDeltas(d.eloDelta, p0, p1, old.game, 0))
+        && getAfter(userPath(p0)).data.lastMatchId == mid
+        && getAfter(userPath(p1)).data.lastMatchId == mid;
     }
 
     function adminAnnul() {
@@ -358,7 +401,7 @@ service cloud.firestore {
       allow update: if allowed() && (
         playerReport()
         || applyElo(mid)
-        || adminResolve()
+        || adminResolve(mid)
         || adminAnnul()
       );
 

@@ -3,18 +3,18 @@
     ".read": false,
     ".write": false,
     "status": {
-      ".read": "auth != null",
+      ".read": "auth != null && auth.token.email_verified === true",
       "$uid": {
-        ".write": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.token.email_verified === true && auth.uid === $uid",
         "state": {
           ".validate": "newData.isString() && newData.val().matches(/^(online|playing|offline)$/)"
         },
         "lastChanged": {
-          ".validate": "newData.isNumber()"
+          ".validate": "newData.isNumber() && newData.val() <= now"
         },
         "connections": {
           "$connId": {
-            ".validate": "newData.isBoolean() && newData.val() === true"
+            ".validate": "$connId.length < 40 && newData.isBoolean() && newData.val() === true"
           }
         },
         "$other": {

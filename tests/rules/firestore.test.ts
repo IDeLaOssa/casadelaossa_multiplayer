@@ -263,6 +263,9 @@ describe('challenges', () => {
     );
     await assertFails(setDoc(doc(db('alice'), 'challenges/c1'), newChallenge({ to: 'nadie' })));
     await assertFails(setDoc(doc(db('alice'), 'challenges/c1'), newChallenge({ extra: 1 })));
+    const many = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`k${i}`, 'v']));
+    await assertFails(setDoc(doc(db('alice'), 'challenges/c1'), newChallenge({ options: many })));
+    await assertFails(setDoc(doc(db('alice'), 'challenges/c1'), newChallenge({ options: 'x' })));
   });
   it('un usuario fuera de la lista no puede retar ni leer retos', async () => {
     await assertFails(setDoc(doc(db('eve'), 'challenges/c1'), newChallenge({ from: 'eve' })));
@@ -473,9 +476,10 @@ describe('matches: aplicación del ELO', () => {
     });
     await assertSucceeds(
       applyBatch('alice', {
-        delta: { alice: -5, bob: 5 },
-        alice: { elo: 1295, games: 13, wins: 6, losses: 4, draws: 3 },
-        bob: { elo: 1205, games: 1, wins: 0, losses: 0, draws: 1 },
+        // 1300 (12 partidas, K=32) vs 1200 (0 partidas, K=40), tablas: −4 / +6
+        delta: { alice: -4, bob: 6 },
+        alice: { elo: 1296, games: 13, wins: 6, losses: 4, draws: 3 },
+        bob: { elo: 1206, games: 1, wins: 0, losses: 0, draws: 1 },
       }),
     );
   });
@@ -498,6 +502,68 @@ describe('matches: aplicación del ELO', () => {
     await assertFails(applyBatch('alice', { delta: { alice: -1, bob: 1 }, alice: { ...rAlice, elo: 1199 }, bob: { ...rBob, elo: 1201 } }));
     await assertFails(applyBatch('alice', { delta: { alice: 20, bob: -20, carol: 5 } }));
   });
+  it('el Δ debe ser exactamente el de elo.ts', async () => {
+    // 1200 vs 1200, K=40, gana alice: exactamente +20 / −20 (caso base ya probado)
+    await assertFails(applyBatch('alice', { delta: { alice: 21, bob: -21 }, alice: { ...rAlice, elo: 1221 }, bob: { ...rBob, elo: 1179 } }));
+    await assertFails(applyBatch('alice', { delta: { alice: 20, bob: -19 }, bob: { ...rBob, elo: 1181 } }));
+  });
+  it('en tablas no se puede sesgar el Δ', async () => {
+    const draw = { winner: 'draw', reason: 'normal' };
+    await seed(async (d) => updateDoc(doc(d, 'matches/m1'), { reports: { alice: draw, bob: draw } }));
+    const aDraw = { elo: 1200, games: 1, wins: 0, losses: 0, draws: 1 };
+    await assertFails(
+      applyBatch('alice', { delta: { alice: 40, bob: -40 }, alice: { ...aDraw, elo: 1240 }, bob: { ...aDraw, elo: 1160 } }),
+    );
+    await assertFails(
+      applyBatch('alice', { delta: { alice: 40, bob: 40 }, alice: { ...aDraw, elo: 1240 }, bob: { ...aDraw, elo: 1240 } }),
+    );
+    await assertSucceeds(applyBatch('alice', { delta: { alice: 0, bob: 0 }, alice: aDraw, bob: aDraw }));
+  });
+  describe('1700 (20 partidas) contra 800 (20 partidas)', () => {
+    const strong = { elo: 1700, games: 20, wins: 15, losses: 5, draws: 0 };
+    const weak = { elo: 800, games: 20, wins: 2, losses: 18, draws: 0 };
+    beforeEach(async () => {
+      await seed(async (d) => {
+        await updateDoc(doc(d, 'users/alice'), { ratings: { chess: strong } });
+        await updateDoc(doc(d, 'users/bob'), { ratings: { chess: weak } });
+      });
+    });
+    it('si gana el fuerte es +1 / −1 y +5 / −5 falla', async () => {
+      await assertFails(
+        applyBatch('bob', {
+          delta: { alice: 5, bob: -5 },
+          alice: { ...strong, elo: 1705, games: 21, wins: 16 },
+          bob: { ...weak, elo: 795, games: 21, losses: 19 },
+        }),
+      );
+      await assertSucceeds(
+        applyBatch('bob', {
+          delta: { alice: 1, bob: -1 },
+          alice: { ...strong, elo: 1701, games: 21, wins: 16 },
+          bob: { ...weak, elo: 799, games: 21, losses: 19 },
+        }),
+      );
+    });
+    it('si da la sorpresa el débil es +32 / −32', async () => {
+      await seed(async (d) =>
+        updateDoc(doc(d, 'matches/m1'), { reports: { alice: { winner: 'bob', reason: 'normal' }, bob: { winner: 'bob', reason: 'normal' } } }),
+      );
+      await assertFails(
+        applyBatch('alice', {
+          delta: { alice: -31, bob: 31 },
+          alice: { ...strong, elo: 1669, games: 21, losses: 6 },
+          bob: { ...weak, elo: 831, games: 21, wins: 3 },
+        }),
+      );
+      await assertSucceeds(
+        applyBatch('alice', {
+          delta: { alice: -32, bob: 32 },
+          alice: { ...strong, elo: 1668, games: 21, losses: 6 },
+          bob: { ...weak, elo: 832, games: 21, wins: 3 },
+        }),
+      );
+    });
+  });
   it('solo se aplica una vez', async () => {
     await seed(async (d) => updateDoc(doc(d, 'matches/m1'), { status: 'applied', eloDelta: { alice: 20, bob: -20 } }));
     await assertFails(applyBatch('alice'));
@@ -518,6 +584,35 @@ describe('matches: aplicación del ELO', () => {
 });
 
 describe('matches: administración', () => {
+  const disputed = () =>
+    seed(async (d) =>
+      setDoc(doc(d, 'matches/m1'), matchDoc({ status: 'disputed', reports: { alice: winAlice, bob: winBob }, finishedAt: Timestamp.now() })),
+    );
+  function adminBatch(delta: Record<string, number>, alice: object | null, bob: object | null) {
+    const d = db('root');
+    const b = writeBatch(d);
+    b.update(doc(d, 'matches/m1'), { status: 'applied', eloDelta: delta });
+    if (alice) b.update(doc(d, 'users/alice'), { 'ratings.chess': alice, lastMatchId: 'm1' });
+    if (bob) b.update(doc(d, 'users/bob'), { 'ratings.chess': bob, lastMatchId: 'm1' });
+    return b.commit();
+  }
+  const r = (elo: number, wins: number, losses: number, draws: number) => ({ elo, games: 1, wins, losses, draws });
+
+  it('el admin resuelve con tablas exactas', async () => {
+    await disputed();
+    await assertSucceeds(adminBatch({ alice: 0, bob: 0 }, r(1200, 0, 0, 1), r(1200, 0, 0, 1)));
+  });
+  it('el admin también debe dar un Δ exacto y contadores coherentes', async () => {
+    await disputed();
+    await assertFails(adminBatch({ alice: 25, bob: -25 }, r(1225, 1, 0, 0), r(1175, 0, 1, 0)));
+    await assertFails(adminBatch({ alice: 0, bob: 0 }, r(1200, 1, 0, 0), r(1200, 0, 1, 0)));
+    await assertFails(adminBatch({ alice: 20, bob: -20 }, r(1220, 0, 0, 1), r(1180, 0, 1, 0)));
+  });
+  it('el admin no puede aplicar sin actualizar a los dos usuarios', async () => {
+    await disputed();
+    await assertFails(adminBatch({ alice: 20, bob: -20 }, null, null));
+    await assertFails(adminBatch({ alice: 20, bob: -20 }, r(1220, 1, 0, 0), null));
+  });
   it('el admin resuelve una disputa aplicando ratings', async () => {
     await seed(async (d) =>
       setDoc(doc(d, 'matches/m1'), matchDoc({ status: 'disputed', reports: { alice: winAlice, bob: winBob }, finishedAt: Timestamp.now() })),

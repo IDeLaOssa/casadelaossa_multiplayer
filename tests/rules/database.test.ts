@@ -11,7 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 let env: RulesTestEnvironment;
 
 function rtdb(uid: string | null): Database {
-  const ctx = uid === null ? env.unauthenticatedContext() : env.authenticatedContext(uid, { email: `${uid}@test.com` });
+  const ctx = uid === null ? env.unauthenticatedContext() : env.authenticatedContext(uid, { email: `${uid}@test.com`, email_verified: true });
   return ctx.database() as unknown as Database;
 }
 
@@ -60,6 +60,21 @@ describe('Realtime Database: status', () => {
     await assertFails(set(ref(rtdb('alice'), 'status/alice'), { ...status(), extra: 1 }));
     await assertFails(set(ref(rtdb('alice'), 'status/alice/connections/x'), 'yes'));
     await assertFails(set(ref(rtdb('alice'), 'status/alice'), { ...status(), lastChanged: 'ayer' }));
+  });
+  it('un correo sin verificar no lee ni escribe', async () => {
+    const unverified = env
+      .authenticatedContext('alice', { email: 'alice@test.com', email_verified: false })
+      .database() as unknown as Database;
+    await assertFails(get(ref(unverified, 'status')));
+    await assertFails(set(ref(unverified, 'status/alice'), status()));
+  });
+  it('rechaza ids de conexión demasiado largos', async () => {
+    await assertSucceeds(set(ref(rtdb('alice'), `status/alice/connections/${'a'.repeat(39)}`), true));
+    await assertFails(set(ref(rtdb('alice'), `status/alice/connections/${'a'.repeat(40)}`), true));
+  });
+  it('lastChanged no puede estar en el futuro', async () => {
+    await assertSucceeds(set(ref(rtdb('alice'), 'status/alice/lastChanged'), Date.now() - 1000));
+    await assertFails(set(ref(rtdb('alice'), 'status/alice/lastChanged'), Date.now() + 3_600_000));
   });
   it('todo lo demás está denegado', async () => {
     await assertFails(get(ref(rtdb('alice'), '/')));
