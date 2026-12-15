@@ -1,4 +1,4 @@
-import './ui/styles.css';
+import './ui/styles.css'
+import { startApp } from './ui/app'
 
-const app = document.querySelector<HTMLDivElement>('#app')!;
-app.innerHTML = '<h1>Casa de la Ossa · Minijuegos</h1>';
+startApp(document.querySelector<HTMLDivElement>('#app')!)
