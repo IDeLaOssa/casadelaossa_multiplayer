@@ -1,0 +1,79 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  onSnapshot,
+  runTransaction,
+  serverTimestamp,
+} from 'firebase/firestore'
+import type { GameId } from './contracts'
+import { DEFAULT_RATING, globalRating } from './elo'
+import { getDefaultFirebase, type FirebaseHandles } from './firebase'
+import type { Avatar, Rating, UserDoc } from './types'
+
+/** Crea el perfil la primera vez; si ya existe lo devuelve tal cual (sin resetear nada). */
+export async function ensureUserDoc(
+  user: { uid: string; displayName: string | null; photoURL: string | null },
+  fb: FirebaseHandles = getDefaultFirebase(),
+): Promise<UserDoc> {
+  const ref = doc(fb.db, 'users', user.uid)
+  await runTransaction(fb.db, async (tx) => {
+    const snap = await tx.get(ref)
+    if (snap.exists()) return
+    tx.set(ref, {
+      uid: user.uid,
+      name: user.displayName ?? 'Jugador',
+      photoURL: user.photoURL ?? null,
+      avatar: null,
+      ratings: {},
+      lastMatchId: null,
+      createdAt: serverTimestamp(),
+    })
+  })
+  const snap = await getDoc(ref)
+  return snap.data() as UserDoc
+}
+
+/** Guarda el avatar una sola vez; si ya existe lanza Error('avatar-locked'). */
+export async function saveAvatar(
+  uid: string,
+  avatar: Avatar,
+  fb: FirebaseHandles = getDefaultFirebase(),
+): Promise<void> {
+  const ref = doc(fb.db, 'users', uid)
+  await runTransaction(fb.db, async (tx) => {
+    const snap = await tx.get(ref)
+    if (snap.data()?.avatar) throw new Error('avatar-locked')
+    tx.update(ref, { avatar })
+  })
+}
+
+export function watchUsers(
+  cb: (users: UserDoc[]) => void,
+  fb: FirebaseHandles = getDefaultFirebase(),
+): () => void {
+  return onSnapshot(collection(fb.db, 'users'), (snap) => {
+    cb(snap.docs.map((d) => d.data() as UserDoc))
+  })
+}
+
+export function ratingOf(u: UserDoc, g: GameId): Rating {
+  return u.ratings?.[g] ?? DEFAULT_RATING
+}
+
+export type RankingRow = { user: UserDoc; value: number | null; rating?: Rating }
+
+/** Orden descendente por ELO; quien no tiene valor (sin clasificar) va al final. */
+export function rankings(users: UserDoc[], g: GameId | 'global'): RankingRow[] {
+  const rows: RankingRow[] = users.map((user) => {
+    if (g === 'global') return { user, value: globalRating(user.ratings ?? {}) }
+    const rating = user.ratings?.[g]
+    return { user, value: rating ? rating.elo : null, rating }
+  })
+  return rows.sort((a, b) => {
+    if (a.value === null && b.value === null) return 0
+    if (a.value === null) return 1
+    if (b.value === null) return -1
+    return b.value - a.value
+  })
+}
