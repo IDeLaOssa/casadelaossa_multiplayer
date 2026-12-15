@@ -24,9 +24,9 @@ export function startPresence(uid: string, fb: FirebaseHandles = getDefaultFireb
   const connRef = push(connectionsRef)
   let stopped = false
   let seq = 0
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
 
-  const unsubInfo = onValue(ref(fb.rtdb, '.info/connected'), async (snap) => {
-    if (snap.val() !== true || stopped) return
+  const connect = async (attempt: number): Promise<void> => {
     const mine = ++seq
     try {
       // Si no hay otras pestañas, el estado arranca en 'online' (no hereda un 'playing' viejo).
@@ -37,17 +37,31 @@ export function startPresence(uid: string, fb: FirebaseHandles = getDefaultFireb
       if (stopped || mine !== seq) return
       await set(connRef, true)
       if (alone) await update(statusRef, { state: 'online', lastChanged: serverTimestamp() })
-    } catch {
-      // sin permisos o sin red: se reintenta en la próxima reconexión
+    } catch (err) {
+      console.error(`presencia: no se pudo registrar la conexión de ${uid} (intento ${attempt})`, err)
+      if (attempt < 2 && !stopped) {
+        retryTimer = setTimeout(() => {
+          retryTimer = null
+          if (!stopped) void connect(attempt + 1)
+        }, 2000)
+      }
     }
+  }
+
+  const unsubInfo = onValue(ref(fb.rtdb, '.info/connected'), (snap) => {
+    if (snap.val() !== true || stopped) return
+    if (retryTimer) clearTimeout(retryTimer)
+    retryTimer = null
+    void connect(1)
   })
 
   return () => {
     if (stopped) return
     stopped = true
     unsubInfo()
-    void onDisconnect(connRef).cancel().catch(() => {})
-    void remove(connRef).catch(() => {})
+    if (retryTimer) clearTimeout(retryTimer)
+    // No se cancela el onDisconnect: si el remove no llega (sin red), el servidor limpia al detectar la caída.
+    void remove(connRef).catch((e) => console.error('presencia: no se pudo cerrar la conexión', e))
   }
 }
 

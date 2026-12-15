@@ -17,10 +17,10 @@ export async function ensureUserDoc(
   fb: FirebaseHandles = getDefaultFirebase(),
 ): Promise<UserDoc> {
   const ref = doc(fb.db, 'users', user.uid)
-  await runTransaction(fb.db, async (tx) => {
+  return runTransaction(fb.db, async (tx) => {
     const snap = await tx.get(ref)
-    if (snap.exists()) return
-    tx.set(ref, {
+    if (snap.exists()) return snap.data() as UserDoc
+    const fresh = {
       uid: user.uid,
       name: user.displayName ?? 'Jugador',
       photoURL: user.photoURL ?? null,
@@ -28,10 +28,10 @@ export async function ensureUserDoc(
       ratings: {},
       lastMatchId: null,
       createdAt: serverTimestamp(),
-    })
-  })
-  const snap = await getDoc(ref)
-  return snap.data() as UserDoc
+    }
+    tx.set(ref, fresh)
+    return fresh as unknown as UserDoc
+  }).then(async (u) => (u.createdAt && typeof u.createdAt.toMillis === 'function' ? u : ((await getDoc(ref)).data() as UserDoc)))
 }
 
 /** Guarda el avatar una sola vez; si ya existe lanza Error('avatar-locked'). */
@@ -71,9 +71,9 @@ export function rankings(users: UserDoc[], g: GameId | 'global'): RankingRow[] {
     return { user, value: rating ? rating.elo : null, rating }
   })
   return rows.sort((a, b) => {
-    if (a.value === null && b.value === null) return 0
+    if (a.value === null && b.value === null) return a.user.name.localeCompare(b.user.name)
     if (a.value === null) return 1
     if (b.value === null) return -1
-    return b.value - a.value
+    return b.value - a.value || a.user.name.localeCompare(b.user.name)
   })
 }

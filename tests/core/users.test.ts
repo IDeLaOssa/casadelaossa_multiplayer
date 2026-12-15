@@ -32,4 +32,8 @@ describe('rankings', () => {
     expect(out.map((x) => x.user.uid)).toEqual(['b', 'a', 'nuevo'])
     expect(out[2].value).toBeNull()
   })
+  it('empates: desempata por nombre', () => {
+    const us = [user('zeta', { chess: r(1200, 2) }), user('alfa', { chess: r(1200, 2) })]
+    expect(rankings(us, 'chess').map((x) => x.user.uid)).toEqual(['alfa', 'zeta'])
+  })
 })
