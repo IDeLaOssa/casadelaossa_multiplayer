@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkAccess } from '../../src/core/auth';
 
-const list = { emails: ['ana@gmail.com'], admins: ['root@gmail.com'] };
+const list = { emails: ['ana@gmail.com', 'root@gmail.com'], admins: ['root@gmail.com', 'solo@gmail.com'] };
 
 describe('checkAccess', () => {
   it('permite un correo de la lista', () => {
@@ -9,6 +9,9 @@ describe('checkAccess', () => {
   });
   it('reconoce a los administradores', () => {
     expect(checkAccess('root@gmail.com', list)).toBe('admin');
+  });
+  it('deniega a un admin que no está en emails', () => {
+    expect(checkAccess('solo@gmail.com', list)).toBe('denied');
   });
   it('ignora mayúsculas y espacios', () => {
     expect(checkAccess(' Ana@Gmail.com ', list)).toBe('allowed');

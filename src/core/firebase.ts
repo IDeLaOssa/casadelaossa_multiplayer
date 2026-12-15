@@ -18,7 +18,11 @@ export type FirebaseHandles = { app: FirebaseApp; auth: Auth; db: Firestore; rtd
 const DEFAULT_NAME = '[DEFAULT]';
 
 /** Crea (sin efectos al importar) una app de Firebase con el nombre dado. */
+const cache = new Map<string, FirebaseHandles>();
+
 export function createFirebase(name: string = DEFAULT_NAME): FirebaseHandles {
+  const cached = cache.get(name);
+  if (cached) return cached;
   const app = initializeApp(firebaseConfig, name);
   const auth = getAuth(app);
   const db = getFirestore(app);
@@ -28,12 +32,11 @@ export function createFirebase(name: string = DEFAULT_NAME): FirebaseHandles {
     connectFirestoreEmulator(db, '127.0.0.1', 8080);
     connectDatabaseEmulator(rtdb, '127.0.0.1', 9000);
   }
-  return { app, auth, db, rtdb };
+  const handles = { app, auth, db, rtdb };
+  cache.set(name, handles);
+  return handles;
 }
 
-let defaultHandles: FirebaseHandles | null = null;
-
 export function getDefaultFirebase(): FirebaseHandles {
-  defaultHandles ??= createFirebase();
-  return defaultHandles;
+  return createFirebase();
 }

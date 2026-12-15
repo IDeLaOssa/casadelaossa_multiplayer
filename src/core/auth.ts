@@ -7,16 +7,16 @@ export type Access = 'allowed' | 'admin' | 'denied';
 export type SessionState =
   | { status: 'signed-out' }
   | { status: 'denied'; email: string }
-  | { status: 'ready'; uid: string; isAdmin: boolean };
+  | { status: 'ready'; uid: string; isAdmin: boolean }
+  | { status: 'error'; message: string };
 
 const norm = (s: string): string => s.trim().toLowerCase();
 
 export function checkAccess(email: string | null, allowlist: Allowlist | null): Access {
   if (!email || !allowlist) return 'denied';
   const e = norm(email);
-  if (allowlist.admins?.some((a) => norm(a) === e)) return 'admin';
-  if (allowlist.emails?.some((a) => norm(a) === e)) return 'allowed';
-  return 'denied';
+  if (!allowlist.emails?.some((a) => norm(a) === e)) return 'denied';
+  return allowlist.admins?.some((a) => norm(a) === e) ? 'admin' : 'allowed';
 }
 
 export async function signInWithGoogle(fb: FirebaseHandles = getDefaultFirebase()): Promise<void> {
@@ -34,26 +34,49 @@ export function watchSession(
   fb: FirebaseHandles = getDefaultFirebase(),
 ): () => void {
   let seq = 0;
-  return onAuthStateChanged(fb.auth, async (user) => {
+  let disposed = false;
+  let suppressSignedOut = false; // el cierre de sesión provocado por nosotros no se emite
+  const unsub = onAuthStateChanged(fb.auth, async (user) => {
+    if (disposed) return;
+    if (!user && suppressSignedOut) {
+      suppressSignedOut = false;
+      return;
+    }
     const mine = ++seq;
+    const stale = (): boolean => disposed || mine !== seq;
     if (!user) {
       cb({ status: 'signed-out' });
       return;
     }
     const email = user.email ?? '';
-    let access: Access = 'denied';
+    let access: Access;
     try {
       const snap = await getDoc(doc(fb.db, 'config', 'allowlist'));
       access = checkAccess(user.email, snap.exists() ? (snap.data() as Allowlist) : null);
-    } catch {
-      access = 'denied'; // permission-denied u otro fallo: se trata como no autorizado
+    } catch (err) {
+      if (stale()) return;
+      if ((err as { code?: string })?.code === 'permission-denied') {
+        access = 'denied';
+      } else {
+        cb({ status: 'error', message: err instanceof Error ? err.message : String(err) });
+        return;
+      }
     }
-    if (mine !== seq) return; // llegó un cambio de sesión más reciente
+    if (stale()) return;
     if (access === 'denied') {
-      await signOut(fb.auth).catch(() => {});
       cb({ status: 'denied', email });
+      suppressSignedOut = true;
+      try {
+        await signOut(fb.auth);
+      } catch {
+        suppressSignedOut = false;
+      }
       return;
     }
     cb({ status: 'ready', uid: user.uid, isAdmin: access === 'admin' });
   });
+  return () => {
+    disposed = true;
+    unsub();
+  };
 }
