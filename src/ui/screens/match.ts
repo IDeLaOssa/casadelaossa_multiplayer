@@ -51,7 +51,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
   const notice = h('p', { class: 'match-notice', role: 'status', 'aria-live': 'polite', hidden: true })
   const stage = h('div', { class: 'match-stage' })
   const leave = h('button', { class: 'btn btn-ghost btn-small btn-leave', type: 'button', hidden: true }, 'Abandonar')
-  container.replaceChildren(h('main', { class: 'screen screen-match' }, head, notice, status, stage, h('div', { class: 'match-foot' }, leave)))
+  container.replaceChildren(h('main', { class: 'screen screen-match' }, head, notice, status, stage))
 
   const goResult = (): void => {
     if (leaving || disposed) return
@@ -85,7 +85,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     head.hidden = false
     head.replaceChildren(
       playerCard(me, m, 'me'),
-      h('div', { class: 'match-vs' }, h('span', { class: 'match-game' }, gameName(m.game)), h('span', { class: 'vs' }, 'vs')),
+      h('div', { class: 'match-vs' }, h('span', { class: 'match-game' }, gameName(m.game)), h('span', { class: 'vs' }, 'vs'), leave),
       playerCard(opp, m, 'opponent'),
     )
     leave.hidden = false

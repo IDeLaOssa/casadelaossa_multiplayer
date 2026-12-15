@@ -707,7 +707,8 @@ a.btn { text-decoration: none; }
 .match-player-text { display: flex; flex-direction: column; min-width: 0; }
 .match-player-name { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .match-player-elo { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
-.match-vs { display: flex; flex-direction: column; align-items: center; }
+.match-vs { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; }
+.btn-leave { margin-top: 0.2rem; min-height: 30px; padding: 0.15rem 0.7rem; font-size: 0.82rem; color: var(--danger); }
 .match-game { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
 .vs { font-family: var(--font-display); font-weight: 900; color: var(--amber); font-size: 1.3rem; }
 .match-notice {
@@ -718,7 +719,6 @@ a.btn { text-decoration: none; }
   border-left: 4px solid var(--danger);
   font-weight: 600;
 }
-.match-foot { display: flex; justify-content: flex-end; margin-top: 1rem; }
 
 /* ---------- resultado ---------- */
 .screen-result { display: grid; place-items: center; min-height: calc(100vh - 10rem); }
@@ -771,7 +771,8 @@ a.btn { text-decoration: none; }
 .rank-table .pos { font-weight: 900; color: var(--muted); width: 3rem; }
 .rank-table tbody tr:nth-child(1) .pos { color: var(--amber); }
 .rank-table .elo { font-weight: 800; }
-.rank-table tr.is-me { background: rgba(242, 177, 52, 0.08); }
+.rank-table tr.is-me td:first-child { box-shadow: inset 4px 0 0 var(--amber); }
+.rank-table tr.is-me .rank-user span { color: var(--amber); }
 .rank-user { display: inline-flex; align-items: center; gap: 0.6rem; color: var(--chalk); text-decoration: none; font-weight: 700; }
 .rank-user:hover span { text-decoration: underline; }
 .screen-rankings .fine { margin-top: 0.75rem; }
@@ -827,6 +828,11 @@ a.btn { text-decoration: none; }
 
 @media (max-width: 860px) {
   .lobby-layout, .profile-cols { grid-template-columns: 1fr; }
+  .panel-friends { order: -1; }
+  .games-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.6rem; }
+  .game-card-art { height: 64px; }
+  .game-card-art .game-icon { width: 40px; height: 40px; }
+  .game-card-body { padding: 0.5rem 0.65rem 0.65rem; }
 }
 @media (max-width: 720px) {
   .app-header { flex-wrap: wrap; }

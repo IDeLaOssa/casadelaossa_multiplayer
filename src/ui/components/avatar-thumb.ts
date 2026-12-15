@@ -11,8 +11,8 @@ export function avatarThumb(user: Pick<UserDoc, 'name' | 'avatar'>, size = 40): 
     const canvas = document.createElement('canvas')
     const ctx = prepareCanvas(canvas, size, size)
     if (ctx) {
-      const scale = 1.7
-      drawAvatar(ctx, user.avatar, (-(scale - 1) / 2) * size, size * 0.02, size * scale)
+      const scale = 1.8
+      drawAvatar(ctx, user.avatar, (-(scale - 1) / 2) * size, size * 0.06, size * scale)
     }
     box.append(canvas)
   } else {

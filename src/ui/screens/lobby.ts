@@ -40,7 +40,7 @@ export function render(container: HTMLElement, params: LobbyParams): Cleanup {
           h('h3', {}, g.name),
           h('p', {}, g.blurb),
           playable
-            ? h('a', { class: 'tag tag-ok', href: routeHash('rankings', { game: g.id }) }, 'Disponible · ranking')
+            ? h('a', { class: 'tag tag-ok', href: routeHash('rankings', { game: g.id }) }, 'Ver ranking')
             : h('span', { class: 'tag' }, 'Próximamente'),
         ),
       ),
