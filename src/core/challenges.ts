@@ -101,12 +101,25 @@ async function isBusy(uid: string, fb: FirebaseHandles): Promise<boolean> {
   })
 }
 
+export type AcceptOptions = {
+  /**
+   * ¿Sigue conectado el retador? Si devuelve false no se acepta (lanza
+   * 'challenger-offline'): si cerró la pestaña perdería por abandono sin jugar.
+   */
+  challengerOnline?: (uid: string) => boolean | Promise<boolean>
+}
+
 /**
  * Acepta el reto (solo el retado). Lanza Error('challenge-expired') si ha
- * caducado (y lo marca expired) o Error('opponent-busy') si alguno de los dos
- * está en una partida activa. Devuelve el id de la partida nueva.
+ * caducado (y lo marca expired), Error('opponent-busy') si alguno de los dos
+ * está en una partida activa o Error('challenger-offline') si la comprobación
+ * de presencia dice que el retador se ha ido. Devuelve el id de la partida nueva.
  */
-export async function acceptChallenge(id: string, fb: FirebaseHandles = getDefaultFirebase()): Promise<string> {
+export async function acceptChallenge(
+  id: string,
+  fb: FirebaseHandles = getDefaultFirebase(),
+  opts: AcceptOptions = {},
+): Promise<string> {
   const cref = doc(fb.db, 'challenges', id)
   const expired = (c: ChallengeDoc) => Date.now() > c.expiresAt.toMillis()
 
@@ -115,6 +128,7 @@ export async function acceptChallenge(id: string, fb: FirebaseHandles = getDefau
   if (!first) throw new Error('challenge-not-found')
   if (first.status !== 'pending') throw new Error(`challenge-${first.status}`)
   if (!expired(first)) {
+    if (opts.challengerOnline && !(await opts.challengerOnline(first.from))) throw new Error('challenger-offline')
     const [fromBusy, toBusy] = await Promise.all([isBusy(first.from, fb), isBusy(first.to, fb)])
     if (fromBusy || toBusy) throw new Error('opponent-busy')
   }

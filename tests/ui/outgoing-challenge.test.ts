@@ -28,6 +28,7 @@ const button = (text: string) => [...document.querySelectorAll('button')].find((
 
 describe('reto enviado: caducidad y cancelación contra el servidor', () => {
   let expiresAt = 0
+  const flows: Array<() => void> = []
   beforeEach(() => {
     vi.useFakeTimers()
     document.body.replaceChildren()
@@ -38,12 +39,16 @@ describe('reto enviado: caducidad y cancelación contra el servidor', () => {
     h.unwatch.mockReset()
     expiresAt = Date.now() + 30_000
   })
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    // Cierra los flujos que quedaron abiertos (no dejan oyentes de pagehide).
+    for (const close of flows.splice(0)) close()
+    vi.useRealTimers()
+  })
 
   const pendingNow = () => h.outgoing!([{ id: 'c1', status: 'pending', matchId: null, expiresAt: ts(expiresAt) }])
 
   async function startDirect() {
-    startChallengeFlow({ me: 'a', opponent: { uid: 'b', name: 'Bea' }, game: 'chess', options: {} })
+    flows.push(startChallengeFlow({ me: 'a', opponent: { uid: 'b', name: 'Bea' }, game: 'chess', options: {} }))
     await flush()
     pendingNow()
   }
@@ -105,5 +110,22 @@ describe('reto enviado: caducidad y cancelación contra el servidor', () => {
     expect(h.cancel).toHaveBeenCalledWith('c1')
     expect(document.querySelector('dialog')).toBeNull()
     expect(window.location.hash).toBe('#/lobby')
+  })
+
+  it('al cerrar la pestaña (pagehide) con el reto pendiente lo retira', async () => {
+    h.cancel.mockResolvedValue(undefined)
+    await startDirect()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(h.cancel).toHaveBeenCalledWith('c1')
+  })
+
+  it('pagehide sin reto pendiente (ya cerrado) no hace nada', async () => {
+    h.cancel.mockResolvedValue(undefined)
+    await startDirect()
+    button('Cancelar').click()
+    await flush()
+    h.cancel.mockClear()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(h.cancel).not.toHaveBeenCalled()
   })
 })

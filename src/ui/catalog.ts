@@ -23,6 +23,7 @@ export function challengeErrorMessage(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err)
   if (msg === 'challenge-expired') return 'El reto ha caducado.'
   if (msg === 'opponent-busy') return 'Uno de los dos ya está en una partida.'
+  if (msg === 'challenger-offline') return 'Tu rival se ha desconectado.'
   if (msg === 'challenge-cancelled') return 'El rival ha retirado el reto.'
   if (msg === 'challenge-accepted') return 'Este reto ya se aceptó.'
   if (msg === 'challenge-declined') return 'Este reto ya se rechazó.'

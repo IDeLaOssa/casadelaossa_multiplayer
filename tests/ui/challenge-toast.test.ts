@@ -4,6 +4,13 @@ const h = vi.hoisted(() => ({
   incoming: null as null | ((list: unknown[]) => void),
   accept: vi.fn(),
   decline: vi.fn(async () => {}),
+  presence: null as null | ((m: Record<string, string>) => void),
+}))
+vi.mock('../../src/core/presence', () => ({
+  watchPresence: (cb: (m: Record<string, string>) => void) => {
+    h.presence = cb
+    return () => {}
+  },
 }))
 vi.mock('../../src/core/challenges', () => ({
   watchIncoming: (_uid: string, cb: (l: unknown[]) => void) => {
@@ -34,6 +41,7 @@ describe('avisos de retos', () => {
     host = document.createElement('div')
     document.body.replaceChildren(host)
     h.accept.mockReset()
+    h.presence = null
   })
   afterEach(() => vi.useRealTimers())
 
@@ -56,6 +64,46 @@ describe('avisos de retos', () => {
     const accept = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Aceptar')!
     accept.click()
     await vi.waitFor(() => expect(host.querySelector('.toast-status')!.textContent).toBe('Uno de los dos ya está en una partida.'))
+    t.destroy()
+  })
+
+  it('desactiva Aceptar si el retador se ha desconectado y lo reactiva si vuelve', () => {
+    const t = mountChallengeToasts(host, 'a')
+    h.incoming!([challenge('c1', 20_000)])
+    const accept = () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Aceptar')!
+    h.presence!({ a: 'online' }) // b sin conexiones: offline
+    expect(accept().disabled).toBe(true)
+    expect(host.querySelector('.toast-status')!.textContent).toBe('Tu rival se ha desconectado')
+    h.presence!({ a: 'online', b: 'online' })
+    expect(accept().disabled).toBe(false)
+    expect(host.querySelector('.toast-status')!.textContent).toBe('')
+    t.destroy()
+  })
+
+  it('al aceptar pasa la comprobación de presencia del retador a acceptChallenge', async () => {
+    h.accept.mockResolvedValue('m1')
+    const t = mountChallengeToasts(host, 'a')
+    h.incoming!([challenge('c1', 20_000)])
+    h.presence!({ a: 'online', b: 'online' })
+    ;[...host.querySelectorAll('button')].find((b) => b.textContent === 'Aceptar')!.click()
+    await vi.waitFor(() => expect(h.accept).toHaveBeenCalled())
+    const [id, fb, opts] = h.accept.mock.calls[0]
+    expect(id).toBe('c1')
+    expect(fb).toBeUndefined()
+    expect(opts.challengerOnline('b')).toBe(true)
+    h.presence!({ a: 'online' })
+    expect(opts.challengerOnline('b')).toBe(false)
+    t.destroy()
+  })
+
+  it('si acceptChallenge responde challenger-offline lo explica en español', async () => {
+    h.accept.mockRejectedValue(new Error('challenger-offline'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const t = mountChallengeToasts(host, 'a')
+    h.incoming!([challenge('c1', 20_000)])
+    h.presence!({ a: 'online', b: 'online' })
+    ;[...host.querySelectorAll('button')].find((b) => b.textContent === 'Aceptar')!.click()
+    await vi.waitFor(() => expect(host.querySelector('.toast-status')!.textContent).toBe('Tu rival se ha desconectado.'))
     t.destroy()
   })
 })

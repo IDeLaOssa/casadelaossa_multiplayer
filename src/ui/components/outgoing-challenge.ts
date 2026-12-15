@@ -38,6 +38,16 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
     if (ticker) clearInterval(ticker)
     ticker = null
   }
+  /**
+   * Al cerrar la pestaña con el reto vivo se retira (sin esperar respuesta):
+   * si el rival lo aceptase después, perderíamos por abandono sin jugar.
+   */
+  const onPageHide = (): void => {
+    if (!pending || settling || !challengeId) return
+    void cancelChallenge(challengeId).catch(() => {})
+  }
+  window.addEventListener('pagehide', onPageHide)
+
   const stop = (): void => {
     unwatch?.()
     unwatch = null
@@ -48,6 +58,7 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
   const dispose = (): void => {
     if (disposed) return
     disposed = true
+    window.removeEventListener('pagehide', onPageHide)
     stop()
     // Se sale con el reto vivo: se retira; si ya lo habían aceptado, a la partida.
     if (pending && !settling) void settle('leave')

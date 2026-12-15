@@ -1,4 +1,5 @@
 import { acceptChallenge, declineChallenge, watchIncoming, type ChallengeWithId } from '../../core/challenges'
+import { watchPresence, type PresenceState } from '../../core/presence'
 import type { UserDoc } from '../../core/types'
 import { watchUsers } from '../../core/users'
 import { challengeErrorMessage, gameName } from '../catalog'
@@ -8,11 +9,23 @@ import { avatarThumb } from './avatar-thumb'
 
 export type ToastHandle = { setHidden(hidden: boolean): void; destroy(): void }
 
-type Entry = { el: HTMLElement; count: HTMLElement; status: HTMLElement; challenge: ChallengeWithId; busy: boolean; error: boolean }
+type Entry = {
+  el: HTMLElement
+  count: HTMLElement
+  status: HTMLElement
+  accept: HTMLButtonElement
+  challenge: ChallengeWithId
+  busy: boolean
+  error: boolean
+}
+
+const OFFLINE_TEXT = 'Tu rival se ha desconectado'
 
 /**
  * Avisos de retos entrantes (abajo a la derecha) con Aceptar / Rechazar y
  * cuenta atrás. Los retos caducados (aunque nadie los marcara) no se muestran.
+ * Si el retador se desconecta, Aceptar se desactiva: aceptarlo le haría
+ * perder por abandono sin jugar.
  */
 export function mountChallengeToasts(host: HTMLElement, uid: string): ToastHandle {
   const region = h('section', { class: 'toasts', 'aria-label': 'Retos recibidos', 'aria-live': 'polite' })
@@ -21,6 +34,17 @@ export function mountChallengeToasts(host: HTMLElement, uid: string): ToastHandl
   const entries = new Map<string, Entry>()
   let latest: ChallengeWithId[] = []
   let destroyed = false
+  /** null hasta la primera lectura de presencia (mientras, no se bloquea). */
+  let presence: Record<string, PresenceState> | null = null
+
+  const isOnline = (id: string): boolean => presence === null || (presence[id] ?? 'offline') !== 'offline'
+
+  const paintPresence = (e: Entry): void => {
+    if (e.busy || e.error) return
+    const online = isOnline(e.challenge.from)
+    e.accept.disabled = !online
+    e.status.textContent = online ? '' : OFFLINE_TEXT
+  }
 
   const nameOf = (id: string): string => users.get(id)?.name ?? 'Un amigo'
 
@@ -48,13 +72,14 @@ export function mountChallengeToasts(host: HTMLElement, uid: string): ToastHandl
         h('div', { class: 'toast-actions' }, decline, accept),
       ),
     )
-    const entry: Entry = { el, count, status, challenge: c, busy: false, error: false }
+    const entry: Entry = { el, count, status, accept, challenge: c, busy: false, error: false }
     accept.addEventListener('click', async () => {
+      if (!isOnline(c.from)) return paintPresence(entry)
       entry.busy = true
       accept.disabled = decline.disabled = true
       status.textContent = 'Entrando…'
       try {
-        const mid = await acceptChallenge(c.id)
+        const mid = await acceptChallenge(c.id, undefined, { challengerOnline: isOnline })
         remove(c.id)
         navigate(routeHash('match', { id: mid }))
       } catch (err) {
@@ -97,6 +122,7 @@ export function mountChallengeToasts(host: HTMLElement, uid: string): ToastHandl
         const e = build(c)
         entries.set(c.id, e)
         region.append(e.el)
+        paintPresence(e)
       }
     }
     for (const e of entries.values()) {
@@ -118,6 +144,10 @@ export function mountChallengeToasts(host: HTMLElement, uid: string): ToastHandl
       sync()
     }
   })
+  const unPresence = watchPresence((m) => {
+    presence = m
+    for (const e of entries.values()) paintPresence(e)
+  })
   const ticker = setInterval(sync, 500)
 
   return {
@@ -129,6 +159,7 @@ export function mountChallengeToasts(host: HTMLElement, uid: string): ToastHandl
       clearInterval(ticker)
       unIncoming()
       unUsers()
+      unPresence()
       region.remove()
     },
   }

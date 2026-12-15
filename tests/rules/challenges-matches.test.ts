@@ -130,6 +130,20 @@ describe('retos', () => {
     await expect(acceptChallenge(cid, bob.fb)).rejects.toThrow('opponent-busy');
   });
 
+  it('con la comprobación de presencia, si el retador se ha ido lanza challenger-offline y no crea partida', async () => {
+    const cid = await sendChallenge(bob.uid, 'chess', {}, alice.fb);
+    const seen: string[] = [];
+    await expect(
+      acceptChallenge(cid, bob.fb, { challengerOnline: (uid) => (seen.push(uid), false) }),
+    ).rejects.toThrow('challenger-offline');
+    expect(seen).toEqual([alice.uid]);
+    expect(await matchCount(bob)).toBe(0);
+    expect((await challengeOf(bob, cid)).status).toBe('pending');
+    // Con el retador conectado se acepta con normalidad.
+    const mid = await acceptChallenge(cid, bob.fb, { challengerOnline: async () => true });
+    expect((await matchOf(bob, mid)).status).toBe('active');
+  });
+
   it('rechazar y cancelar', async () => {
     const c1 = await sendChallenge(bob.uid, 'chess', {}, alice.fb);
     await declineChallenge(c1, bob.fb);
