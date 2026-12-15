@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore'
 import type { Allowlist } from './auth'
 import { applyResult } from './elo'
+import { listenError } from './listen-error'
 import { getDefaultFirebase, type FirebaseHandles } from './firebase'
 import type { MatchDoc, UserDoc } from './types'
 import { ratingOf } from './users'
@@ -60,7 +61,7 @@ export function watchDisputed(
     const list = snap.docs.map((d) => ({ ...(d.data() as MatchDoc), id: d.id }))
     list.sort((a, b) => (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0))
     cb(list)
-  })
+  }, listenError('disputas'))
 }
 
 /** Deja el avatar del usuario a null: la próxima vez que entre lo vuelve a crear. */

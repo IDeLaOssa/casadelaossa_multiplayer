@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore'
 import { applyResult } from './elo'
 import { getDefaultFirebase, type FirebaseHandles } from './firebase'
+import { listenError } from './listen-error'
 import { setPlaying } from './presence'
 import type { MatchDoc, Report, UserDoc } from './types'
 import { ratingOf } from './users'
@@ -157,14 +158,21 @@ export function watchMatch(
   cb: (m: MatchDoc) => void,
   fb: FirebaseHandles = getDefaultFirebase(),
 ): () => void {
-  return onSnapshot(doc(fb.db, 'matches', id), (snap) => {
-    if (snap.exists()) cb(snap.data() as MatchDoc)
-  })
+  return onSnapshot(
+    doc(fb.db, 'matches', id),
+    (snap) => {
+      if (snap.exists()) cb(snap.data() as MatchDoc)
+    },
+    listenError('partida'),
+  )
 }
 
+/** Partidas de `uid` en ese estado. Solo array-contains (sin índice compuesto): el estado se filtra en el cliente. */
 async function matchesOf(uid: string, status: MatchDoc['status'], fb: FirebaseHandles) {
-  const q = query(collection(fb.db, 'matches'), where('players', 'array-contains', uid), where('status', '==', status))
-  return (await getDocs(q)).docs.map((d) => ({ id: d.id, ...(d.data() as MatchDoc) }))
+  const q = query(collection(fb.db, 'matches'), where('players', 'array-contains', uid))
+  return (await getDocs(q)).docs
+    .map((d) => ({ id: d.id, ...(d.data() as MatchDoc) }))
+    .filter((m) => m.status === status)
 }
 
 /**
@@ -213,7 +221,7 @@ export function watchActiveMatches(
       .filter((m) => m.status === 'active' && !(uid in (m.reports ?? {})))
     list.sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0))
     cb(list)
-  })
+  }, listenError('partidas activas'))
 }
 
 /** Reclama la victoria por abandono del rival (> 30 s offline). La partida sigue activa hasta que él lo admita. */

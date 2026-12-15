@@ -8,6 +8,7 @@ import {
 } from 'firebase/firestore'
 import type { GameId } from './contracts'
 import { DEFAULT_RATING, globalRating } from './elo'
+import { listenError } from './listen-error'
 import { getDefaultFirebase, type FirebaseHandles } from './firebase'
 import type { Avatar, Rating, UserDoc } from './types'
 
@@ -52,9 +53,13 @@ export function watchUsers(
   cb: (users: UserDoc[]) => void,
   fb: FirebaseHandles = getDefaultFirebase(),
 ): () => void {
-  return onSnapshot(collection(fb.db, 'users'), (snap) => {
-    cb(snap.docs.map((d) => d.data() as UserDoc))
-  })
+  return onSnapshot(
+    collection(fb.db, 'users'),
+    (snap) => {
+      cb(snap.docs.map((d) => d.data() as UserDoc))
+    },
+    listenError('usuarios'),
+  )
 }
 
 export function ratingOf(u: UserDoc, g: GameId): Rating {

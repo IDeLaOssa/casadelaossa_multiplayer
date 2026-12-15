@@ -14,6 +14,7 @@ import {
 } from 'firebase/firestore'
 import type { GameId } from './contracts'
 import { getDefaultFirebase, type FirebaseHandles } from './firebase'
+import { listenError } from './listen-error'
 import type { ChallengeDoc, MatchDoc } from './types'
 
 export const CHALLENGE_TTL_MS = 30_000
@@ -58,39 +59,46 @@ export function watchIncoming(
   fb: FirebaseHandles = getDefaultFirebase(),
 ): () => void {
   const q = query(collection(fb.db, 'challenges'), where('to', '==', uid), where('status', '==', 'pending'))
-  return onSnapshot(q, (snap) => cb(snap.docs.map((d) => ({ ...(d.data() as ChallengeDoc), id: d.id }))))
+  return onSnapshot(
+    q,
+    (snap) => cb(snap.docs.map((d) => ({ ...(d.data() as ChallengeDoc), id: d.id }))),
+    listenError('retos recibidos'),
+  )
 }
 
 /**
  * Retos enviados por `uid` pendientes o aceptados hace poco (el aceptado trae
- * matchId para entrar en la partida). Solo filtros de igualdad: no necesita
- * índice compuesto; los aceptados antiguos se descartan en el cliente.
+ * matchId para entrar en la partida). Un único filtro de igualdad (from): no
+ * necesita índice compuesto; el estado y los aceptados antiguos se filtran en
+ * el cliente.
  */
 export function watchOutgoing(
   uid: string,
   cb: (c: ChallengeWithId[]) => void,
   fb: FirebaseHandles = getDefaultFirebase(),
 ): () => void {
-  const q = query(
-    collection(fb.db, 'challenges'),
-    where('from', '==', uid),
-    where('status', 'in', ['pending', 'accepted']),
-  )
+  const q = query(collection(fb.db, 'challenges'), where('from', '==', uid))
   return onSnapshot(q, (snap) => {
     const cutoff = Date.now() - OUTGOING_ACCEPTED_WINDOW_MS
     cb(
       snap.docs
         .map((d) => ({ ...(d.data() as ChallengeDoc), id: d.id }))
-        .filter((c) => c.status === 'pending' || (c.expiresAt?.toMillis() ?? 0) >= cutoff),
+        .filter((c) => c.status === 'pending' || (c.status === 'accepted' && (c.expiresAt?.toMillis() ?? 0) >= cutoff)),
     )
-  })
+  }, listenError('retos enviados'))
 }
 
-/** ¿Tiene `uid` una partida activa en la que aún no ha reportado? */
+/**
+ * ¿Tiene `uid` una partida activa en la que aún no ha reportado? Solo
+ * array-contains (sin índice compuesto): el estado se filtra en el cliente.
+ */
 async function isBusy(uid: string, fb: FirebaseHandles): Promise<boolean> {
-  const q = query(collection(fb.db, 'matches'), where('players', 'array-contains', uid), where('status', '==', 'active'))
+  const q = query(collection(fb.db, 'matches'), where('players', 'array-contains', uid))
   const snap = await getDocs(q)
-  return snap.docs.some((d) => !(uid in ((d.data() as MatchDoc).reports ?? {})))
+  return snap.docs.some((d) => {
+    const m = d.data() as MatchDoc
+    return m.status === 'active' && !(uid in (m.reports ?? {}))
+  })
 }
 
 /**
