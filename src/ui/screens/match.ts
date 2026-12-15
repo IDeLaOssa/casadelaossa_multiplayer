@@ -162,6 +162,8 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
       return
     }
     if (m.status === 'annulled') {
+      // Anulada por el admin a mitad: ya no estoy jugando.
+      void setPlaying(uid, false).catch((err) => console.error('partida: no se pudo actualizar la presencia', err))
       goResult()
       return
     }

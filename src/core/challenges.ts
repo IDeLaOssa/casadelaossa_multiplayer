@@ -152,6 +152,12 @@ export async function acceptChallenge(id: string, fb: FirebaseHandles = getDefau
   return mref.id
 }
 
+/** Lee un reto (null si no existe). */
+export async function getChallenge(id: string, fb: FirebaseHandles = getDefaultFirebase()): Promise<ChallengeWithId | null> {
+  const snap = await getDoc(doc(fb.db, 'challenges', id))
+  return snap.exists() ? { ...(snap.data() as ChallengeDoc), id } : null
+}
+
 export async function declineChallenge(id: string, fb: FirebaseHandles = getDefaultFirebase()): Promise<void> {
   await updateDoc(doc(fb.db, 'challenges', id), { status: 'declined' })
 }

@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   startPresence: vi.fn(),
   stopPresence: vi.fn(),
   signOutUser: vi.fn(),
+  active: [] as Array<(list: Array<{ id: string }>) => void>,
 }))
 
 vi.mock('../../src/core/auth', () => ({
@@ -45,6 +46,13 @@ vi.mock('../../src/core/matches', () => ({
   watchMatch: vi.fn(() => () => {}),
   claimAbandon: vi.fn(),
   listMatchesOf: vi.fn(async () => []),
+  watchActiveMatches: (_uid: string, cb: (l: Array<{ id: string }>) => void) => {
+    h.active.push(cb)
+    return () => {
+      const i = h.active.indexOf(cb)
+      if (i >= 0) h.active.splice(i, 1)
+    }
+  },
 }))
 
 import { startApp } from '../../src/ui/app'
@@ -59,6 +67,7 @@ describe('startApp', () => {
   beforeEach(() => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
     h.listeners.length = 0
+    h.active.length = 0
     h.unwatch.mockReset()
     h.ensureUserDoc.mockReset()
     h.startPresence.mockReset().mockReturnValue(h.stopPresence)
@@ -122,6 +131,41 @@ describe('startApp', () => {
     expect(root.querySelector('.screen-lobby')).not.toBeNull()
     expect([...root.querySelectorAll('.nav-link')].map((a) => a.textContent)).toEqual(['Lobby', 'Rankings', 'Perfil', 'Admin'])
     expect(root.querySelector('.toasts')).not.toBeNull()
+  })
+
+  it('el aviso de partida en curso aparece en vivo fuera de la partida y se oculta dentro', async () => {
+    h.ensureUserDoc.mockResolvedValue({ uid: 'u1', name: 'Ana', photoURL: null, avatar })
+    startApp(root)
+    emit(ready)
+    await flush()
+    await flush()
+    const bar = root.querySelector<HTMLElement>('.banner-active-match')!
+    expect(bar.hidden).toBe(true)
+    for (const cb of [...h.active]) cb([{ id: 'm1' }])
+    expect(bar.hidden).toBe(false)
+    expect(bar.querySelector('a')!.getAttribute('href')).toBe('#/match/m1')
+    window.location.hash = '#/match/m1'
+    await new Promise((r) => setTimeout(r, 10))
+    expect(bar.hidden).toBe(true)
+    for (const cb of [...h.active]) cb([])
+    window.location.hash = '#/lobby'
+    await new Promise((r) => setTimeout(r, 10))
+    expect(bar.hidden).toBe(true)
+  })
+
+  it('al cambiar de pantalla se cierran los diálogos abiertos', async () => {
+    h.ensureUserDoc.mockResolvedValue({ uid: 'u1', name: 'Ana', photoURL: null, avatar })
+    const { confirmDialog } = await import('../../src/ui/components/modal')
+    startApp(root)
+    emit(ready)
+    await flush()
+    await flush()
+    const answer = confirmDialog('¿Seguro?', 'texto', 'Sí')
+    expect(document.querySelector('dialog')).not.toBeNull()
+    window.location.hash = '#/rankings'
+    await new Promise((r) => setTimeout(r, 10))
+    expect(document.querySelector('dialog')).toBeNull()
+    await expect(answer).resolves.toBe(false)
   })
 
   it('si cerrar sesión falla, vuelve a arrancar la presencia', async () => {

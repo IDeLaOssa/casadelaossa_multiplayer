@@ -588,10 +588,10 @@ describe('matches: administración', () => {
     seed(async (d) =>
       setDoc(doc(d, 'matches/m1'), matchDoc({ status: 'disputed', reports: { alice: winAlice, bob: winBob }, finishedAt: Timestamp.now() })),
     );
-  function adminBatch(delta: Record<string, number>, alice: object | null, bob: object | null) {
+  function adminBatch(delta: Record<string, number>, alice: object | null, bob: object | null, resolution?: string) {
     const d = db('root');
     const b = writeBatch(d);
-    b.update(doc(d, 'matches/m1'), { status: 'applied', eloDelta: delta });
+    b.update(doc(d, 'matches/m1'), resolution === undefined ? { status: 'applied', eloDelta: delta } : { status: 'applied', eloDelta: delta, resolution });
     if (alice) b.update(doc(d, 'users/alice'), { 'ratings.chess': alice, lastMatchId: 'm1' });
     if (bob) b.update(doc(d, 'users/bob'), { 'ratings.chess': bob, lastMatchId: 'm1' });
     return b.commit();
@@ -600,18 +600,33 @@ describe('matches: administración', () => {
 
   it('el admin resuelve con tablas exactas', async () => {
     await disputed();
-    await assertSucceeds(adminBatch({ alice: 0, bob: 0 }, r(1200, 0, 0, 1), r(1200, 0, 0, 1)));
+    await assertSucceeds(adminBatch({ alice: 0, bob: 0 }, r(1200, 0, 0, 1), r(1200, 0, 0, 1), 'draw'));
+  });
+  it('la resolución del admin debe coincidir con el Δ aplicado y es obligatoria', async () => {
+    await disputed();
+    // Δ de tablas pero resolución "gana alice" / "gana bob" / sin resolución / valor raro
+    await assertFails(adminBatch({ alice: 0, bob: 0 }, r(1200, 0, 0, 1), r(1200, 0, 0, 1), 'alice'));
+    await assertFails(adminBatch({ alice: 0, bob: 0 }, r(1200, 0, 0, 1), r(1200, 0, 0, 1), 'bob'));
+    await assertFails(adminBatch({ alice: 0, bob: 0 }, r(1200, 0, 0, 1), r(1200, 0, 0, 1)));
+    await assertFails(adminBatch({ alice: 0, bob: 0 }, r(1200, 0, 0, 1), r(1200, 0, 0, 1), 'nadie'));
+    // victoria de bob con su resolución
+    await assertSucceeds(adminBatch({ alice: -20, bob: 20 }, r(1180, 0, 1, 0), r(1220, 1, 0, 0), 'bob'));
+  });
+  it('un jugador no puede poner la resolución', async () => {
+    await disputed();
+    await assertFails(updateDoc(doc(db('alice'), 'matches/m1'), { resolution: 'alice' }));
+    await assertFails(updateDoc(doc(db('alice'), 'matches/m1'), { status: 'applied', eloDelta: { alice: 20, bob: -20 }, resolution: 'alice' }));
   });
   it('el admin también debe dar un Δ exacto y contadores coherentes', async () => {
     await disputed();
-    await assertFails(adminBatch({ alice: 25, bob: -25 }, r(1225, 1, 0, 0), r(1175, 0, 1, 0)));
-    await assertFails(adminBatch({ alice: 0, bob: 0 }, r(1200, 1, 0, 0), r(1200, 0, 1, 0)));
-    await assertFails(adminBatch({ alice: 20, bob: -20 }, r(1220, 0, 0, 1), r(1180, 0, 1, 0)));
+    await assertFails(adminBatch({ alice: 25, bob: -25 }, r(1225, 1, 0, 0), r(1175, 0, 1, 0), 'alice'));
+    await assertFails(adminBatch({ alice: 0, bob: 0 }, r(1200, 1, 0, 0), r(1200, 0, 1, 0), 'draw'));
+    await assertFails(adminBatch({ alice: 20, bob: -20 }, r(1220, 0, 0, 1), r(1180, 0, 1, 0), 'alice'));
   });
   it('el admin no puede aplicar sin actualizar a los dos usuarios', async () => {
     await disputed();
-    await assertFails(adminBatch({ alice: 20, bob: -20 }, null, null));
-    await assertFails(adminBatch({ alice: 20, bob: -20 }, r(1220, 1, 0, 0), null));
+    await assertFails(adminBatch({ alice: 20, bob: -20 }, null, null, 'alice'));
+    await assertFails(adminBatch({ alice: 20, bob: -20 }, r(1220, 1, 0, 0), null, 'alice'));
   });
   it('el admin resuelve una disputa aplicando ratings', async () => {
     await seed(async (d) =>
@@ -619,7 +634,7 @@ describe('matches: administración', () => {
     );
     const d = db('root');
     const b = writeBatch(d);
-    b.update(doc(d, 'matches/m1'), { status: 'applied', eloDelta: { alice: 20, bob: -20 } });
+    b.update(doc(d, 'matches/m1'), { status: 'applied', eloDelta: { alice: 20, bob: -20 }, resolution: 'alice' });
     b.update(doc(d, 'users/alice'), { 'ratings.chess': { elo: 1220, games: 1, wins: 1, losses: 0, draws: 0 }, lastMatchId: 'm1' });
     b.update(doc(d, 'users/bob'), { 'ratings.chess': { elo: 1180, games: 1, wins: 0, losses: 1, draws: 0 }, lastMatchId: 'm1' });
     await assertSucceeds(b.commit());

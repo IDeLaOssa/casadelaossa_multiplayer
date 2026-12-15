@@ -31,7 +31,7 @@ export function render(container: HTMLElement, params: RankingsParams): Cleanup 
   add('global', 'Global')
   for (const g of GAME_CATALOG) add(g.id, g.name)
 
-  const body = h('tbody', {}, h('tr', {}, h('td', { colspan: 6, class: 'loading' }, 'Cargando…')))
+  const body = h('tbody', {}, h('tr', {}, h('td', { colspan: 5, class: 'loading' }, 'Cargando…')))
   const table = h(
     'table',
     { class: 'rank-table' },

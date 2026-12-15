@@ -1,4 +1,4 @@
-import { CHALLENGE_TTL_MS, cancelChallenge, sendChallenge, watchOutgoing } from '../../core/challenges'
+import { CHALLENGE_TTL_MS, cancelChallenge, getChallenge, sendChallenge, watchOutgoing } from '../../core/challenges'
 import type { GameId } from '../../core/contracts'
 import type { UserDoc } from '../../core/types'
 import { getGame } from '../../games/registry'
@@ -6,6 +6,9 @@ import { GAME_CATALOG, challengeErrorMessage, gameName } from '../catalog'
 import { h } from '../dom'
 import { routeHash, navigate } from '../router'
 import { openModal, type Modal } from './modal'
+
+/** Tras darlo por caducado, cuánto se sigue escuchando por si llega tarde la aceptación. */
+const LINGER_MS = 5_000
 
 export type ChallengeFlowParams = {
   me: string
@@ -24,34 +27,80 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
   let disposed = false
   let modal: Modal | null = null
   let challengeId: string | null = null
+  /** El reto puede seguir pendiente en el servidor (aún no lo hemos cerrado). */
   let pending = false
+  let settling = false
   let unwatch: (() => void) | null = null
   let ticker: ReturnType<typeof setInterval> | null = null
+  let linger: ReturnType<typeof setTimeout> | null = null
 
+  const stopTicker = (): void => {
+    if (ticker) clearInterval(ticker)
+    ticker = null
+  }
   const stop = (): void => {
     unwatch?.()
     unwatch = null
-    if (ticker) clearInterval(ticker)
-    ticker = null
+    stopTicker()
+    if (linger) clearTimeout(linger)
+    linger = null
   }
   const dispose = (): void => {
     if (disposed) return
     disposed = true
     stop()
-    if (pending && challengeId) void cancelChallenge(challengeId).catch(() => {})
-    pending = false
+    // Se sale con el reto vivo: se retira; si ya lo habían aceptado, a la partida.
+    if (pending && !settling) void settle('leave')
     modal?.close()
   }
   modal = openModal(p.game ? 'Revancha' : `Retar a ${p.opponent.name}`, { onClose: dispose, className: 'challenge-modal' })
   const body = modal.body
 
-  const finalMessage = (text: string): void => {
-    stop()
+  const goMatch = (matchId: string): void => {
     pending = false
+    stop()
+    dispose()
+    navigate(routeHash('match', { id: matchId }))
+  }
+
+  const finalMessage = (text: string): void => {
+    if (disposed) return
+    stopTicker()
+    pending = false
+    // El aviso de aceptación puede llegar tarde: se sigue escuchando unos segundos.
+    if (unwatch && !linger) linger = setTimeout(stop, LINGER_MS)
     const close = h('button', { class: 'btn btn-primary', type: 'button' }, 'Cerrar')
     close.addEventListener('click', dispose)
     body.replaceChildren(h('p', { class: 'challenge-final', role: 'status' }, text), h('div', { class: 'row-actions' }, close))
     close.focus()
+  }
+
+  /**
+   * Cierra el reto en el servidor antes de darlo por perdido: si cancelar
+   * falla es que ya no estaba pendiente, y si lo aceptaron se va a la partida.
+   */
+  const settle = async (kind: 'expired' | 'cancel' | 'leave'): Promise<void> => {
+    const id = challengeId
+    if (!id || settling) return
+    settling = true
+    pending = false
+    stopTicker()
+    if (kind === 'expired' && !disposed) body.replaceChildren(h('p', { class: 'waiting', role: 'status' }, 'Comprobando…'))
+    try {
+      await cancelChallenge(id)
+    } catch {
+      const c = await getChallenge(id).catch(() => null)
+      if (c?.status === 'accepted' && c.matchId) {
+        goMatch(c.matchId)
+        return
+      }
+      if (c?.status === 'declined') {
+        finalMessage(`${p.opponent.name} ha rechazado el reto.`)
+        return
+      }
+    }
+    if (kind === 'cancel') dispose()
+    else if (kind === 'expired') finalMessage(`${p.opponent.name} no ha respondido a tiempo. El reto ha caducado.`)
   }
 
   const wait = (game: GameId, expiresAt: number): void => {
@@ -60,9 +109,7 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
     const cancel = h('button', { class: 'btn btn-ghost', type: 'button' }, 'Cancelar')
     cancel.addEventListener('click', () => {
       cancel.disabled = true
-      if (challengeId) void cancelChallenge(challengeId).catch(() => {})
-      pending = false
-      dispose()
+      void settle('cancel')
     })
     body.replaceChildren(
       h('p', { class: 'lede' }, `${gameName(game)} contra ${p.opponent.name}.`),
@@ -74,27 +121,32 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
     const tick = (): void => {
       const left = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000))
       count.textContent = String(left)
-      if (left <= 0) finalMessage(`${p.opponent.name} no ha respondido a tiempo. El reto ha caducado.`)
+      if (left <= 0) void settle('expired')
     }
     tick()
     ticker = setInterval(tick, 250)
     let seen = false
     unwatch = watchOutgoing(p.me, (list) => {
-      if (disposed || !pending) return
+      if (disposed) return
       const c = list.find((x) => x.id === challengeId)
       if (c) {
         seen = true
         expiresAt = c.expiresAt?.toMillis() ?? expiresAt
-        if (c.status === 'accepted' && c.matchId) {
-          pending = false
-          const target = routeHash('match', { id: c.matchId })
-          dispose()
-          navigate(target)
-        }
-      } else if (seen) {
-        finalMessage(
-          Date.now() >= expiresAt ? `${p.opponent.name} no ha respondido a tiempo.` : `${p.opponent.name} ha rechazado el reto.`,
-        )
+        // Aceptado: a la partida, aunque ya estuviéramos cerrando o mostrando "caducado".
+        if (c.status === 'accepted' && c.matchId) goMatch(c.matchId)
+      } else if (seen && pending && !settling) {
+        // Desaparece sin que lo cerremos nosotros: rechazado (o marcado caducado).
+        pending = false
+        settling = true
+        void getChallenge(challengeId!)
+          .catch(() => null)
+          .then((now) =>
+            finalMessage(
+              now?.status === 'declined'
+                ? `${p.opponent.name} ha rechazado el reto.`
+                : `${p.opponent.name} no ha respondido a tiempo.`,
+            ),
+          )
       }
     })
   }
@@ -103,12 +155,12 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
     if (button) button.disabled = true
     try {
       const id = await sendChallenge(p.opponent.uid, game, options)
-      if (disposed) {
-        void cancelChallenge(id).catch(() => {})
-        return
-      }
       challengeId = id
       pending = true
+      if (disposed) {
+        void settle('leave')
+        return
+      }
       wait(game, Date.now() + CHALLENGE_TTL_MS)
     } catch (err) {
       console.error('reto: no se pudo enviar', err)

@@ -1,5 +1,5 @@
 import { globalRating } from '../../core/elo'
-import { resumeActiveMatch } from '../../core/matches'
+import { watchActiveMatches } from '../../core/matches'
 import { watchPresence, type PresenceState } from '../../core/presence'
 import type { UserDoc } from '../../core/types'
 import { watchUsers } from '../../core/users'
@@ -19,10 +19,10 @@ export function render(container: HTMLElement, params: LobbyParams): Cleanup {
   let presence: Record<string, PresenceState> = {}
   let loaded = false
   let closeFlow: (() => void) | null = null
-  let disposed = false
+  /** Con una partida a medias no se puede retar (la aceptación fallaría por ocupado). */
+  let busy = false
 
   const hello = h('h1', {}, 'Lobby')
-  const banner = h('div', { class: 'banner', hidden: true })
   const friendsList = h('ul', { class: 'friends', 'aria-label': 'Amigos' })
   const friendsCount = h('span', { class: 'panel-count' })
 
@@ -65,7 +65,7 @@ export function render(container: HTMLElement, params: LobbyParams): Cleanup {
       ...friends.map(({ user, state }) => {
         const elo = globalRating(user.ratings ?? {})
         const retar =
-          state === 'online'
+          state === 'online' && !busy
             ? h('button', { class: 'btn btn-primary btn-small', type: 'button', 'aria-label': `Retar a ${user.name}` }, 'Retar')
             : null
         retar?.addEventListener('click', () => {
@@ -99,7 +99,6 @@ export function render(container: HTMLElement, params: LobbyParams): Cleanup {
       'main',
       { class: 'screen screen-lobby' },
       h('div', { class: 'screen-head' }, hello, h('p', { class: 'lede' }, 'Elige a un amigo conectado y rétale.')),
-      banner,
       h(
         'div',
         { class: 'lobby-layout' },
@@ -130,20 +129,14 @@ export function render(container: HTMLElement, params: LobbyParams): Cleanup {
     renderFriends()
   })
 
-  // Partida a medias (salió de la partida sin terminarla): enlace para volver.
-  resumeActiveMatch(params.uid)
-    .then((mid) => {
-      if (!mid || disposed) return
-      banner.replaceChildren(
-        h('span', {}, 'Tienes una partida en curso.'),
-        h('a', { class: 'btn btn-primary btn-small', href: routeHash('match', { id: mid }) }, 'Volver a la partida'),
-      )
-      banner.hidden = false
-    })
-    .catch((err) => console.error('lobby: no se pudo comprobar la partida activa', err))
+  // El aviso "Tienes una partida en curso" lo pone el marco (active-match-banner).
+  const unActive = watchActiveMatches(params.uid, (list) => {
+    busy = list.length > 0
+    renderFriends()
+  })
 
   return () => {
-    disposed = true
+    unActive()
     unUsers()
     unPresence()
     closeFlow?.()

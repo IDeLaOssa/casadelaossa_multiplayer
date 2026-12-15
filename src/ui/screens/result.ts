@@ -40,7 +40,9 @@ export function render(container: HTMLElement, params: ResultParams): Cleanup {
     if (m.status === 'applied' && outcome) {
       card.classList.add(`is-${outcome}`)
       title.textContent = outcome === 'win' ? '¡Has ganado!' : outcome === 'loss' ? 'Has perdido' : 'Tablas'
-      sub.textContent = `${gameName(m.game)}${reasonText ? ` · ${reasonText}` : ''}`
+      sub.textContent = m.resolution
+        ? `${gameName(m.game)} · resuelta por el administrador`
+        : `${gameName(m.game)}${reasonText ? ` · ${reasonText}` : ''}`
     } else if (m.status === 'disputed') {
       title.textContent = 'Resultado en disputa'
       sub.textContent = 'Resultado en disputa, lo revisará el administrador.'

@@ -197,6 +197,25 @@ export async function listMatchesOf(
   return all.slice(0, max)
 }
 
+/**
+ * Partidas activas de `uid` en las que aún no ha reportado, en vivo. Solo
+ * array-contains (sin índice compuesto): el estado se filtra en el cliente.
+ */
+export function watchActiveMatches(
+  uid: string,
+  cb: (list: MatchWithId[]) => void,
+  fb: FirebaseHandles = getDefaultFirebase(),
+): () => void {
+  const q = query(collection(fb.db, 'matches'), where('players', 'array-contains', uid))
+  return onSnapshot(q, (snap) => {
+    const list = snap.docs
+      .map((d) => ({ ...(d.data() as MatchDoc), id: d.id }))
+      .filter((m) => m.status === 'active' && !(uid in (m.reports ?? {})))
+    list.sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0))
+    cb(list)
+  })
+}
+
 /** Reclama la victoria por abandono del rival (> 30 s offline). La partida sigue activa hasta que él lo admita. */
 export async function claimAbandon(matchId: string, fb: FirebaseHandles = getDefaultFirebase()): Promise<void> {
   const uid = currentUid(fb)

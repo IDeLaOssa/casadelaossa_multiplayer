@@ -48,6 +48,8 @@ export type MatchDoc = {
   status: 'active' | 'finished' | 'disputed' | 'applied' | 'annulled'
   reports: Record<string, Report>
   eloDelta: Record<string, number> | null
+  /** Solo en disputas resueltas por el admin: uid del ganador o 'draw'. */
+  resolution?: string
   createdAt: Timestamp
   finishedAt: Timestamp | null
 }

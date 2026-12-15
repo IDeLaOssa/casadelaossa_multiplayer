@@ -3,8 +3,10 @@ import { concedePendingAbandons, resumeActiveMatch } from '../core/matches'
 import { startPresence } from '../core/presence'
 import type { UserDoc } from '../core/types'
 import { ensureUserDoc, saveAvatar } from '../core/users'
+import { closeAllModals } from './components/modal'
 import { h, type Cleanup } from './dom'
 import { currentRoute, navigate, onRoute, routeHash, type Route } from './router'
+import { mountActiveMatchBanner, type BannerHandle } from './components/active-match-banner'
 import { mountChallengeToasts, type ToastHandle } from './components/challenge-toast'
 import * as admin from './screens/admin'
 import * as avatarEditor from './screens/avatar-editor'
@@ -61,6 +63,7 @@ export function startApp(root: HTMLElement): void {
     } catch (err) {
       console.error('pantalla: error al desmontar', err)
     }
+    closeAllModals()
     cleanup = () => {}
     cleanup = mount(outlet)
     window.scrollTo?.(0, 0)
@@ -82,6 +85,7 @@ export function startApp(root: HTMLElement): void {
   let session: Ready | null = null
   let stopPresence: (() => void) | null = null
   let toasts: ToastHandle | null = null
+  let activeBanner: BannerHandle | null = null
   let offRoute: (() => void) | null = null
   /** Hay una pantalla de error a la vista: un 'ready' nuevo sí debe rearrancar. */
   let errorShowing = false
@@ -95,6 +99,8 @@ export function startApp(root: HTMLElement): void {
     stopPresence = null
     toasts?.destroy()
     toasts = null
+    activeBanner?.destroy()
+    activeBanner = null
     errorShowing = false
     setUser(null)
   }
@@ -125,6 +131,7 @@ export function startApp(root: HTMLElement): void {
     if (!s) return
     paintNav(s, r)
     toasts?.setHidden(r.name === 'match')
+    activeBanner?.setRoute(r)
     switch (r.name) {
       case 'login':
       case 'avatar':
@@ -198,6 +205,7 @@ export function startApp(root: HTMLElement): void {
       if (stale()) return
 
       toasts = mountChallengeToasts(root, s.uid)
+      activeBanner = mountActiveMatchBanner(root, outlet, s.uid)
       offRoute = onRoute(renderRoute)
       const r = currentRoute()
       const target = matchId

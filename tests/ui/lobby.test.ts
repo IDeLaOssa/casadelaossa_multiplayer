@@ -40,6 +40,13 @@ describe('outcomeFor y headToHead', () => {
     const drawn = m({ reports: { a: { winner: 'draw', reason: 'normal' }, b: { winner: 'draw', reason: 'normal' } }, eloDelta: { a: 0, b: 0 } })
     expect(outcomeFor(drawn, 'a')).toBe('draw')
     expect(outcomeFor(m({ status: 'disputed' }), 'a')).toBeNull()
+    // Tablas del admin con ratings distintos (+10/−8): manda resolution, no el signo.
+    const adminDraw = m({ reports: { a: { winner: 'a', reason: 'normal' }, b: { winner: 'b', reason: 'normal' } }, eloDelta: { a: 10, b: -8 }, resolution: 'draw' })
+    expect(outcomeFor(adminDraw, 'a')).toBe('draw')
+    expect(outcomeFor(adminDraw, 'b')).toBe('draw')
+    const adminWinB = m({ reports: {}, eloDelta: { a: -20, b: 20 }, resolution: 'b' })
+    expect(outcomeFor(adminWinB, 'b')).toBe('win')
+    expect(outcomeFor(adminWinB, 'a')).toBe('loss')
   })
 
   it('cuenta V/E/D por rival solo con partidas aplicadas', () => {

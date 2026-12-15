@@ -1,8 +1,8 @@
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, writeBatch } from 'firebase/firestore';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { annulMatch, getAllowlist, resetAvatar, resolveDisputed, saveAllowlist, watchDisputed } from '../../src/core/admin';
-import { acceptChallenge, sendChallenge } from '../../src/core/challenges';
-import { applyMatchElo, listMatchesOf, reportResult } from '../../src/core/matches';
+import { acceptChallenge, cancelChallenge, getChallenge, sendChallenge } from '../../src/core/challenges';
+import { applyMatchElo, listMatchesOf, reportResult, watchActiveMatches } from '../../src/core/matches';
 import type { FirebaseHandles } from '../../src/core/firebase';
 import type { MatchDoc, UserDoc } from '../../src/core/types';
 import { ensureUserDoc, saveAvatar } from '../../src/core/users';
@@ -52,6 +52,13 @@ describe('saveAllowlist', () => {
     });
   });
 
+  it('el admin no puede quitarse a sí mismo (ni de emails ni de admins)', async () => {
+    await expect(saveAllowlist(['alice@test.com'], ['alice@test.com'], admin.fb)).rejects.toThrow('self-removal');
+    await expect(saveAllowlist(['admin@test.com', 'alice@test.com'], [], admin.fb)).rejects.toThrow('self-removal');
+    // Sigue igual
+    expect((await getAllowlist(admin.fb)).admins).toEqual(['admin@test.com']);
+  });
+
   it('un no admin no puede', async () => {
     await expect(saveAllowlist(['alice@test.com'], ['alice@test.com'], alice.fb)).rejects.toMatchObject({ code: 'permission-denied' });
   });
@@ -78,6 +85,7 @@ describe('resolveDisputed', () => {
     await resolveDisputed(mid, alice.uid, admin.fb);
     const m = await matchOf(admin, mid);
     expect(m.status).toBe('applied');
+    expect(m.resolution).toBe(alice.uid);
     expect(m.eloDelta).toEqual({ [alice.uid]: 20, [bob.uid]: -20 });
     const a = await userOf(admin, alice.uid);
     const b = await userOf(admin, bob.uid);
@@ -100,8 +108,31 @@ describe('resolveDisputed', () => {
     const m = await matchOf(admin, mid);
     // alice 1200 (K 40) vs bob 1400 (K 32): E_a = 0,2403 → +10; E_b = 0,7597 → −8.
     expect(m.eloDelta).toEqual({ [alice.uid]: 10, [bob.uid]: -8 });
+    expect(m.resolution).toBe('draw');
     expect((await userOf(admin, alice.uid)).ratings.chess).toEqual({ elo: 1210, games: 1, wins: 0, losses: 0, draws: 1 });
     expect((await userOf(admin, bob.uid)).ratings.chess).toEqual({ elo: 1392, games: 13, wins: 8, losses: 4, draws: 1 });
+  });
+
+  it('la resolución escrita a mano debe coincidir con el Δ; un jugador no puede escribirla', async () => {
+    const mid = await disputedMatch();
+    const write = (fb: FirebaseHandles, resolution: string) => {
+      const b = writeBatch(fb.db);
+      b.update(doc(fb.db, 'matches', mid), { status: 'applied', eloDelta: { [alice.uid]: 20, [bob.uid]: -20 }, resolution });
+      b.update(doc(fb.db, 'users', alice.uid), { 'ratings.chess': { elo: 1220, games: 1, wins: 1, losses: 0, draws: 0 }, lastMatchId: mid });
+      b.update(doc(fb.db, 'users', bob.uid), { 'ratings.chess': { elo: 1180, games: 1, wins: 0, losses: 1, draws: 0 }, lastMatchId: mid });
+      return b.commit();
+    };
+    await expect(write(admin.fb, 'draw')).rejects.toMatchObject({ code: 'permission-denied' });
+    await expect(write(admin.fb, bob.uid)).rejects.toMatchObject({ code: 'permission-denied' });
+    await expect(write(alice.fb, alice.uid)).rejects.toMatchObject({ code: 'permission-denied' });
+    await write(admin.fb, alice.uid);
+    expect((await matchOf(admin, mid)).resolution).toBe(alice.uid);
+  });
+
+  it('falla con user-missing si falta el perfil de un jugador', async () => {
+    const mid = await disputedMatch();
+    await seedDoc(`matches/${mid}`, { ...(await matchOf(admin, mid)), players: [alice.uid, 'fantasma'] });
+    await expect(resolveDisputed(mid, alice.uid, admin.fb)).rejects.toThrow('user-missing');
   });
 
   it('un no admin no puede resolver', async () => {
@@ -157,6 +188,27 @@ describe('lecturas del admin', () => {
     const mid = await disputedMatch();
     await until(() => seen.map((m) => m.id), (ids) => ids.length === 1 && ids[0] === mid);
     await annulMatch(mid, admin.fb);
+    await until(() => seen.length, (n) => n === 0);
+    stop();
+  });
+});
+
+describe('lecturas para la interfaz', () => {
+  it('getChallenge devuelve el reto aceptado con su partida; cancelar uno aceptado falla', async () => {
+    const cid = await sendChallenge(bob.uid, 'chess', {}, alice.fb);
+    const mid = await acceptChallenge(cid, bob.fb);
+    await expect(cancelChallenge(cid, alice.fb)).rejects.toMatchObject({ code: 'permission-denied' });
+    expect(await getChallenge(cid, alice.fb)).toMatchObject({ id: cid, status: 'accepted', matchId: mid });
+    expect(await getChallenge('nope', alice.fb)).toBeNull();
+  });
+
+  it('watchActiveMatches entrega la partida activa sin mi reporte y la quita al reportar', async () => {
+    let seen: Array<{ id: string }> = [];
+    const stop = watchActiveMatches(alice.uid, (l) => (seen = l), alice.fb);
+    const cid = await sendChallenge(bob.uid, 'chess', {}, alice.fb);
+    const mid = await acceptChallenge(cid, bob.fb);
+    await until(() => seen.map((m) => m.id), (ids) => ids.length === 1 && ids[0] === mid);
+    await reportResult(mid, { winner: bob.uid, reason: 'resign' }, alice.fb);
     await until(() => seen.length, (n) => n === 0);
     stop();
   });

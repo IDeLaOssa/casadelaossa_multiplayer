@@ -74,7 +74,10 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
       alStatus.textContent = `Guardada: ${saved.emails.length} correos, ${saved.admins.length} admin.`
     } catch (err) {
       console.error('admin: no se pudo guardar la lista', err)
-      alStatus.textContent = 'No se ha podido guardar.'
+      alStatus.textContent =
+        err instanceof Error && err.message === 'self-removal'
+          ? 'No puedes quitarte a ti mismo de la lista ni de los administradores.'
+          : 'No se ha podido guardar.'
     } finally {
       save.disabled = false
     }
@@ -94,7 +97,7 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
             'Reiniciar',
             true,
           )
-          if (!ok) return
+          if (!ok || disposed) return
           btn.disabled = true
           try {
             await resetAvatar(u.uid)
@@ -128,7 +131,7 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
         const act = (label: string, run: () => Promise<void>, ask: string): HTMLButtonElement => {
           const b = h('button', { class: label === 'Anular' ? 'btn btn-ghost btn-small' : 'btn btn-primary btn-small', type: 'button' }, label)
           b.addEventListener('click', async () => {
-            if (!(await confirmDialog(ask, `${gameName(m.game)}: ${nameOf(p0)} contra ${nameOf(p1)}.`, label))) return
+            if (!(await confirmDialog(ask, `${gameName(m.game)}: ${nameOf(p0)} contra ${nameOf(p1)}.`, label)) || disposed) return
             for (const x of box.querySelectorAll('button')) x.disabled = true
             status.textContent = 'Guardando…'
             try {

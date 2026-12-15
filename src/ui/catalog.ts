@@ -41,11 +41,13 @@ export const REASON_TEXT: Record<Report['reason'], string> = {
 export type Outcome = 'win' | 'loss' | 'draw'
 
 /**
- * Resultado de una partida aplicada para `uid`. Si los reportes coinciden,
- * el suyo; si no (la resolvió el admin), por el signo de su cambio de ELO.
+ * Resultado de una partida aplicada para `uid`: la decisión del admin
+ * (`resolution`) si la resolvió él; si no, los reportes coincidentes. Solo
+ * como último recurso (datos antiguos), el signo del cambio de ELO.
  */
 export function outcomeFor(m: MatchDoc, uid: string): Outcome | null {
   if (m.status !== 'applied') return null
+  if (m.resolution) return m.resolution === 'draw' ? 'draw' : m.resolution === uid ? 'win' : 'loss'
   const [p0, p1] = m.players
   const r0 = m.reports?.[p0]
   const r1 = m.reports?.[p1]

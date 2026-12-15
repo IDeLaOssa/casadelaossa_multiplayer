@@ -2,6 +2,14 @@ import { h } from '../dom'
 
 export type Modal = { dialog: HTMLDialogElement; body: HTMLDivElement; close: () => void }
 
+/** Diálogos abiertos y su forma de cancelarse (para cerrarlos al cambiar de pantalla). */
+const open = new Set<() => void>()
+
+/** Cancela todos los diálogos abiertos (las confirmaciones pendientes resuelven false). */
+export function closeAllModals(): void {
+  for (const cancel of [...open]) cancel()
+}
+
 /** Abre un diálogo modal (cierra con Escape → onClose). Se quita del DOM al cerrar. */
 export function openModal(title: string, opts: { onClose?: () => void; className?: string } = {}): Modal {
   const titleId = `modal-${Math.random().toString(36).slice(2, 8)}`
@@ -13,17 +21,22 @@ export function openModal(title: string, opts: { onClose?: () => void; className
     body,
   )
   let closed = false
+  const cancel = (): void => {
+    if (opts.onClose) opts.onClose()
+    else close()
+  }
   const close = (): void => {
     if (closed) return
     closed = true
+    open.delete(cancel)
     if (typeof dialog.close === 'function' && dialog.open) dialog.close()
     dialog.remove()
   }
   dialog.addEventListener('cancel', (e) => {
     e.preventDefault()
-    if (opts.onClose) opts.onClose()
-    else close()
+    cancel()
   })
+  open.add(cancel)
   document.body.append(dialog)
   if (typeof dialog.showModal === 'function') dialog.showModal()
   else dialog.setAttribute('open', '')

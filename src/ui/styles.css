@@ -533,6 +533,11 @@ a.btn { text-decoration: none; }
 .dot-playing { background: var(--amber); }
 .dot-offline { background: #5b6372; }
 
+.banner-active-match {
+  max-width: 1040px;
+  margin: 0.75rem auto 0;
+  width: calc(100% - 1.5rem);
+}
 .banner {
   display: flex;
   flex-wrap: wrap;

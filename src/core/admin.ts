@@ -26,7 +26,11 @@ const clean = (list: string[]): string[] => {
   return out
 }
 
-/** Guarda config/allowlist: correos en minúsculas, sin duplicados; todo admin está también en emails. */
+/**
+ * Guarda config/allowlist: correos en minúsculas, sin duplicados; todo admin
+ * está también en emails. Lanza Error('self-removal') si el admin que guarda
+ * se quitaría a sí mismo (perdería el acceso a esta pantalla).
+ */
 export async function saveAllowlist(
   emails: string[],
   admins: string[],
@@ -34,6 +38,8 @@ export async function saveAllowlist(
 ): Promise<{ emails: string[]; admins: string[] }> {
   const a = clean(admins)
   const e = clean([...emails, ...a])
+  const me = fb.auth.currentUser?.email?.trim().toLowerCase()
+  if (me && !a.includes(me)) throw new Error('self-removal')
   await setDoc(doc(fb.db, 'config', 'allowlist'), { emails: e, admins: a })
   return { emails: e, admins: a }
 }
@@ -65,7 +71,8 @@ export async function resetAvatar(uid: string, fb: FirebaseHandles = getDefaultF
 /**
  * Resuelve una partida en disputa: en UNA transacción calcula el ELO exacto
  * con los ratings actuales y escribe la partida (applied + eloDelta) y los dos
- * users (ratings.<juego> + lastMatchId). Lanza 'match-not-disputed' si ya no lo está.
+ * users (ratings.<juego> + lastMatchId), y guarda la decisión en `resolution`.
+ * Lanza 'match-not-disputed' si ya no lo está y 'user-missing' si falta un perfil.
  */
 export async function resolveDisputed(
   matchId: string,
@@ -81,8 +88,9 @@ export async function resolveDisputed(
     if (winner !== 'draw' && winner !== p0 && winner !== p1) throw new Error('invalid-winner')
     const r0ref = doc(fb.db, 'users', p0)
     const r1ref = doc(fb.db, 'users', p1)
-    const u0 = (await tx.get(r0ref)).data() as UserDoc
-    const u1 = (await tx.get(r1ref)).data() as UserDoc
+    const u0 = (await tx.get(r0ref)).data() as UserDoc | undefined
+    const u1 = (await tx.get(r1ref)).data() as UserDoc | undefined
+    if (!u0 || !u1) throw new Error('user-missing')
     const before0 = ratingOf(u0, m.game)
     const before1 = ratingOf(u1, m.game)
     const s0 = winner === 'draw' ? 0.5 : winner === p0 ? 1 : 0
@@ -90,6 +98,7 @@ export async function resolveDisputed(
     tx.update(mref, {
       status: 'applied',
       eloDelta: { [p0]: after0.elo - before0.elo, [p1]: after1.elo - before1.elo },
+      resolution: winner,
     })
     tx.update(r0ref, new FieldPath('ratings', m.game), after0, 'lastMatchId', matchId)
     tx.update(r1ref, new FieldPath('ratings', m.game), after1, 'lastMatchId', matchId)

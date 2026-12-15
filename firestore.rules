@@ -356,7 +356,8 @@ service cloud.firestore {
     }
 
     // El admin resuelve una disputa (victoria de uno o tablas): eloDelta
-    // exacto para uno de los tres resultados y los dos users actualizados en
+    // exacto para uno de los tres resultados, `resolution` (uid del ganador
+    // o 'draw') coherente con ese resultado, y los dos users actualizados en
     // la misma escritura. Para no aplicar nada, se anula.
     function adminResolve(mid) {
       let old = resource.data;
@@ -366,10 +367,10 @@ service cloud.firestore {
       return isAdmin()
         && old.status == 'disputed'
         && d.status == 'applied'
-        && changed().hasOnly(['status', 'eloDelta'])
-        && (exactDeltas(d.eloDelta, p0, p1, old.game, 1)
-            || exactDeltas(d.eloDelta, p0, p1, old.game, 0.5)
-            || exactDeltas(d.eloDelta, p0, p1, old.game, 0))
+        && changed().hasOnly(['status', 'eloDelta', 'resolution'])
+        && ((d.get('resolution', null) == p0 && exactDeltas(d.eloDelta, p0, p1, old.game, 1))
+            || (d.get('resolution', null) == 'draw' && exactDeltas(d.eloDelta, p0, p1, old.game, 0.5))
+            || (d.get('resolution', null) == p1 && exactDeltas(d.eloDelta, p0, p1, old.game, 0)))
         && getAfter(userPath(p0)).data.lastMatchId == mid
         && getAfter(userPath(p1)).data.lastMatchId == mid;
     }
