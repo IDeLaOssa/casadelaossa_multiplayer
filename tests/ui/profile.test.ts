@@ -141,10 +141,11 @@ describe('pantalla Perfil', () => {
       expect(q('.pf-line').getAttribute('pathLength')).toBe('900')
     })
 
-    it('margen horizontal, trazo no escalable y marcador final fuera del SVG (en porcentaje)', async () => {
+    it('margen horizontal, dash normalizado con pathLength y marcador final fuera del SVG (en porcentaje)', async () => {
       await open()
       const line = q<SVGPathElement>('.pf-line')
-      expect(line.getAttribute('vector-effect')).toBe('non-scaling-stroke')
+      // sin non-scaling-stroke: rompería la normalización del dash por pathLength
+      expect(line.getAttribute('vector-effect')).toBeNull()
       const xs = [...line.getAttribute('d')!.matchAll(/[ML]([\d.]+) /g)].map((m) => Number(m[1]))
       expect(Math.min(...xs)).toBeGreaterThan(0)
       expect(Math.max(...xs)).toBeLessThan(420)

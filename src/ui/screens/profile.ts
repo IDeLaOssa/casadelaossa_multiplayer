@@ -76,7 +76,7 @@ function chartSvg(series: number[]): HTMLElement {
   })
   svg.append(
     svgEl('path', { class: 'pf-grid', d: `M0 ${CHART_H * 0.78} H${CHART_W} M0 ${CHART_H * 0.5} H${CHART_W} M0 ${CHART_H * 0.22} H${CHART_W}` }),
-    svgEl('path', { class: 'pf-line', d, pathLength: '900', fill: 'none', 'vector-effect': 'non-scaling-stroke' }),
+    svgEl('path', { class: 'pf-line', d, pathLength: '900', fill: 'none' }),
   )
   const end = h('div', { class: 'pf-end', 'aria-hidden': 'true' })
   end.style.left = `${Math.round((last[0] / CHART_W) * 10000) / 100}%`

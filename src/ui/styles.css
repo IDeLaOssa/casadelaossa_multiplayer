@@ -1515,7 +1515,7 @@ body:has(.ticker:not([hidden])) .toasts { bottom: calc(44px + 1rem); }
 .pf-plot { position: relative; }
 .pf-svg { display: block; }
 .pf-grid { stroke: #ffffff18; fill: none; }
-.pf-line { stroke: var(--amber); stroke-width: 4; stroke-linejoin: round; vector-effect: non-scaling-stroke; stroke-dasharray: 900; animation: draw 2.2s ease-out both; }
+.pf-line { stroke: var(--amber); stroke-width: 4; stroke-linejoin: round; stroke-dasharray: 900; animation: draw 2.2s ease-out both; }
 .pf-end { position: absolute; width: 12px; height: 12px; border-radius: 50%; background: var(--amber); transform: translate(-50%, -50%); pointer-events: none; }
 .pf-empty { margin: 1.5rem 0; text-align: center; font-weight: 700; color: var(--off); }
 .pf-bars-panel, .pf-history { box-sizing: border-box; padding: 18px; border-radius: 18px; background: #0a1f12ee; border: 2px solid #ffffff30; }
