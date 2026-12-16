@@ -15,6 +15,7 @@ import * as avatarEditor from './screens/avatar-editor'
 import * as denied from './screens/denied'
 import * as loading from './screens/loading'
 import * as login from './screens/login'
+import * as amigos from './screens/amigos'
 import * as games from './screens/games'
 import * as match from './screens/match'
 import * as menu from './screens/menu'
@@ -140,9 +141,10 @@ export function startApp(root: HTMLElement): void {
         show((c) => games.render(c, { uid: s.uid, game: r.params.game }), 'juegos')
         return
       case 'menu':
-      case 'amigos':
-        // Provisional: Amigos tiene pantalla propia en una tarea posterior.
         show((c) => menu.render(c, { uid: s.uid }))
+        return
+      case 'amigos':
+        show((c) => amigos.render(c, { uid: s.uid }), 'amigos')
         return
       case 'match':
         show((c) => match.render(c, { id: r.params.id, uid: s.uid }))
