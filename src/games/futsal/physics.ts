@@ -1,0 +1,413 @@
+import {
+  BALL_FRICTION_PER_S,
+  BALL_MAX_SPEED,
+  BALL_R,
+  FIELD_H,
+  FIELD_W,
+  GOAL_PAUSE_MS,
+  GOAL_W,
+  KEEPER_E,
+  KEEPER_INSET,
+  KEEPER_MIN_EXIT,
+  KEEPER_R,
+  PLAYER_ACCEL,
+  PLAYER_R,
+  PLAYER_SPEED,
+  PLAYER_SPEED_BALL,
+  START_PAUSE_MS,
+  SUBSTEPS,
+  TICK_HZ,
+  WALL_E,
+  matchMs,
+} from './config'
+
+export type Vec = { x: number; y: number }
+export type Body = Vec & { vx: number; vy: number }
+/** El anfitrión defiende la portería de abajo (y = FIELD_H) y el invitado la de arriba (y = 0). */
+export type Side = 'host' | 'guest'
+export type KeeperLevel = 'facil' | 'normal' | 'dificil'
+export type Player = Body & {
+  fx: number
+  fy: number
+  state: 'free' | 'dribble' | 'steal' | 'stunned'
+  stateMs: number
+  dribbleCd: number
+  stealCd: number
+  charge: number
+  charging: boolean
+}
+export type Keeper = { x: number; vx: number }
+export type PlayerInput = { mx: number; my: number; shoot: boolean; dribble: number; steal: number }
+export type World = {
+  tick: number
+  ball: Body
+  owner: Side | null
+  noTouch: Record<Side, number>
+  players: Record<Side, Player>
+  keepers: Record<Side, Keeper>
+  score: Record<Side, number>
+  clockMs: number
+  golden: boolean
+  pauseMs: number
+  kickoff: Side
+  over: Side | null
+  lastPresses: Record<Side, { dribble: number; steal: number }>
+  keeperLevel: KeeperLevel
+}
+/** Círculo contra el que rebota el balón suelto. `exitVy`: vy mínima (con su signo) tras el choque. */
+export type Obstacle = { x: number; y: number; r: number; vx?: number; vy?: number; exitVy?: number }
+
+const GOAL_L = (FIELD_W - GOAL_W) / 2
+const GOAL_R = GOAL_L + GOAL_W
+const POSTS: Vec[] = [
+  { x: GOAL_L, y: 0 },
+  { x: GOAL_R, y: 0 },
+  { x: GOAL_L, y: FIELD_H },
+  { x: GOAL_R, y: FIELD_H },
+]
+const SIDES: Side[] = ['host', 'guest']
+const CARRY_DIST = PLAYER_R + BALL_R + 2
+
+const other = (s: Side): Side => (s === 'host' ? 'guest' : 'host')
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+const fin = (v: number) => (Number.isFinite(v) ? v : 0)
+
+/** Y del centro del portero de `side` (sobre su línea de gol). */
+export function keeperY(side: Side): number {
+  return side === 'host' ? FIELD_H - KEEPER_INSET : KEEPER_INSET
+}
+
+function newPlayer(side: Side): Player {
+  return {
+    x: FIELD_W / 2,
+    y: side === 'host' ? 0.75 * FIELD_H : 0.25 * FIELD_H,
+    vx: 0,
+    vy: 0,
+    fx: 0,
+    fy: side === 'host' ? -1 : 1,
+    state: 'free',
+    stateMs: 0,
+    dribbleCd: 0,
+    stealCd: 0,
+    charge: 0,
+    charging: false,
+  }
+}
+
+export function initialWorld(level: KeeperLevel = 'normal'): World {
+  return {
+    tick: 0,
+    ball: { x: FIELD_W / 2, y: FIELD_H / 2, vx: 0, vy: 0 },
+    owner: null,
+    noTouch: { host: 0, guest: 0 },
+    players: { host: newPlayer('host'), guest: newPlayer('guest') },
+    keepers: { host: { x: FIELD_W / 2, vx: 0 }, guest: { x: FIELD_W / 2, vx: 0 } },
+    score: { host: 0, guest: 0 },
+    clockMs: matchMs(),
+    golden: false,
+    pauseMs: START_PAUSE_MS,
+    kickoff: 'host',
+    over: null,
+    lastPresses: { host: { dribble: 0, steal: 0 }, guest: { dribble: 0, steal: 0 } },
+    keeperLevel: level,
+  }
+}
+
+function cloneWorld(w: World): World {
+  return {
+    ...w,
+    ball: { ...w.ball },
+    noTouch: { ...w.noTouch },
+    players: { host: { ...w.players.host }, guest: { ...w.players.guest } },
+    keepers: { host: { ...w.keepers.host }, guest: { ...w.keepers.guest } },
+    score: { ...w.score },
+    lastPresses: {
+      host: { ...w.lastPresses.host },
+      guest: { ...w.lastPresses.guest },
+    },
+  }
+}
+
+/** Movimiento de un jugador (aceleración, límites del campo); sin balón ni choques. */
+export function movePlayer(p: Player, input: PlayerInput, dt: number, withBall: boolean): Player {
+  const n = { ...p }
+  if (!(dt > 0)) return n
+  let mx = fin(input.mx)
+  let my = fin(input.my)
+  const len = Math.hypot(mx, my)
+  if (len > 1) {
+    mx /= len
+    my /= len
+  }
+  if (len > 1e-6) {
+    n.fx = mx / Math.min(len, 1)
+    n.fy = my / Math.min(len, 1)
+  }
+  const max = withBall ? PLAYER_SPEED_BALL : PLAYER_SPEED
+  const tvx = mx * max
+  const tvy = my * max
+  let dvx = tvx - n.vx
+  let dvy = tvy - n.vy
+  const dl = Math.hypot(dvx, dvy)
+  const maxDv = PLAYER_ACCEL * dt
+  if (dl > maxDv) {
+    dvx = (dvx / dl) * maxDv
+    dvy = (dvy / dl) * maxDv
+  }
+  n.vx += dvx
+  n.vy += dvy
+  n.x += n.vx * dt
+  n.y += n.vy * dt
+  keepInField(n)
+  return n
+}
+
+function keepInField(p: Player) {
+  if (p.x < PLAYER_R) {
+    p.x = PLAYER_R
+    if (p.vx < 0) p.vx = 0
+  } else if (p.x > FIELD_W - PLAYER_R) {
+    p.x = FIELD_W - PLAYER_R
+    if (p.vx > 0) p.vx = 0
+  }
+  if (p.y < PLAYER_R) {
+    p.y = PLAYER_R
+    if (p.vy < 0) p.vy = 0
+  } else if (p.y > FIELD_H - PLAYER_R) {
+    p.y = FIELD_H - PLAYER_R
+    if (p.vy > 0) p.vy = 0
+  }
+}
+
+/** Separa a los dos jugadores a partes iguales si se solapan. */
+function pushApart(a: Player, b: Player) {
+  const min = 2 * PLAYER_R
+  let dx = b.x - a.x
+  let dy = b.y - a.y
+  let d = Math.hypot(dx, dy)
+  if (d >= min) return
+  if (d < 1e-9) {
+    dx = 1
+    dy = 0
+    d = 1
+  }
+  const push = (min - d) / 2
+  const nx = dx / d
+  const ny = dy / d
+  a.x -= nx * push
+  a.y -= ny * push
+  b.x += nx * push
+  b.y += ny * push
+  keepInField(a)
+  keepInField(b)
+}
+
+function limitSpeed(b: Body, max: number) {
+  const s = Math.hypot(b.vx, b.vy)
+  if (s > max) {
+    b.vx = (b.vx / s) * max
+    b.vy = (b.vy / s) * max
+  }
+}
+
+/** Saca el balón de un círculo y refleja su velocidad relativa. */
+function collideCircle(p: Body, c: Obstacle, e: number) {
+  const r = c.r + BALL_R
+  let dx = p.x - c.x
+  let dy = p.y - c.y
+  let d = Math.hypot(dx, dy)
+  if (d >= r) return
+  if (d < 1e-9) {
+    const rl = Math.hypot(p.vx, p.vy)
+    if (rl > 1e-9) {
+      dx = p.vx / rl
+      dy = p.vy / rl
+    } else {
+      dx = 0
+      dy = p.y < FIELD_H / 2 ? 1 : -1
+    }
+    d = 1
+  }
+  const nx = dx / d
+  const ny = dy / d
+  p.x = c.x + nx * r
+  p.y = c.y + ny * r
+  const cvx = c.vx ?? 0
+  const cvy = c.vy ?? 0
+  const vn = (p.vx - cvx) * nx + (p.vy - cvy) * ny
+  if (vn < 0) {
+    p.vx -= (1 + e) * vn * nx
+    p.vy -= (1 + e) * vn * ny
+  }
+  if (c.exitVy !== undefined) {
+    if (c.exitVy < 0 && p.vy > c.exitVy) p.vy = c.exitVy
+    else if (c.exitVy > 0 && p.vy < c.exitVy) p.vy = c.exitVy
+  }
+}
+
+/** Bandas; las de fondo solo existen fuera de la boca de gol. */
+function collideWalls(p: Body) {
+  if (p.x < BALL_R) {
+    p.x = BALL_R
+    if (p.vx < 0) p.vx = -p.vx * WALL_E
+  } else if (p.x > FIELD_W - BALL_R) {
+    p.x = FIELD_W - BALL_R
+    if (p.vx > 0) p.vx = -p.vx * WALL_E
+  }
+  if (p.x < GOAL_L || p.x > GOAL_R) {
+    if (p.y < BALL_R) {
+      p.y = BALL_R
+      if (p.vy < 0) p.vy = -p.vy * WALL_E
+    } else if (p.y > FIELD_H - BALL_R) {
+      p.y = FIELD_H - BALL_R
+      if (p.vy > 0) p.vy = -p.vy * WALL_E
+    }
+  }
+}
+
+function resolveBall(p: Body, obstacles: Obstacle[]) {
+  for (let i = 0; i < 3; i++) {
+    for (const o of obstacles) collideCircle(p, o, KEEPER_E)
+    for (const post of POSTS) collideCircle(p, { ...post, r: 0 }, WALL_E)
+    collideWalls(p)
+  }
+  limitSpeed(p, BALL_MAX_SPEED)
+}
+
+function substep(p: Body, h: number, friction: number, obstacles: Obstacle[]) {
+  p.x += p.vx * h
+  p.y += p.vy * h
+  p.vx *= friction
+  p.vy *= friction
+  resolveBall(p, obstacles)
+}
+
+/**
+ * Avanza el balón suelto `dt` s: fricción, bandas, postes y los obstáculos dados
+ * (porteros, jugadores), con subpasos; sin goles ni posesión. Si llega a una portería
+ * se queda en la boca (el gol lo decide quien lo simula).
+ */
+export function drift(
+  ball: Body,
+  dt: number,
+  bodies: { x: number; y: number; r: number }[] = [],
+): Body {
+  const p = { ...ball }
+  let left = dt
+  while (left > 1e-9) {
+    const d = Math.min(left, 1 / TICK_HZ)
+    left -= d
+    const h = d / SUBSTEPS
+    const friction = BALL_FRICTION_PER_S ** h
+    limitSpeed(p, BALL_MAX_SPEED)
+    for (let i = 0; i < SUBSTEPS; i++) substep(p, h, friction, bodies)
+  }
+  p.y = clamp(p.y, -BALL_R, FIELD_H + BALL_R)
+  return p
+}
+
+function keeperObstacles(w: World): Obstacle[] {
+  return SIDES.map((s) => ({
+    x: w.keepers[s].x,
+    y: keeperY(s),
+    r: KEEPER_R,
+    vx: w.keepers[s].vx,
+    exitVy: s === 'host' ? -KEEPER_MIN_EXIT : KEEPER_MIN_EXIT,
+  }))
+}
+
+/** Lado que marca si el centro del balón ha cruzado la línea entre los postes. */
+function goalScorer(b: Vec): Side | null {
+  if (Math.abs(b.x - FIELD_W / 2) >= GOAL_W / 2) return null
+  if (b.y < 0) return 'host'
+  if (b.y > FIELD_H) return 'guest'
+  return null
+}
+
+function carryBall(w: World, side: Side) {
+  const p = w.players[side]
+  w.ball.x = p.x + p.fx * CARRY_DIST
+  w.ball.y = p.y + p.fy * CARRY_DIST
+  w.ball.vx = p.vx
+  w.ball.vy = p.vy
+}
+
+export function step(
+  w: World,
+  inputs: Record<Side, PlayerInput>,
+  dt: number,
+): { world: World; goal: Side | null } {
+  const next = cloneWorld(w)
+  if (next.over || !(dt > 0)) return { world: next, goal: null }
+  next.tick++
+
+  for (const s of SIDES) {
+    next.players[s] = movePlayer(next.players[s], inputs[s], dt, next.owner === s)
+  }
+  pushApart(next.players.host, next.players.guest)
+
+  if (next.pauseMs > 0) {
+    next.pauseMs = Math.max(0, next.pauseMs - dt * 1000)
+    return { world: next, goal: null }
+  }
+
+  for (const s of SIDES) next.noTouch[s] = Math.max(0, next.noTouch[s] - dt * 1000)
+
+  let scorer: Side | null = null
+  if (next.owner) {
+    carryBall(next, next.owner)
+    collideWalls(next.ball)
+    scorer = goalScorer(next.ball)
+  } else {
+    const h = dt / SUBSTEPS
+    const friction = BALL_FRICTION_PER_S ** h
+    const obstacles = keeperObstacles(next)
+    limitSpeed(next.ball, BALL_MAX_SPEED)
+    for (let i = 0; i < SUBSTEPS && !scorer; i++) {
+      substep(next.ball, h, friction, obstacles)
+      scorer = goalScorer(next.ball)
+    }
+    if (!scorer) {
+      // Posesión: toca el balón suelto el que no esté en `noTouch`; si son los dos, el más cercano.
+      let best: Side | null = null
+      let bestD = Infinity
+      for (const s of SIDES) {
+        const p = next.players[s]
+        const d = Math.hypot(next.ball.x - p.x, next.ball.y - p.y)
+        if (next.noTouch[s] <= 0 && d < PLAYER_R + BALL_R && d < bestD) {
+          best = s
+          bestD = d
+        }
+      }
+      if (best) {
+        next.owner = best
+        carryBall(next, best)
+        collideWalls(next.ball)
+      }
+    }
+  }
+
+  if (scorer) {
+    next.score[scorer]++
+    if (next.golden) next.over = scorer
+    const fresh = initialWorld(next.keeperLevel)
+    next.ball = fresh.ball
+    next.owner = null
+    next.noTouch = { host: 0, guest: 0 }
+    next.players = fresh.players
+    next.keepers = fresh.keepers
+    next.pauseMs = GOAL_PAUSE_MS
+    next.kickoff = other(scorer)
+    return { world: next, goal: scorer }
+  }
+
+  next.clockMs = Math.max(0, next.clockMs - dt * 1000)
+  if (next.clockMs <= 0 && !next.golden) {
+    if (next.score.host !== next.score.guest) {
+      next.over = next.score.host > next.score.guest ? 'host' : 'guest'
+    } else {
+      next.golden = true
+    }
+  }
+  return { world: next, goal: null }
+}

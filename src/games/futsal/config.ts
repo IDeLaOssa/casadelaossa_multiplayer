@@ -1,0 +1,42 @@
+// Constantes del fútbol sala, en unidades del mundo (eje y hacia abajo).
+export const FIELD_W = 600
+export const FIELD_H = 1000
+export const GOAL_W = 180
+
+export const PLAYER_R = 22
+export const BALL_R = 10
+export const KEEPER_R = 22
+/** Distancia del centro del portero a su línea de gol. */
+export const KEEPER_INSET = 40
+
+export const PLAYER_SPEED = 280 // u/s
+export const PLAYER_SPEED_BALL = 240 // u/s, con el balón controlado
+export const PLAYER_ACCEL = 2000 // u/s²
+
+export const BALL_MAX_SPEED = 1200 // u/s
+export const BALL_FRICTION_PER_S = 0.5 // la velocidad se multiplica por BALL_FRICTION_PER_S ** dt
+export const WALL_E = 0.75
+export const KEEPER_E = 0.6
+export const KEEPER_MIN_EXIT = 350 // u/s, alejándose de su portería
+
+export const TICK_HZ = 60
+export const SUBSTEPS = 4
+
+export const MATCH_MS = 180_000
+export const GOAL_PAUSE_MS = 1500
+export const START_PAUSE_MS = 1000
+
+/**
+ * Duración del partido en ms. Es `MATCH_MS`, salvo en modo emuladores, donde la e2e
+ * puede acortarla con `localStorage['fs-match-ms']` (un entero positivo).
+ */
+export function matchMs(): number {
+  if (import.meta.env.VITE_USE_EMULATORS !== 'true') return MATCH_MS
+  try {
+    const raw = localStorage.getItem('fs-match-ms')
+    const n = raw !== null && /^\d+$/.test(raw) ? Number(raw) : 0
+    return n > 0 ? n : MATCH_MS
+  } catch {
+    return MATCH_MS
+  }
+}
