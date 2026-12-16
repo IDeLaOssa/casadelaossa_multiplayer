@@ -162,6 +162,24 @@ describe('pantalla Clasificación', () => {
     expect(root.querySelectorAll('.is-anim')).toHaveLength(0)
   })
 
+  it('llegar partidas no recrea los nodos del podio ni de la tabla y actualiza la tendencia en sitio', () => {
+    paint('chess')
+    const pods = [...root.querySelectorAll('.pod')]
+    const rows = [...root.querySelectorAll('.rank-table tbody tr')]
+    const cells = [...root.querySelectorAll('.rank-table .trend')]
+    h.matches!([match('me', 12)])
+    expect([...root.querySelectorAll('.pod')].every((el, i) => el === pods[i])).toBe(true)
+    expect([...root.querySelectorAll('.rank-table tbody tr')].every((el, i) => el === rows[i])).toBe(true)
+    expect([...root.querySelectorAll('.rank-table .trend')].every((el, i) => el === cells[i])).toBe(true)
+    expect(cells[0].textContent).toBe('▲ 12')
+    expect(root.querySelectorAll('.is-anim')).toHaveLength(5)
+  })
+
+  it('con 3 o menos clasificados la tabla se oculta', () => {
+    paint('chess', people.slice(0, 3))
+    expect((root.querySelector('.rk-table') as HTMLElement).hidden).toBe(true)
+  })
+
   it('al limpiar se cancelan las suscripciones', () => {
     paint('chess')
     stop()

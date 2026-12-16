@@ -87,12 +87,21 @@ export function render(container: HTMLElement, params: RankingsParams): Cleanup 
     )
   }
 
-  const trendCell = (uid: string): HTMLElement => {
+  const setTrend = (cell: HTMLElement, uid: string): void => {
     const t = perGame ? trend(matches, uid, tab as GameId, Date.now() - WEEK_MS) : null
-    if (t === null || t === 0) return h('td', { class: 'num trend' }, '—')
-    return h('td', { class: `num trend ${t > 0 ? 'up' : 'down'}` }, `${t > 0 ? '▲' : '▼'} ${Math.abs(t)}`)
+    if (t === null || t === 0) {
+      cell.className = 'num trend'
+      cell.textContent = '—'
+    } else {
+      cell.className = `num trend ${t > 0 ? 'up' : 'down'}`
+      cell.textContent = `${t > 0 ? '▲' : '▼'} ${Math.abs(t)}`
+    }
   }
 
+  // Celdas de tendencia vigentes, para actualizarlas en sitio cuando llegan partidas.
+  const trendCells = new Map<string, HTMLElement>()
+
+  /** Repinta podio y tabla; solo se llama cuando cambian los usuarios. */
   const paint = (): void => {
     if (!users) return
     const ranked = rankings(users, tab).filter((r) => r.value !== null)
@@ -101,13 +110,20 @@ export function render(container: HTMLElement, params: RankingsParams): Cleanup 
     const visual = [1, 0, 2].filter((i) => top[i]).map((i) => ({ r: top[i], pos: i + 1 }))
     podium.replaceChildren(...visual.map(({ r, pos }, j) => pod(r, pos, j * 0.15)))
     podium.hidden = ranked.length === 0
-    tableBox.hidden = ranked.length === 0
+    tableBox.hidden = ranked.length <= 3
     empty.hidden = ranked.length > 0
     empty.textContent = perGame ? `Todavía nadie ha jugado a ${label}` : 'Todavía no hay nadie en la clasificación global'
 
+    trendCells.clear()
     body.replaceChildren(
       ...ranked.slice(3).map((r, i) => {
         const games = perGame ? (r.rating?.games ?? 0) : totalGames(r.user)
+        let cell: HTMLElement | null = null
+        if (perGame) {
+          cell = h('td', { class: 'num trend' })
+          setTrend(cell, r.user.uid)
+          trendCells.set(r.user.uid, cell)
+        }
         return h(
           'tr',
           { class: `${r.user.uid === params.uid ? 'is-me' : ''}${animate ? ' is-anim' : ''}`.trim(), style: `--d:${i * 0.05}s` },
@@ -115,7 +131,7 @@ export function render(container: HTMLElement, params: RankingsParams): Cleanup 
           h('td', {}, h('a', { class: 'rank-user', href: routeHash('profile', { uid: r.user.uid }) }, avatarThumb(r.user, 32), h('span', {}, r.user.name))),
           h('td', { class: 'num elo' }, String(r.value)),
           h('td', { class: 'num games' }, String(games)),
-          perGame ? trendCell(r.user.uid) : null,
+          cell,
         )
       }),
     )
@@ -129,7 +145,7 @@ export function render(container: HTMLElement, params: RankingsParams): Cleanup 
   const unMatches = perGame
     ? watchRecentMatches(Date.now() - WEEK_MS, (list) => {
         matches = list
-        paint()
+        for (const [uid, cell] of trendCells) setTrend(cell, uid)
       })
     : () => {}
 
