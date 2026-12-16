@@ -19,6 +19,21 @@ export const WALL_E = 0.75
 export const KEEPER_E = 0.6
 export const KEEPER_MIN_EXIT = 350 // u/s, alejándose de su portería
 
+// Acciones: chute con carga, regate, robo y duelo.
+export const CHARGE_MS = 1000 // de 0 a carga máxima
+export const SHOT_MIN = 450 // u/s
+export const SHOT_MAX = 1100 // u/s
+export const NO_TOUCH_MS = 250 // tras chutar o perder el balón, no se puede volver a tomar
+export const DRIBBLE_MS = 250
+export const DRIBBLE_SPEED = 1.8 // × PLAYER_SPEED_BALL
+export const DRIBBLE_CD_MS = 2500
+export const STEAL_MS = 200
+export const STEAL_REACH = 30 // u extra sobre 2·PLAYER_R
+export const STEAL_CD_MS = 800
+export const STUN_MS = 600 // defensor descolocado tras robar contra un regate
+/** Giro máximo de la dirección de encare con el balón llevado (rad/s): 720°/s. */
+export const CARRY_TURN_RATE = 4 * Math.PI
+
 export const TICK_HZ = 60
 export const SUBSTEPS = 4
 

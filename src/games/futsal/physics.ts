@@ -2,6 +2,11 @@ import {
   BALL_FRICTION_PER_S,
   BALL_MAX_SPEED,
   BALL_R,
+  CARRY_TURN_RATE,
+  CHARGE_MS,
+  DRIBBLE_CD_MS,
+  DRIBBLE_MS,
+  DRIBBLE_SPEED,
   FIELD_H,
   FIELD_W,
   GOAL_PAUSE_MS,
@@ -10,11 +15,18 @@ import {
   KEEPER_INSET,
   KEEPER_MIN_EXIT,
   KEEPER_R,
+  NO_TOUCH_MS,
   PLAYER_ACCEL,
   PLAYER_R,
   PLAYER_SPEED,
   PLAYER_SPEED_BALL,
+  SHOT_MAX,
+  SHOT_MIN,
   START_PAUSE_MS,
+  STEAL_CD_MS,
+  STEAL_MS,
+  STEAL_REACH,
+  STUN_MS,
   SUBSTEPS,
   TICK_HZ,
   WALL_E,
@@ -94,14 +106,21 @@ function newPlayer(side: Side): Player {
   }
 }
 
+/** Posiciones de saque (balón al centro, jugadores y porteros en su sitio); no lee el reloj. */
+function startPositions(): Pick<World, 'ball' | 'players' | 'keepers'> {
+  return {
+    ball: { x: FIELD_W / 2, y: FIELD_H / 2, vx: 0, vy: 0 },
+    players: { host: newPlayer('host'), guest: newPlayer('guest') },
+    keepers: { host: { x: FIELD_W / 2, vx: 0 }, guest: { x: FIELD_W / 2, vx: 0 } },
+  }
+}
+
 export function initialWorld(level: KeeperLevel = 'normal'): World {
   return {
     tick: 0,
-    ball: { x: FIELD_W / 2, y: FIELD_H / 2, vx: 0, vy: 0 },
+    ...startPositions(),
     owner: null,
     noTouch: { host: 0, guest: 0 },
-    players: { host: newPlayer('host'), guest: newPlayer('guest') },
-    keepers: { host: { x: FIELD_W / 2, vx: 0 }, guest: { x: FIELD_W / 2, vx: 0 } },
     score: { host: 0, guest: 0 },
     clockMs: matchMs(),
     golden: false,
@@ -129,7 +148,13 @@ function cloneWorld(w: World): World {
 }
 
 /** Movimiento de un jugador (aceleración, límites del campo); sin balón ni choques. */
-export function movePlayer(p: Player, input: PlayerInput, dt: number, withBall: boolean): Player {
+export function movePlayer(
+  p: Player,
+  input: PlayerInput,
+  dt: number,
+  withBall: boolean,
+  speedMul = 1,
+): Player {
   const n = { ...p }
   if (!(dt > 0)) return n
   let mx = fin(input.mx)
@@ -140,10 +165,15 @@ export function movePlayer(p: Player, input: PlayerInput, dt: number, withBall: 
     my /= len
   }
   if (len > 1e-6) {
-    n.fx = mx / Math.min(len, 1)
-    n.fy = my / Math.min(len, 1)
+    const tx = mx / Math.min(len, 1)
+    const ty = my / Math.min(len, 1)
+    if (withBall) turnToward(n, tx, ty, CARRY_TURN_RATE * dt)
+    else {
+      n.fx = tx
+      n.fy = ty
+    }
   }
-  const max = withBall ? PLAYER_SPEED_BALL : PLAYER_SPEED
+  const max = (withBall ? PLAYER_SPEED_BALL : PLAYER_SPEED) * speedMul
   const tvx = mx * max
   const tvy = my * max
   let dvx = tvx - n.vx
@@ -160,6 +190,22 @@ export function movePlayer(p: Player, input: PlayerInput, dt: number, withBall: 
   n.y += n.vy * dt
   keepInField(n)
   return n
+}
+
+/** Gira la dirección de encare hacia (tx,ty) (unitario) como mucho `maxTurn` rad. */
+function turnToward(p: Player, tx: number, ty: number, maxTurn: number) {
+  const cur = Math.atan2(p.fy, p.fx)
+  let delta = Math.atan2(ty, tx) - cur
+  while (delta > Math.PI) delta -= 2 * Math.PI
+  while (delta < -Math.PI) delta += 2 * Math.PI
+  if (Math.abs(delta) <= maxTurn) {
+    p.fx = tx
+    p.fy = ty
+    return
+  }
+  const a = cur + Math.sign(delta) * maxTurn
+  p.fx = Math.cos(a)
+  p.fy = Math.sin(a)
 }
 
 function keepInField(p: Player) {
@@ -290,7 +336,7 @@ function substep(p: Body, h: number, friction: number, obstacles: Obstacle[]) {
 export function drift(
   ball: Body,
   dt: number,
-  bodies: { x: number; y: number; r: number }[] = [],
+  bodies: Obstacle[] = [],
 ): Body {
   const p = { ...ball }
   let left = dt
@@ -332,6 +378,91 @@ function carryBall(w: World, side: Side) {
   w.ball.vy = p.vy
 }
 
+/** Cuenta atrás de los temporizadores de un jugador (estado, recargas). */
+function tickTimers(p: Player, dtMs: number) {
+  p.dribbleCd = Math.max(0, p.dribbleCd - dtMs)
+  p.stealCd = Math.max(0, p.stealCd - dtMs)
+  if (p.state !== 'free') {
+    p.stateMs = Math.max(0, p.stateMs - dtMs)
+    if (p.stateMs <= 0) p.state = 'free'
+  }
+}
+
+/**
+ * Pulsaciones (regate, robo) y chute de `side`, antes de moverlo. Una pulsación nueva es un
+ * contador distinto al último visto; se consume aunque no se pueda usar.
+ */
+function startActions(w: World, side: Side, input: PlayerInput, dtMs: number) {
+  const p = w.players[side]
+  const seen = w.lastPresses[side]
+  const dribblePressed = input.dribble !== seen.dribble
+  const stealPressed = input.steal !== seen.steal
+  seen.dribble = input.dribble
+  seen.steal = input.steal
+
+  const hasBall = w.owner === side
+  if (!hasBall || p.state === 'stunned') {
+    p.charging = false
+    p.charge = 0
+  }
+  if (p.state === 'stunned' || w.pauseMs > 0) return
+
+  if (dribblePressed && hasBall && p.dribbleCd <= 0) {
+    p.state = 'dribble'
+    p.stateMs = DRIBBLE_MS
+    p.dribbleCd = DRIBBLE_CD_MS
+  }
+  if (stealPressed && !hasBall && p.stealCd <= 0) {
+    p.state = 'steal'
+    p.stateMs = STEAL_MS
+    p.stealCd = STEAL_CD_MS
+  }
+
+  if (hasBall) {
+    if (input.shoot) {
+      p.charging = true
+      p.charge = Math.min(1, p.charge + dtMs / CHARGE_MS)
+    } else if (p.charging) {
+      kick(w, side)
+    }
+  }
+}
+
+function kick(w: World, side: Side) {
+  const p = w.players[side]
+  const speed = SHOT_MIN + (SHOT_MAX - SHOT_MIN) * p.charge
+  w.ball.vx = p.fx * speed + p.vx
+  w.ball.vy = p.fy * speed + p.vy
+  w.owner = null
+  w.noTouch[side] = NO_TOUCH_MS
+  p.charge = 0
+  p.charging = false
+}
+
+/** Robos en curso: quita el balón al poseedor, o descoloca al defensor si éste regatea. */
+function resolveSteals(w: World) {
+  if (!w.owner) return
+  const holder = w.owner
+  const def = other(holder)
+  const d = w.players[def]
+  if (d.state !== 'steal') return
+  const h = w.players[holder]
+  if (Math.hypot(d.x - h.x, d.y - h.y) >= 2 * PLAYER_R + STEAL_REACH) return
+  if (h.state === 'dribble') {
+    d.state = 'stunned'
+    d.stateMs = STUN_MS
+    d.vx = 0
+    d.vy = 0
+    return
+  }
+  w.owner = def
+  w.noTouch[holder] = NO_TOUCH_MS
+  d.state = 'free'
+  d.stateMs = 0
+  h.charging = false
+  h.charge = 0
+}
+
 export function step(
   w: World,
   inputs: Record<Side, PlayerInput>,
@@ -341,8 +472,22 @@ export function step(
   if (next.over || !(dt > 0)) return { world: next, goal: null }
   next.tick++
 
+  const dtMs = dt * 1000
   for (const s of SIDES) {
-    next.players[s] = movePlayer(next.players[s], inputs[s], dt, next.owner === s)
+    tickTimers(next.players[s], dtMs)
+    startActions(next, s, inputs[s], dtMs)
+  }
+  for (const s of SIDES) {
+    const p = next.players[s]
+    if (p.state === 'stunned') {
+      p.vx = 0
+      p.vy = 0
+    } else if (p.state === 'dribble') {
+      const dir = { ...inputs[s], mx: p.fx, my: p.fy }
+      next.players[s] = movePlayer(p, dir, dt, next.owner === s, DRIBBLE_SPEED)
+    } else {
+      next.players[s] = movePlayer(p, inputs[s], dt, next.owner === s)
+    }
   }
   pushApart(next.players.host, next.players.guest)
 
@@ -351,7 +496,8 @@ export function step(
     return { world: next, goal: null }
   }
 
-  for (const s of SIDES) next.noTouch[s] = Math.max(0, next.noTouch[s] - dt * 1000)
+  for (const s of SIDES) next.noTouch[s] = Math.max(0, next.noTouch[s] - dtMs)
+  resolveSteals(next)
 
   let scorer: Side | null = null
   if (next.owner) {
@@ -390,7 +536,7 @@ export function step(
   if (scorer) {
     next.score[scorer]++
     if (next.golden) next.over = scorer
-    const fresh = initialWorld(next.keeperLevel)
+    const fresh = startPositions()
     next.ball = fresh.ball
     next.owner = null
     next.noTouch = { host: 0, guest: 0 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   BALL_MAX_SPEED,
   BALL_R,
@@ -7,6 +7,7 @@ import {
   GOAL_PAUSE_MS,
   PLAYER_R,
   PLAYER_SPEED,
+  PLAYER_SPEED_BALL,
   TICK_HZ,
 } from '../../../src/games/futsal/config'
 import {
@@ -69,6 +70,23 @@ describe('movimiento', () => {
     }
     expect(maxV).toBeCloseTo(PLAYER_SPEED, 5)
     expect(w.players.host.x).toBe(FIELD_W - PLAYER_R)
+  })
+
+  it('con el balón controlado la velocidad máxima es PLAYER_SPEED_BALL', () => {
+    let w = live()
+    w.players.host.x = 100
+    w.players.host.y = 700
+    w.players.host.fx = 1
+    w.players.host.fy = 0
+    w.owner = 'host'
+    w.ball = { x: 134, y: 700, vx: 0, vy: 0 }
+    let maxV = 0
+    for (let i = 0; i < 30; i++) {
+      w = step(w, { host: { ...idle, mx: 1 }, guest: idle }, DT).world
+      maxV = Math.max(maxV, w.players.host.vx)
+    }
+    expect(w.owner).toBe('host')
+    expect(maxV).toBeCloseTo(PLAYER_SPEED_BALL, 5)
   })
 
   it('los jugadores se empujan y quedan separados', () => {
@@ -136,6 +154,23 @@ describe('balón suelto', () => {
   })
 })
 
+describe('drift con obstáculos', () => {
+  it('un obstáculo en el camino frena y devuelve el balón', () => {
+    let b = { x: 300, y: 600, vx: 0, vy: -900 }
+    for (let i = 0; i < 20; i++) {
+      b = drift(b, DT, [{ x: 300, y: 500, r: 22 }])
+      expect(b.y).toBeGreaterThanOrEqual(500 + 22 + BALL_R - 1e-6)
+    }
+    expect(b.vy).toBeGreaterThan(0)
+  })
+
+  it('sin obstáculos el mismo balón lo atraviesa', () => {
+    let b = { x: 300, y: 600, vx: 0, vy: -900 }
+    for (let i = 0; i < 20; i++) b = drift(b, DT)
+    expect(b.y).toBeLessThan(500)
+  })
+})
+
 describe('posesión', () => {
   it('tocar el balón suelto da la posesión y el balón queda delante', () => {
     const w = live()
@@ -169,7 +204,73 @@ describe('posesión', () => {
   })
 })
 
+describe('balón llevado y gol', () => {
+  function carrying(x: number): World {
+    const w = live()
+    w.players.host.x = x
+    w.players.host.y = PLAYER_R + 8
+    w.players.host.fx = 0
+    w.players.host.fy = -1
+    w.owner = 'host'
+    w.ball = { x, y: PLAYER_R + 8 - 34, vx: 0, vy: 0 }
+    return w
+  }
+
+  it('cruzando la línea entre los postes es gol', () => {
+    const r = run(carrying(300), 5)
+    expect(r.goal).toBe('host')
+    expect(r.w.score).toEqual({ host: 1, guest: 0 })
+  })
+
+  it('por fuera de los postes no es gol: la banda lo frena', () => {
+    const r = run(carrying(100), 5)
+    expect(r.goal).toBeNull()
+    expect(r.w.ball.y).toBeGreaterThanOrEqual(BALL_R - 1e-9)
+  })
+})
+
 describe('step', () => {
+  it('con la partida terminada no cambia nada', () => {
+    const w = live()
+    w.over = 'host'
+    w.ball = { x: 300, y: 500, vx: 300, vy: 100 }
+    const snap = JSON.stringify(w)
+    const r = step(w, { host: { ...idle, mx: 1 }, guest: idle }, DT)
+    expect(JSON.stringify(r.world)).toBe(snap)
+    expect(r.goal).toBeNull()
+  })
+
+  it('durante la pausa de saque el balón y la posesión no cambian', () => {
+    const w = initialWorld()
+    w.players.host.x = 300
+    w.players.host.y = 520
+    w.ball = { x: 300, y: 495, vx: 100, vy: 0 } // al alcance del anfitrión
+    for (let i = 0; i < 10; i++) {
+      const r = step(w, { host: { ...idle, mx: 1 }, guest: idle }, DT)
+      expect(r.world.pauseMs).toBeGreaterThan(0)
+      expect(r.world.ball).toEqual(w.ball)
+      expect(r.world.owner).toBeNull()
+      w.pauseMs = r.world.pauseMs
+    }
+  })
+
+  it('tras un gol se recolocan las posiciones sin leer el reloj del partido (localStorage)', () => {
+    vi.stubEnv('VITE_USE_EMULATORS', 'true')
+    const w = live() // matchMs() se lee aquí, antes de espiar
+    const spy = vi.spyOn(Storage.prototype, 'getItem')
+    w.clockMs = 12_345
+    w.keepers.host.x = 50
+    w.ball = { x: 300, y: 850, vx: 0, vy: BALL_MAX_SPEED }
+    const r = run(w, 60)
+    expect(r.goal).toBe('guest')
+    expect(r.w.clockMs).toBeGreaterThan(12_000) // el gol no recarga el reloj
+    expect(r.w.clockMs).toBeLessThan(12_345)
+    expect(r.w.players.host).toMatchObject({ x: FIELD_W / 2, y: 0.75 * FIELD_H, vx: 0, fy: -1 })
+    expect(spy).not.toHaveBeenCalled()
+    spy.mockRestore()
+    vi.unstubAllEnvs()
+  })
+
   it('no muta la entrada', () => {
     const w = live()
     w.ball = { x: 300, y: 500, vx: 300, vy: 100 }
