@@ -43,7 +43,7 @@ const u = (uid: string, name: string, ratings: Record<string, Rating> = {}): Use
   ({ uid, name, avatar: null, ratings }) as unknown as UserDoc
 
 const people = [
-  u('me', 'Iñigo', { chess: rating(1300, 9, 6, 1, 2), airhockey: rating(1100, 2, 1, 0, 1) }),
+  u('me', 'Mario', { chess: rating(1300, 9, 6, 1, 2), airhockey: rating(1100, 2, 1, 0, 1) }),
   u('ana', 'Ana', { chess: rating(1250, 4) }),
   u('luis', 'Luis'),
 ]
@@ -95,7 +95,7 @@ describe('pantalla Perfil', () => {
   describe('tarjeta', () => {
     it('muestra nombre, ELO global, puesto global y récord total', async () => {
       await open()
-      expect(q('.pf-name').textContent).toBe('Iñigo')
+      expect(q('.pf-name').textContent).toBe('Mario')
       expect(q('.pf-elo').textContent).toBe('1300')
       expect(q('.pf-rank').textContent).toBe('1.º GLOBAL')
       const rec = all('.pf-rec b').map((e) => e.textContent)

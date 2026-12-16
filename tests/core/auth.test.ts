@@ -27,8 +27,8 @@ describe('checkAccess', () => {
 
 describe('profileOf', () => {
   it('usa displayName y la foto', () => {
-    expect(profileOf({ displayName: 'Ana Ossa', email: 'ana@gmail.com', photoURL: 'https://x/p.jpg' })).toEqual({
-      name: 'Ana Ossa',
+    expect(profileOf({ displayName: 'Ana Ríos', email: 'ana@gmail.com', photoURL: 'https://x/p.jpg' })).toEqual({
+      name: 'Ana Ríos',
       photoURL: 'https://x/p.jpg',
     });
   });

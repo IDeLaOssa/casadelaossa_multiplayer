@@ -39,7 +39,7 @@ const u = (uid: string, name: string, ratings: Record<string, Rating> = {}): Use
   ({ uid, name, avatar: null, ratings }) as unknown as UserDoc
 
 const people = [
-  u('me', 'Iñigo', { chess: rating(1300, 9) }),
+  u('me', 'Mario', { chess: rating(1300, 9) }),
   u('zoe', 'Zoe', { chess: rating(1250, 4) }),
   u('ana', 'Ana', { chess: rating(1100, 2) }),
   u('luis', 'Luis'),

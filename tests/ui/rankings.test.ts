@@ -35,7 +35,7 @@ const people = [
   u('a', 'Ana', { chess: rating(1400, 12) }),
   u('b', 'Bea', { chess: rating(1350, 9) }),
   u('c', 'Cris', { chess: rating(1300, 8) }),
-  u('me', 'Iñigo', { chess: rating(1250, 7) }),
+  u('me', 'Mario', { chess: rating(1250, 7) }),
   u('e', 'Eva', { chess: rating(1200, 6) }),
   u('z', 'Zoe'),
 ]
@@ -115,7 +115,7 @@ describe('pantalla Clasificación', () => {
     expect(rows).toHaveLength(2)
     expect(rows[0].classList.contains('is-me')).toBe(true)
     expect(rows[0].querySelector('.pos')!.textContent).toBe('4')
-    expect(rows[0].textContent).toContain('Iñigo')
+    expect(rows[0].textContent).toContain('Mario')
     expect(rows[0].textContent).toContain('1250')
     expect(rows[0].querySelector('.games')!.textContent).toBe('7')
     expect(rows[1].classList.contains('is-me')).toBe(false)
