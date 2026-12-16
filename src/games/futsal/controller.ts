@@ -60,7 +60,7 @@ const RTT_ALPHA = 0.2
 const MAX_LATENCY_MS = 250
 /** El balón se dibuja corrigiendo el error poco a poco (una fracción por fotograma); si es mayor, de golpe. */
 const SMOOTH = 0.2
-const SNAP_ERR = 160
+const SNAP_ERR = 320
 /** Margen (u) para dar por bueno un toque o un robo visto en el otro navegador, además de la latencia. */
 const TOUCH_TOL = 40
 /** Puntos del recorrido del balón que se guardan para juzgar un grab (40 ticks ≈ 670 ms). */
@@ -150,7 +150,7 @@ export function startFutsal(
   /** Traspaso que hice y el rival aún no ha confirmado: se repite en cada st, con su edad. */
   let handoff: { hseq: number; b: Body; hold: boolean; at: number } | null = null
   /** Toque optimista sobre el balón del rival, a la espera de que lo acepte o lo rechace. */
-  let grab: { hseq: number; at: number } | null = null
+  let grab: { hseq: number } | null = null
   /** Corrección que aún se dibuja en el balón. */
   let corr: Vec = { x: 0, y: 0 }
   let drawn = false
@@ -171,6 +171,10 @@ export function startFutsal(
    * seguido de largo; se juzga con dónde estuvo el balón, no solo con dónde está.
    */
   let path: { t: number; x: number; y: number }[] = []
+  /** Cuándo tomó mi jugador el balón siendo yo el dueño: un grab del rival que llega dentro de la latencia tocó antes. */
+  let ownTouchAt: number | null = null
+  /** Gol que vi en mi estimación con un grab pendiente: cuenta si el dueño acepta el grab. */
+  let pendingGoal: { next: World; scorer: Side } | null = null
   let frames = 0
   let acc = 0
   let last = clock.now()
@@ -245,7 +249,7 @@ export function startFutsal(
     )
   }
   const sendGrab = () => {
-    if (grab && active()) send({ t: 'grab', hseq: grab.hseq, at: grab.at })
+    if (grab && active()) send({ t: 'grab', hseq: grab.hseq })
   }
 
   const ctx: RoleContext = {
@@ -382,7 +386,9 @@ export function startFutsal(
     let r = step(world, inputs, DT, { local: me })
     if (r.goal && authority) return onOwnGoal(r.world, r.goal)
     if (r.goal) {
-      // Gol en mi estimación: lo decide el dueño. El balón se queda donde estaba.
+      // Gol en mi estimación: lo decide el dueño. El balón se queda donde estaba; si es tras
+      // mi toque optimista, el gol queda pendiente de que el dueño acepte el grab.
+      if (grab && !pendingGoal) pendingGoal = { next: { ...r.world, ballHist: [] }, scorer: r.goal }
       r = step({ ...world, owner: null, ball: { ...world.ball, vx: 0, vy: 0 } }, inputs, DT, { local: me })
       if (r.goal) return
     }
@@ -391,7 +397,7 @@ export function startFutsal(
     if (authority && world.owner === null) {
       path.push({ t: now, x: world.ball.x, y: world.ball.y })
       if (path.length > PATH_MAX) path.shift()
-    } else path = []
+    } else if (!authority) path = []
     if (prev.owner === rival && world.owner !== rival) carryCorrection(shownBefore, visualBall(now))
 
     const mp = world.players[me]
@@ -403,10 +409,13 @@ export function startFutsal(
     }
     let touched = false
     if (world.owner === me && prev.owner !== me) {
-      if (authority) touched = true
+      if (authority) {
+        touched = true
+        ownTouchAt = now
+      }
       else {
         // Toque optimista: lo llevo ya y pido el traspaso.
-        grab = { hseq, at: now }
+        grab = { hseq }
         sendGrab()
         touched = true
       }
@@ -448,13 +457,17 @@ export function startFutsal(
       own = msg.own
       handoff = null
       grab = null
+      const pg = pendingGoal
+      pendingGoal = null
       const kickoff = msg.ko === msg.hseq && msg.ko > lastKo
       lastKo = Math.max(lastKo, msg.ko)
       if (kickoff) kickoffReset()
       if (own === me) {
         if (kickoff) world = { ...world, ball: msg.b ? { ...msg.b } : kickoffBall(me) }
         else if (hadGrab) {
-          // Mi toque se aceptó (o el rival me cedió el balón que ya llevaba): sigo con el mío.
+          // Mi toque se aceptó (o el rival me cedió el balón que ya llevaba): sigo con el mío,
+          // y un gol que vi mientras tanto cuenta ahora.
+          if (pg) onOwnGoal(pg.next, pg.scorer)
         } else if (msg.b && isReady) takeOver(msg.b, msg.hold === true, msg.age ?? 0)
         else if (!wasOwner) {
           // Me toca sin un balón fiable (recargué, o el rival recargó tras cedérmelo):
@@ -480,7 +493,9 @@ export function startFutsal(
     const tol = PLAYER_R + BALL_R + TOUCH_TOL + (latencyMs() / 1000) * PLAYER_SPEED
     const since = now - 2 * latencyMs() - 4 * TICK_MS * SEND_EVERY[transport()]
     const near = dist(rp, world.ball) < tol || path.some((h) => h.t >= since && dist(rp, h) < PLAYER_R + BALL_R + TOUCH_TOL)
-    if (world.owner === null && world.pauseMs <= 0 && rp.state !== 'stunned' && near) {
+    // Si mi jugador lo tomó hace menos de la latencia, el rival lo tocó antes (en su vista): gana él.
+    const contested = world.owner === me && ownTouchAt !== null && now - ownTouchAt <= latencyMs() + TICK_MS
+    if ((world.owner === null || contested) && world.pauseMs <= 0 && rp.state !== 'stunned' && near) {
       const shownBefore = visualBall(now)
       giveBall(false)
       carryCorrection(shownBefore, visualBall(now))

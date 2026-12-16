@@ -330,7 +330,7 @@ describe('startFutsal: el balón con lag', () => {
     // Pide el traspaso, y lo repite (el mismo) mientras el dueño no conteste.
     const grabs = ofType(guest.sent, 'grab')
     expect(grabs.length).toBeGreaterThan(0)
-    expect(new Set(grabs.map((g) => `${g.hseq}:${g.at}`)).size).toBe(1)
+    expect(new Set(grabs.map((g) => g.hseq)).size).toBe(1)
   })
 
   it('una corrección del dueño se dibuja poco a poco, sin saltos', () => {
@@ -435,6 +435,109 @@ describe('startFutsal: el balón con lag', () => {
       const s = m as Msg
       if (s.t === 'st' && s.hseq === 1 && host.sentAt[k] > ackAt) expect(s.b).toBeUndefined()
     })
+  })
+})
+
+describe('startFutsal: toques disputados y goles con grab pendiente', () => {
+  /** Anfitrión solo, con un invitado simulado: rtt de 300 ms (latencia 150). */
+  const hostAlone = (w: World) => {
+    const clock = fakeClock()
+    const { pair, host } = setup('relay')
+    start(host, clock, w)
+    clock.advance(300)
+    pair.inject('guest', { t: 'ho', ts: 0 })
+    let seq = 1
+    const guestSt2 = (extra: Msg = {}) => pair.inject('guest', guestSt(seq++, { pl: { ...guestPl, x: 300, y: 740, fy: 1 }, ...extra }))
+    return { clock, host, guestSt2, pair }
+  }
+
+  /** El balón baja, pasa por donde el anfitrión ve al invitado y llega al anfitrión; devuelve el instante del toque. */
+  const touchByHost = (lateMs: number) => {
+    const { clock, host, guestSt2, pair } = hostAlone(liveWorld((w) => {
+      w.ball = { x: 300, y: 690, vx: 0, vy: 420 }
+      place(w, 'host', 300, 870)
+      place(w, 'guest', 300, 740)
+    }))
+    guestSt2()
+    let t = 0
+    while (host.last().world.owner !== 'host' && t < 2000) {
+      clock.advance(TICK)
+      t += TICK
+      if (Math.round(t / TICK) % 4 === 0) guestSt2()
+    }
+    expect(host.last().world.owner).toBe('host')
+    clock.advance(lateMs)
+    guestSt2()
+    pair.inject('guest', { t: 'grab', hseq: 0 })
+    clock.advance(TICK)
+    return host
+  }
+
+  it('un grab del invitado que llega dentro de la latencia tras mi toque gana: él tocó antes', () => {
+    const host = touchByHost(50)
+    expect(host.last().world.owner).toBe('guest')
+    expect(sts(host).at(-1)).toMatchObject({ hseq: 1, own: 'guest', hold: true })
+  })
+
+  it('un grab que llega mucho después de mi toque se rechaza', () => {
+    const host = touchByHost(400)
+    expect(host.last().world.owner).toBe('host')
+    expect(sts(host).at(-1)).toMatchObject({ hseq: 1, own: 'host' })
+  })
+
+  it('un gol que marco con un grab pendiente cuenta cuando el dueño acepta el grab', () => {
+    const w = liveWorld((w) => {
+      w.ball = { x: 250, y: 600, vx: 0, vy: 0 }
+      place(w, 'guest', 250, 930, { fx: 0, fy: 1 })
+      place(w, 'host', 560, 520)
+    })
+    const clock = fakeClock()
+    const { pair, guest } = setup('relay')
+    start(guest, clock, w)
+    clock.advance(300)
+    pair.inject('host', { t: 'ho', ts: 0 })
+    let seq = 1
+    const hostSt = (extra: Msg) =>
+      pair.inject('host', {
+        t: 'st', seq: seq++, pl: { ...guestPl, x: 560, y: 520, fy: -1 }, kx: 390, hseq: 0, own: 'host', ko: 0,
+        epoch: 'e1', score: { host: 0, guest: 0 }, clock: 100_000, golden: false, pause: 0, over: null, ...extra,
+      })
+    hostSt({ b: { x: 250, y: 870, vx: 0, vy: 100 } })
+    for (let i = 0; i < 20 && guest.last().world.owner !== 'guest'; i++) clock.advance(TICK)
+    expect(guest.last().world.owner).toBe('guest')
+    expect(ofType(guest.sent, 'grab').length).toBeGreaterThan(0)
+    tap(guest, clock, 'action1') // chute flojo a puerta vacía (el portero está en el otro palo)
+    clock.advance(20 * TICK)
+    // El dueño acepta el grab: el gol que vi pasa a contar.
+    hostSt({ hseq: 1, own: 'guest' })
+    clock.advance(4 * TICK)
+    const goalSt = sts(guest).find((m) => m.g)
+    expect(goalSt).toBeDefined()
+    expect(goalSt!.g.by).toBe('guest')
+    expect(goalSt!.ko).toBe(goalSt!.hseq)
+    expect(guest.last().world.score.guest).toBe(1)
+  })
+
+  it('un chute del rival a carga máxima con 150 ms de lag se dibuja sin saltos grandes', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup('relay', { clock, latency: 150 })
+    const w = liveWorld((w) => {
+      place(w, 'host', 150, 900, { fx: 0, fy: -1 })
+      w.owner = 'host'
+      w.ball = { x: 150, y: 900 - 34, vx: 0, vy: 0 }
+      place(w, 'guest', 450, 300)
+    })
+    start(host, clock, w)
+    start(guest, clock, w)
+    clock.advance(2000)
+    host.keys.action1 = 1
+    clock.advance(1000 + 2 * TICK)
+    host.keys.action1 = 0
+    const n = guest.views.length
+    clock.advance(1500)
+    let maxJump = 0
+    for (let i = n; i < guest.views.length; i++) maxJump = Math.max(maxJump, dist(guest.views[i].world.ball, guest.views[i - 1].world.ball))
+    expect(maxJump).toBeLessThanOrEqual(70)
   })
 })
 

@@ -50,8 +50,8 @@ export type ResumeMsg = { t: 'resume'; score: Record<Side, number>; clockMs: num
 /** Mensajes del fútbol sala. Las coordenadas son del mundo (las del anfitrión). */
 export type FsMsg =
   | StMsg
-  /** Toqué el balón suelto del que el otro es dueño (con su `hseq`): pido el traspaso. `at`: mi reloj. */
-  | { t: 'grab'; hseq: number; at: number }
+  /** Toqué el balón suelto del que el otro es dueño (con su `hseq`): pido el traspaso. */
+  | { t: 'grab'; hseq: number }
   /** Intento de robo al que lleva el balón. `at`: mi reloj (para no contarlo dos veces). */
   | { t: 'steal'; at: number }
   /** Tu robo falló contra mi regate: quedas descolocado. `n`: contador creciente. */
@@ -145,7 +145,7 @@ export function parseMsg(x: unknown): FsMsg | null {
     case 'st':
       return parseSt(x)
     case 'grab':
-      return seqOk(x.hseq) && num(x.at) ? { t: 'grab', hseq: x.hseq, at: x.at } : null
+      return seqOk(x.hseq) ? { t: 'grab', hseq: x.hseq } : null
     case 'steal':
       return num(x.at) ? { t: 'steal', at: x.at } : null
     case 'stun':
