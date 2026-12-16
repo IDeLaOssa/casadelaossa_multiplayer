@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GameModule, InputAction, MatchResult, MatchSession } from '../../../src/core/contracts'
 import { MALLET_R, START_PAUSE_MS, TABLE_H, TABLE_W, TICK_HZ } from '../../../src/games/airhockey/config'
 import { startAirHockey, type View } from '../../../src/games/airhockey/controller'
@@ -585,6 +585,55 @@ describe('startAirHockey: recarga del anfitrión', () => {
     clock.advance(300)
     expect(ofType(guest.sent, 'resume')).toHaveLength(1)
     expect(guest.last().world.tick).toBe(2)
+  })
+})
+
+describe('startAirHockey: pestaña oculta', () => {
+  const setHidden = (hidden: boolean) => {
+    Object.defineProperty(document, 'visibilityState', { value: hidden ? 'hidden' : 'visible', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  afterEach(() => setHidden(false))
+
+  it('el invitado oculto deja de mandar "hi" y entradas, y el anfitrión pasa a esperar', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    start(host, clock)
+    start(guest, clock)
+    clock.advance(1000)
+    expect(host.last().waiting).toBe(false)
+    setHidden(true)
+    const n = guest.sent.length
+    clock.advance(4000)
+    expect(guest.sent.length).toBe(n)
+    expect(host.last().waiting).toBe(true)
+    const frozen = host.last().world.tick
+    clock.advance(500)
+    expect(host.last().world.tick).toBe(frozen)
+    setHidden(false)
+    clock.advance(1100)
+    expect(ofType(guest.sent.slice(n), 'in').length).toBeGreaterThan(0)
+    expect(host.last().waiting).toBe(false)
+    expect(host.last().world.tick).toBeGreaterThan(frozen)
+  })
+
+  it('el anfitrión oculto pausa la simulación y deja de mandar "hi"; el invitado ve la espera', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    start(host, clock)
+    start(guest, clock)
+    clock.advance(1000)
+    setHidden(true)
+    const tick = host.last().world.tick
+    const n = host.sent.length
+    clock.advance(4000)
+    expect(host.last().world.tick).toBe(tick)
+    expect(host.sent.length).toBe(n)
+    expect(guest.last().waiting).toBe(true)
+    setHidden(false)
+    clock.advance(1100)
+    expect(host.last().world.tick).toBeGreaterThan(tick)
+    expect(guest.last().waiting).toBe(false)
   })
 })
 

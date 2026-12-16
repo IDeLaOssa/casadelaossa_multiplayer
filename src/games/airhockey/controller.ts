@@ -68,6 +68,21 @@ export function startAirHockey(
   let lastHeard: number | null = null
   const cancels: (() => void)[] = []
 
+  // Pestaña oculta: no se manda "hi" ni entradas (el rival ve «Esperando al rival…»)
+  // y el anfitrión pausa la simulación.
+  const pageHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
+  let hidden = pageHidden()
+  if (typeof document !== 'undefined') {
+    const onVisibility = () => {
+      hidden = pageHidden()
+      if (!hidden && isReady) send({ t: 'hi' })
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    cancels.push(() => document.removeEventListener('visibilitychange', onVisibility))
+  }
+  /** Se puede hablar con el rival: mesa dibujada y pestaña visible. */
+  const active = () => isReady && !hidden
+
   const waiting = () => lastHeard === null || clock.now() - lastHeard >= SILENCE_MS
   const finishOnce = (w: Pick<World, 'over' | 'score'>) => {
     if (finished || !w.over) return
@@ -91,7 +106,7 @@ export function startAirHockey(
   )
   cancels.push(
     clock.every(HELLO_MS, () => {
-      if (isReady) send({ t: 'hi' })
+      if (active()) send({ t: 'hi' })
       role.onHello?.()
     }),
   )
@@ -141,8 +156,8 @@ export function startAirHockey(
       if (world.over) {
         snap()
         if (++finalSnaps >= FINAL_SNAPS) cancelTick()
-      } else if (!isReady || waiting()) {
-        // Pausa (hasta que los dos estén listos o mientras el rival calla): no se acumula el tiempo.
+      } else if (!active() || waiting()) {
+        // Pausa (hasta que los dos estén listos, con la pestaña oculta o mientras el rival calla): no se acumula el tiempo.
         acc = 0
       } else {
         acc += elapsed
@@ -215,7 +230,7 @@ export function startAirHockey(
     cancels.push(
       clock.every(TICK_MS, () => {
         const target = clampToHalf('guest', aim())
-        if (isReady && ++frames % INPUT_EVERY[transport()] === 0) send({ t: 'in', x: target.x, y: target.y, seq: ++seq })
+        if (active() && ++frames % INPUT_EVERY[transport()] === 0) send({ t: 'in', x: target.x, y: target.y, seq: ++seq })
         const now = clock.now()
         const s = buffer.sample(now)
         // Se termina al dibujar el final (así se ve el último gol) o, como tope, al
@@ -235,7 +250,7 @@ export function startAirHockey(
 
     return {
       onHello: () => {
-        if (isReady) sendResume()
+        if (active()) sendResume()
       },
       onMessage: (msg: AhMsg) => {
         if (msg.t !== 'snap' || oldEpochs.has(msg.epoch)) return
@@ -269,7 +284,7 @@ export function startAirHockey(
     ready() {
       if (isReady || stopped) return
       isReady = true
-      send({ t: 'hi' })
+      if (!hidden) send({ t: 'hi' })
     },
     stop() {
       if (stopped) return
