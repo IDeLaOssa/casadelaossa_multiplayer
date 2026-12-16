@@ -16,6 +16,8 @@ export type ChallengeFlowParams = {
   /** Con juego (revancha) se envía directamente; sin él, primero se elige. */
   game?: GameId
   options?: Record<string, string>
+  /** Solo la revancha lleva ese título; un reto normal con juego dice «Retar a …». */
+  rematch?: boolean
 }
 
 /**
@@ -64,7 +66,7 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
     if (pending && !settling) void settle('leave')
     modal?.close()
   }
-  modal = openModal(p.game ? 'Revancha' : `Retar a ${p.opponent.name}`, { onClose: dispose, className: 'challenge-modal' })
+  modal = openModal(p.rematch ? 'Revancha' : `Retar a ${p.opponent.name}`, { onClose: dispose, className: 'challenge-modal' })
   const body = modal.body
 
   const goMatch = (matchId: string): void => {
@@ -123,9 +125,13 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
       void settle('cancel')
     })
     body.replaceChildren(
-      h('p', { class: 'lede' }, `${gameName(game)} contra ${p.opponent.name}.`),
-      h('div', { class: 'waiting-ring', 'aria-hidden': 'true' }),
-      status,
+      h(
+        'div',
+        { class: 'toast-board' },
+        h('p', { class: 'toast-title' }, `${gameName(game)} contra ${p.opponent.name}`),
+        h('div', { class: 'waiting-ring', 'aria-hidden': 'true' }),
+        status,
+      ),
       h('div', { class: 'row-actions' }, cancel),
     )
     cancel.focus()

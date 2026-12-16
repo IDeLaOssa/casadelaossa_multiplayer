@@ -10,11 +10,13 @@ import {
   type MatchWithId,
 } from '../../core/admin'
 import type { MatchDoc, UserDoc } from '../../core/types'
+import { clearMenuPhoto, saveMenuPhoto, watchMenuPhoto } from '../../core/menu-photo'
 import { watchUsers } from '../../core/users'
 import { gameName } from '../catalog'
 import { avatarThumb } from '../components/avatar-thumb'
 import { confirmDialog } from '../components/modal'
 import { h, type Cleanup } from '../dom'
+import { compressImage } from '../image'
 
 export type AdminParams = { isAdmin: boolean }
 
@@ -30,7 +32,7 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
         { class: 'screen screen-placeholder' },
         h('h1', {}, 'No tienes permisos'),
         h('p', { class: 'lede' }, 'Esta página es solo para el administrador.'),
-        h('p', {}, h('a', { href: '#/lobby', class: 'link' }, 'Volver al lobby')),
+        h('p', {}, h('a', { href: '#/menu', class: 'link' }, 'Volver al menú')),
       ),
     )
     return () => {}
@@ -122,6 +124,68 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
       }),
     )
   }
+
+  // ---- foto del menú ----
+  const photoInput = h('input', { id: 'menu-photo-file', class: 'input', type: 'file', accept: 'image/*' })
+  const photoImg = h('img', { class: 'menu-photo-preview', alt: 'Foto actual del menú', hidden: true })
+  const photoStatus = h('p', { class: 'form-status', role: 'status', 'aria-live': 'polite' })
+  const photoRemove = h('button', { class: 'btn btn-ghost btn-small', type: 'button', disabled: true }, 'Quitar foto')
+  const showPhoto = (url: string | null): void => {
+    if (url) photoImg.src = url
+    else photoImg.removeAttribute('src')
+    photoImg.hidden = !url
+    photoRemove.disabled = !url
+  }
+  photoInput.addEventListener('change', async () => {
+    const file = photoInput.files?.[0]
+    if (!file) return
+    photoStatus.textContent = 'Guardando…'
+    photoInput.disabled = true
+    try {
+      const dataUrl = await compressImage(file)
+      if (disposed) return
+      await saveMenuPhoto(dataUrl)
+      if (disposed) return
+      showPhoto(dataUrl)
+      photoStatus.textContent = 'Foto guardada.'
+    } catch (err) {
+      if (disposed) return
+      console.error('admin: no se pudo guardar la foto', err)
+      const msg = err instanceof Error ? err.message : ''
+      photoStatus.textContent =
+        msg === 'no-es-imagen'
+          ? 'Ese archivo no es una imagen.'
+          : msg === 'imagen-demasiado-grande'
+            ? 'La imagen es demasiado grande incluso comprimida.'
+            : msg === 'formato-no-soportado'
+              ? 'Tu navegador no puede convertir la foto a JPEG.'
+              : 'No se pudo guardar la foto.'
+    } finally {
+      photoInput.disabled = false
+      photoInput.value = ''
+    }
+  })
+  photoRemove.addEventListener('click', async () => {
+    photoRemove.disabled = true
+    photoStatus.textContent = 'Quitando…'
+    try {
+      await clearMenuPhoto()
+      if (!disposed) photoStatus.textContent = 'Foto quitada.'
+    } catch (err) {
+      console.error('admin: no se pudo quitar la foto', err)
+      if (disposed) return
+      photoStatus.textContent = 'No se pudo quitar la foto.'
+      photoRemove.disabled = false
+    }
+  })
+  const photoBox = h(
+    'div',
+    { class: 'admin-form' },
+    h('label', { class: 'legend', for: 'menu-photo-file' }, 'Foto del menú (se reduce y se comprime sola)'),
+    photoInput,
+    photoImg,
+    h('div', { class: 'row-actions' }, photoRemove, photoStatus),
+  )
 
   // ---- disputas ----
   const disputeList = h('div', { class: 'disputes' })
@@ -241,6 +305,7 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
           stuckList,
         ),
         h('section', { class: 'panel', 'aria-labelledby': 'adm-allow' }, h('h2', { id: 'adm-allow' }, 'Lista blanca'), allowForm),
+        h('section', { class: 'panel', 'aria-labelledby': 'adm-photo' }, h('h2', { id: 'adm-photo' }, 'Foto del menú'), photoBox),
         h('section', { class: 'panel', 'aria-labelledby': 'adm-avatars' }, h('h2', { id: 'adm-avatars' }, 'Avatares'), avatarList),
       ),
     ),
@@ -261,8 +326,10 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
     disputed = list
     paintDisputes()
   })
+  const unPhoto = watchMenuPhoto(showPhoto)
   return () => {
     disposed = true
+    unPhoto()
     unUsers()
     unDisputed()
     unStuck()

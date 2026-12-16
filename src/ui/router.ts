@@ -1,6 +1,6 @@
 /** Enrutado por hash: '#/match/abc' → { name: 'match', params: { id: 'abc' } }. */
 
-export type RouteName = 'login' | 'avatar' | 'lobby' | 'match' | 'result' | 'rankings' | 'profile' | 'admin'
+export type RouteName = 'login' | 'avatar' | 'menu' | 'juegos' | 'amigos' | 'match' | 'result' | 'rankings' | 'profile' | 'admin'
 export type RouteParams = Record<string, string>
 export type Route = { name: RouteName; params: RouteParams }
 
@@ -9,7 +9,10 @@ type Pattern = { name: RouteName; param?: string; optional?: boolean }
 const PATTERNS: Record<string, Pattern> = {
   login: { name: 'login' },
   avatar: { name: 'avatar' },
-  lobby: { name: 'lobby' },
+  menu: { name: 'menu' },
+  lobby: { name: 'menu' }, // enlaces antiguos
+  juegos: { name: 'juegos', param: 'game', optional: true },
+  amigos: { name: 'amigos' },
   match: { name: 'match', param: 'id' },
   result: { name: 'result', param: 'id' },
   rankings: { name: 'rankings', param: 'game', optional: true },
@@ -17,7 +20,7 @@ const PATTERNS: Record<string, Pattern> = {
   admin: { name: 'admin' },
 }
 
-const FALLBACK: Route = { name: 'lobby', params: {} }
+const FALLBACK: Route = { name: 'menu', params: {} }
 
 function decode(s: string): string | null {
   try {
@@ -69,7 +72,7 @@ function wire(): void {
 }
 
 /**
- * Va a una ruta ('#/lobby', '/lobby' o 'lobby'). Con replace no deja entrada en
+ * Va a una ruta ('#/menu', '/menu' o 'menu'). Con replace no deja entrada en
  * el historial. Si ya estamos en ella, avisa igualmente a los oyentes.
  */
 export function navigate(route: string, opts: { replace?: boolean } = {}): void {

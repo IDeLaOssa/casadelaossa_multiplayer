@@ -78,6 +78,19 @@ service cloud.firestore {
         && request.resource.data.admins is list;
     }
 
+    // ---------- config/menuPhoto ----------
+
+    match /config/menuPhoto {
+      allow read: if allowed();
+      allow create, update: if isAdmin()
+        && hasExactly(request.resource.data, ['data', 'updatedAt'])
+        && request.resource.data.data is string
+        && request.resource.data.data.size() <= 700000
+        && request.resource.data.data.matches('^data:image/jpeg;base64,.*')
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
     // ---------- users/{uid} ----------
 
     function validAvatar(a) {

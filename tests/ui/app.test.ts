@@ -31,6 +31,9 @@ vi.mock('../../src/core/presence', () => ({
   watchPresence: vi.fn(() => () => {}),
   setPlaying: vi.fn(async () => {}),
 }))
+vi.mock('../../src/core/menu-photo', () => ({
+  watchMenuPhoto: vi.fn(() => () => {}),
+}))
 vi.mock('../../src/core/challenges', () => ({
   CHALLENGE_TTL_MS: 30_000,
   watchIncoming: vi.fn(() => () => {}),
@@ -46,6 +49,7 @@ vi.mock('../../src/core/matches', () => ({
   watchMatch: vi.fn(() => () => {}),
   claimAbandon: vi.fn(),
   listMatchesOf: vi.fn(async () => []),
+  watchRecentMatches: vi.fn(() => () => {}),
   watchActiveMatches: (_uid: string, cb: (l: Array<{ id: string }>) => void) => {
     h.active.push(cb)
     return () => {
@@ -56,6 +60,9 @@ vi.mock('../../src/core/matches', () => ({
 }))
 
 import { startApp } from '../../src/ui/app'
+import { watchUsers } from '../../src/core/users'
+import { watchMenuPhoto } from '../../src/core/menu-photo'
+import { subscribeMenuPhoto } from '../../src/ui/menu-photo-cache'
 
 const ready: SessionState = { status: 'ready', uid: 'u1', isAdmin: false, name: 'Ana', photoURL: null }
 const emit = (s: SessionState): void => h.listeners[h.listeners.length - 1](s)
@@ -122,15 +129,121 @@ describe('startApp', () => {
     expect(h.ensureUserDoc).toHaveBeenCalledTimes(1)
   })
 
-  it('tras entrar pinta el lobby, la navegación y el hueco de avisos de retos', async () => {
+  it('tras entrar pinta el menú y el hueco de avisos de retos', async () => {
     h.ensureUserDoc.mockResolvedValue({ uid: 'u1', name: 'Ana', photoURL: null, avatar })
     startApp(root)
-    emit({ ...ready, isAdmin: true })
+    emit(ready)
     await flush()
     await flush()
-    expect(root.querySelector('.screen-lobby')).not.toBeNull()
-    expect([...root.querySelectorAll('.nav-link')].map((a) => a.textContent)).toEqual(['Lobby', 'Rankings', 'Perfil', 'Admin'])
+    expect(window.location.hash).toBe('#/menu')
+    expect(root.querySelector('.screen-menu')).not.toBeNull()
     expect(root.querySelector('.toasts')).not.toBeNull()
+  })
+
+  const enter = async (user: Record<string, unknown> = {}, session: SessionState = ready): Promise<void> => {
+    h.ensureUserDoc.mockResolvedValue({ uid: 'u1', name: 'Ana', photoURL: null, avatar, ...user })
+    startApp(root)
+    emit(session)
+    await flush()
+    await flush()
+  }
+  const go = async (hash: string): Promise<void> => {
+    window.location.hash = hash
+    await new Promise((r) => setTimeout(r, 10))
+  }
+
+  it('Juegos: el cambio de juego del propio carrusel no remonta, pero un hash escrito a mano con otro juego sí', async () => {
+    await enter()
+    await go('#/juegos/chess')
+    const screen = root.querySelector('.screen-games')!
+    expect(screen).not.toBeNull()
+    screen.querySelector<HTMLButtonElement>('[aria-label="Juego siguiente"]')!.click()
+    expect(window.location.hash).toBe('#/juegos/futsal')
+    expect(root.querySelector('.screen-games')).toBe(screen)
+    await go('#/juegos/racing')
+    const remounted = root.querySelector('.screen-games')!
+    expect(remounted).not.toBe(screen)
+    expect(remounted.querySelector('.jc-name')!.textContent).toBe('Carreras')
+  })
+
+  it('los botones de la cabecera (Salir incluido) miden al menos 44 px de alto', async () => {
+    // vitest vacía los .css importados: se lee el archivo directamente (sin tipos de node en este proyecto).
+    // @ts-expect-error node:fs no está en los tipos del proyecto
+    const { readFileSync } = (await import('node:fs')) as { readFileSync: (p: string, enc: string) => string }
+    const css = readFileSync('src/ui/styles.css', 'utf8')
+    const rule = /\.app-header \.btn\b[^{]*\{([^}]*)\}/.exec(css)
+    expect(rule, 'falta una regla .app-header .btn').not.toBeNull()
+    expect(Number(/min-height:\s*(\d+)px/.exec(rule![1])?.[1])).toBeGreaterThanOrEqual(44)
+    await enter()
+    expect(root.querySelector('.app-header .btn')!.textContent).toBe('Salir')
+  })
+
+  it('en #/menu la cabecera no tiene .btn-back', async () => {
+    await enter()
+    expect(root.querySelector('.app-header .btn-back')).toBeNull()
+  })
+
+  it('en #/rankings la cabecera tiene un .btn-back con href "#/menu"', async () => {
+    await enter()
+    await go('#/rankings')
+    const back = root.querySelector('.app-header .btn-back')!
+    expect(back.getAttribute('href')).toBe('#/menu')
+    expect(back.textContent).toBe('‹ MENÚ')
+  })
+
+  it('en #/match/x no hay .btn-back', async () => {
+    await enter()
+    await go('#/match/x')
+    expect(root.querySelector('.btn-back')).toBeNull()
+  })
+
+  it('.elo-chip muestra "NOMBRE · 1284" con rating global', async () => {
+    const rating = { elo: 1284, games: 5, wins: 3, losses: 1, draws: 1 }
+    await enter({ ratings: { chess: rating } })
+    expect(root.querySelector('.elo-chip')!.textContent).toBe('ANA · 1284')
+  })
+
+  it('.elo-chip muestra "NOMBRE · —" sin rating global', async () => {
+    await enter()
+    expect(root.querySelector('.elo-chip')!.textContent).toBe('ANA · —')
+  })
+
+  it('.elo-chip se actualiza al cambiar el usuario (p. ej. tras una partida)', async () => {
+    vi.mocked(watchUsers).mockClear()
+    await enter()
+    const rating = { elo: 1220, games: 5, wins: 3, losses: 2, draws: 0 }
+    const me = { uid: 'u1', name: 'Ana', photoURL: null, avatar, ratings: { chess: rating } }
+    for (const [cb] of vi.mocked(watchUsers).mock.calls) cb([me] as never)
+    expect(root.querySelector('.elo-chip')!.textContent).toBe('ANA · 1220')
+  })
+
+  it('el enlace Admin solo aparece si isAdmin', async () => {
+    await enter()
+    expect([...root.querySelectorAll('.app-header a')].some((a) => a.textContent === 'Admin')).toBe(false)
+    root.replaceChildren()
+    h.listeners.length = 0
+    await enter({}, { ...ready, isAdmin: true })
+    expect([...root.querySelectorAll('.app-header a')].some((a) => a.textContent === 'Admin')).toBe(true)
+  })
+
+  it('al cerrar sesión se suelta la caché de la foto del menú: el siguiente login vuelve a suscribirse', async () => {
+    await enter()
+    const off = subscribeMenuPhoto(() => {})
+    const before = vi.mocked(watchMenuPhoto).mock.calls.length
+    emit({ status: 'signed-out' })
+    await flush()
+    off()
+    subscribeMenuPhoto(() => {})
+    expect(vi.mocked(watchMenuPhoto).mock.calls.length).toBe(before + 1)
+  })
+
+  it('el botón Salir cierra sesión', async () => {
+    h.signOutUser.mockResolvedValue(undefined)
+    await enter()
+    const out = [...root.querySelectorAll<HTMLButtonElement>('.app-header button')].find((b) => b.textContent === 'Salir')!
+    out.click()
+    await flush()
+    expect(h.signOutUser).toHaveBeenCalledTimes(1)
   })
 
   it('el aviso de partida en curso aparece en vivo fuera de la partida y se oculta dentro', async () => {
@@ -148,7 +261,7 @@ describe('startApp', () => {
     await new Promise((r) => setTimeout(r, 10))
     expect(bar.hidden).toBe(true)
     for (const cb of [...h.active]) cb([])
-    window.location.hash = '#/lobby'
+    window.location.hash = '#/menu'
     await new Promise((r) => setTimeout(r, 10))
     expect(bar.hidden).toBe(true)
   })
@@ -177,7 +290,7 @@ describe('startApp', () => {
     await flush()
     await flush()
     expect(h.startPresence).toHaveBeenCalledTimes(1)
-    const out = root.querySelector<HTMLButtonElement>('.app-header button')!
+    const out = [...root.querySelectorAll<HTMLButtonElement>('.app-header button')].find((b) => b.textContent === 'Salir')!
     out.click()
     await flush()
     expect(h.stopPresence).toHaveBeenCalledTimes(1)

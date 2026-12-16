@@ -32,7 +32,7 @@ describe('reto enviado: caducidad y cancelación contra el servidor', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     document.body.replaceChildren()
-    window.location.hash = '#/lobby'
+    window.location.hash = '#/menu'
     h.send.mockReset().mockResolvedValue('c1')
     h.cancel.mockReset()
     h.get.mockReset()
@@ -53,6 +53,24 @@ describe('reto enviado: caducidad y cancelación contra el servidor', () => {
     pendingNow()
   }
 
+  it('el título es «Retar a Bea» con juego y «Revancha» solo con rematch', async () => {
+    await startDirect()
+    expect(document.querySelector('dialog h2')!.textContent).toBe('Retar a Bea')
+    for (const close of flows.splice(0)) close()
+    document.body.replaceChildren()
+    flows.push(startChallengeFlow({ me: 'a', opponent: { uid: 'b', name: 'Bea' }, game: 'chess', options: {}, rematch: true }))
+    await flush()
+    expect(document.querySelector('dialog h2')!.textContent).toBe('Revancha')
+  })
+
+  it('la espera usa el estilo marcador (.toast-board) y conserva el texto y el contador', async () => {
+    await startDirect()
+    const board = document.querySelector('.toast-board')!
+    expect(board).not.toBeNull()
+    expect(board.textContent).toContain('Esperando respuesta… (30 s)')
+    expect(board.querySelector('.countdown')!.textContent).toBe('30')
+  })
+
   it('al caducar, si cancelar falla porque ya lo aceptó, va a la partida', async () => {
     h.cancel.mockRejectedValue(Object.assign(new Error('denied'), { code: 'permission-denied' }))
     h.get.mockResolvedValue({ id: 'c1', status: 'accepted', matchId: 'm9' })
@@ -69,7 +87,7 @@ describe('reto enviado: caducidad y cancelación contra el servidor', () => {
     vi.advanceTimersByTime(30_500)
     await flush()
     expect(document.querySelector('.challenge-final')!.textContent).toContain('no ha respondido a tiempo')
-    expect(window.location.hash).toBe('#/lobby')
+    expect(window.location.hash).toBe('#/menu')
   })
 
   it('una aceptación que llega tarde (tras el aviso de caducado) aún lleva a la partida', async () => {
@@ -109,7 +127,7 @@ describe('reto enviado: caducidad y cancelación contra el servidor', () => {
     await flush()
     expect(h.cancel).toHaveBeenCalledWith('c1')
     expect(document.querySelector('dialog')).toBeNull()
-    expect(window.location.hash).toBe('#/lobby')
+    expect(window.location.hash).toBe('#/menu')
   })
 
   it('al cerrar la pestaña (pagehide) con el reto pendiente lo retira', async () => {

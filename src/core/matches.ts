@@ -1,5 +1,6 @@
 import {
   FieldPath,
+  Timestamp,
   collection,
   doc,
   getDoc,
@@ -222,6 +223,26 @@ export function watchActiveMatches(
     list.sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0))
     cb(list)
   }, listenError('partidas activas'))
+}
+
+/**
+ * Partidas con ELO aplicado terminadas desde `sinceMs`, en vivo, la más nueva
+ * primero. Una sola condición de rango (sin índice compuesto): el estado se
+ * filtra y se ordena en el cliente.
+ */
+export function watchRecentMatches(
+  sinceMs: number,
+  cb: (list: MatchWithId[]) => void,
+  fb: FirebaseHandles = getDefaultFirebase(),
+): () => void {
+  const q = query(collection(fb.db, 'matches'), where('finishedAt', '>=', Timestamp.fromMillis(sinceMs)))
+  return onSnapshot(q, (snap) => {
+    const list = snap.docs
+      .map((d) => ({ ...(d.data() as MatchDoc), id: d.id }))
+      .filter((m) => m.status === 'applied')
+    list.sort((a, b) => (b.finishedAt?.toMillis() ?? 0) - (a.finishedAt?.toMillis() ?? 0))
+    cb(list)
+  }, listenError('partidas recientes'))
 }
 
 /** Reclama la victoria por abandono del rival (> 30 s offline). La partida sigue activa hasta que él lo admita. */

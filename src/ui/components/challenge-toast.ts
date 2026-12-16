@@ -11,13 +11,14 @@ export type ToastHandle = { setHidden(hidden: boolean): void; destroy(): void }
 
 type Entry = {
   el: HTMLElement
-  count: HTMLElement
   status: HTMLElement
   accept: HTMLButtonElement
   challenge: ChallengeWithId
   busy: boolean
   error: boolean
 }
+
+const mmss = (s: number): string => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 
 const OFFLINE_TEXT = 'Tu rival se ha desconectado'
 
@@ -54,25 +55,27 @@ export function mountChallengeToasts(host: HTMLElement, uid: string): ToastHandl
   }
 
   const build = (c: ChallengeWithId): Entry => {
-    const count = h('span', { class: 'countdown' }, '30')
     const status = h('p', { class: 'toast-status', role: 'status' })
-    const accept = h('button', { class: 'btn btn-primary btn-small', type: 'button' }, 'Aceptar')
-    const decline = h('button', { class: 'btn btn-ghost btn-small', type: 'button' }, 'Rechazar')
+    const accept = h('button', { class: 'btn-green toast-accept', type: 'button' }, 'ACEPTAR · 00:30')
+    const decline = h('button', { class: 'btn btn-ghost btn-small toast-decline', type: 'button' }, 'Rechazar')
     const from = users.get(c.from)
+    const who = nameOf(c.from).toUpperCase()
     const el = h(
       'article',
-      { class: 'toast', 'data-challenge': c.id },
-      from ? avatarThumb(from, 44) : h('span', { class: 'thumb thumb-initial', style: '--s:44px' }, '?'),
+      { class: 'toast toast-board', 'data-challenge': c.id },
+      h('p', { class: 'toast-title' }, `RETO DE ${who} · ${gameName(c.game).toUpperCase()}`),
       h(
         'div',
-        { class: 'toast-main' },
-        h('p', { class: 'toast-title' }, h('strong', {}, nameOf(c.from)), ` te reta a ${gameName(c.game)}`),
-        h('p', { class: 'toast-time' }, 'Caduca en ', count, ' s'),
-        status,
-        h('div', { class: 'toast-actions' }, decline, accept),
+        { class: 'toast-vs' },
+        from ? avatarThumb(from, 44) : h('span', { class: 'thumb thumb-initial', style: '--s:44px' }, '?'),
+        h('span', { class: 'toast-name' }, who),
+        h('span', { class: 'vs-blink' }, 'VS'),
+        h('span', { class: 'toast-name' }, 'TÚ'),
       ),
+      status,
+      h('div', { class: 'toast-actions' }, decline, accept),
     )
-    const entry: Entry = { el, count, status, accept, challenge: c, busy: false, error: false }
+    const entry: Entry = { el, status, accept, challenge: c, busy: false, error: false }
     accept.addEventListener('click', async () => {
       if (!isOnline(c.from)) return paintPresence(entry)
       entry.busy = true
@@ -127,7 +130,7 @@ export function mountChallengeToasts(host: HTMLElement, uid: string): ToastHandl
     }
     for (const e of entries.values()) {
       const left = Math.max(0, Math.ceil(((e.challenge.expiresAt?.toMillis() ?? 0) - now) / 1000))
-      e.count.textContent = String(left)
+      e.accept.textContent = `ACEPTAR · ${mmss(left)}`
     }
   }
 

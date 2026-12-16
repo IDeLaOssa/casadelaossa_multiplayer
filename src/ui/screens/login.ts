@@ -35,7 +35,7 @@ function paintLineup(canvas: HTMLCanvasElement): void {
 
 export function render(container: HTMLElement): Cleanup {
   const status = h('p', { class: 'form-status', role: 'status', 'aria-live': 'polite' })
-  const button = h('button', { class: 'btn btn-primary btn-google', type: 'button' }, googleIcon(), 'Entrar con Google')
+  const button = h('button', { class: 'btn-amber btn-google', type: 'button' }, googleIcon(), 'Entrar con Google')
   const lineup = h('canvas', { class: 'login-lineup', role: 'img', 'aria-label': 'Cinco jugadores de la casa con sus camisetas' })
 
   button.addEventListener('click', async () => {
@@ -52,10 +52,10 @@ export function render(container: HTMLElement): Cleanup {
 
   const screen = h(
     'main',
-    { class: 'screen screen-login' },
+    { class: 'screen screen-login pitch' },
     h(
       'div',
-      { class: 'login-card' },
+      { class: 'login-card panel' },
       h('h1', { class: 'login-title' }, h('span', {}, 'Casa de la Ossa'), h('span', { class: 'login-sub' }, 'Minijuegos')),
       h('p', { class: 'lede' }, 'Reta a tus amigos a partidas 1 contra 1, juega online y sube en el ranking.'),
       h('div', { class: 'login-pitch' }, lineup),
