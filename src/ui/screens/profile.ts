@@ -1,150 +1,387 @@
+import type { GameId } from '../../core/contracts'
 import { globalRating } from '../../core/elo'
-import { listMatchesOf, type MatchWithId } from '../../core/matches'
+import { listMatchesOf, watchActiveMatches, type MatchWithId } from '../../core/matches'
+import { watchPresence, type PresenceState } from '../../core/presence'
 import type { UserDoc } from '../../core/types'
-import { watchUsers } from '../../core/users'
-import { GAME_CATALOG, REASON_TEXT, formatDelta, gameName, headToHead, outcomeFor } from '../catalog'
+import { rankings, watchUsers } from '../../core/users'
+import { avatarCanvas } from '../avatar-canvas'
+import { GAME_CATALOG, REASON_TEXT, formatDelta, gameName, outcomeFor } from '../catalog'
 import { avatarThumb } from '../components/avatar-thumb'
+import { startChallengeFlow } from '../components/outgoing-challenge'
 import { h, type Cleanup } from '../dom'
 import { routeHash } from '../router'
+import { currentStreak, eloSeries, totalRecord } from '../stats'
 
 export type ProfileParams = { uid: string; me: string }
 
-const OUTCOME_TEXT = { win: 'Victoria', loss: 'Derrota', draw: 'Tablas' } as const
-const STATUS_TEXT = { active: 'En juego', finished: 'Aplicando…', disputed: 'En disputa', annulled: 'Anulada', applied: '' } as const
+const BUSY_TITLE = 'Tienes una partida en curso: termínala antes de retar.'
+const UNKNOWN = '¿?'
+const RESULT_LETTER = { win: 'V', draw: 'E', loss: 'D' } as const
+const SVG_NS = 'http://www.w3.org/2000/svg'
+const CHART_W = 420
+const CHART_H = 180
+const CHART_PAD = 12
 
-const dateFmt = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+/** Juego con más partidas jugadas; null si no hay ninguna. */
+function mostPlayed(user: UserDoc): GameId | null {
+  let best: GameId | null = null
+  let bestGames = 0
+  for (const g of GAME_CATALOG) {
+    const games = user.ratings?.[g.id]?.games ?? 0
+    if (games > bestGames) {
+      best = g.id
+      bestGames = games
+    }
+  }
+  return best
+}
 
+/** Longitud de la barra de ELO como porcentaje (1000 → 0 %, 1400 → 100 %). */
+function barWidth(elo: number): string {
+  return `${Math.max(0, Math.min(100, Math.round((elo - 1000) / 4)))}%`
+}
+
+function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string>): SVGElementTagNameMap[K] {
+  const el = document.createElementNS(SVG_NS, tag)
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v)
+  return el
+}
+
+/** Gráfica de líneas de la serie de ELO; la línea se dibuja sola con `draw`. */
+function chartSvg(series: number[]): SVGSVGElement {
+  const min = Math.min(...series)
+  const max = Math.max(...series)
+  const span = max - min || 1
+  const pts = series.map((v, i) => {
+    const x = series.length === 1 ? CHART_W : (i / (series.length - 1)) * CHART_W
+    const y = max === min ? CHART_H / 2 : CHART_PAD + (1 - (v - min) / span) * (CHART_H - 2 * CHART_PAD)
+    return [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as const
+  })
+  const d = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x} ${y}`).join(' ')
+  const last = pts[pts.length - 1]
+  const svg = svgEl('svg', {
+    class: 'pf-svg',
+    width: '100%',
+    height: String(CHART_H),
+    viewBox: `0 0 ${CHART_W} ${CHART_H}`,
+    preserveAspectRatio: 'none',
+    role: 'img',
+    'aria-label': `Evolución del ELO de ${series[0]} a ${series[series.length - 1]}`,
+  })
+  svg.append(
+    svgEl('path', { class: 'pf-grid', d: `M0 ${CHART_H * 0.78} H${CHART_W} M0 ${CHART_H * 0.5} H${CHART_W} M0 ${CHART_H * 0.22} H${CHART_W}` }),
+    svgEl('path', { class: 'pf-line', d, pathLength: '900', fill: 'none' }),
+    svgEl('circle', { class: 'pf-end', cx: String(last[0]), cy: String(last[1]), r: '6' }),
+  )
+  return svg
+}
+
+/** Llama de la racha (decorativa). */
+function flameIcon(): SVGSVGElement {
+  const svg = svgEl('svg', { class: 'pf-flame', width: '24', height: '24', viewBox: '0 0 24 24', fill: 'none', stroke: '#b91c1c', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })
+  svg.append(svgEl('path', { d: 'M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 2-6 2 1 3 2 3 4' }))
+  return svg
+}
+
+type BarRef = { val: HTMLElement; fill: HTMLElement; key: string | null }
+
+/** Pantalla Perfil: tarjeta del jugador, gráfica de ELO, barras por juego, últimas partidas y Retar. */
 export function render(container: HTMLElement, params: ProfileParams): Cleanup {
-  const { uid } = params
+  const { uid, me } = params
+  const isMe = uid === me
+
   let users: UserDoc[] | null = null
   let matches: MatchWithId[] | null = null
   let failed = false
+  let presence: Record<string, PresenceState> = {}
+  let busy = false
+  let disposed = false
+  let closeFlow: (() => void) | null = null
+  /** Juego elegido a mano en el selector; null = el de más partidas. */
+  let picked: GameId | null = null
 
   const root = h('main', { class: 'screen screen-profile' }, h('p', { class: 'loading' }, 'Cargando perfil…'))
   container.replaceChildren(root)
 
-  const paint = (): void => {
-    if (!users) return
-    const user = users.find((u) => u.uid === uid)
-    if (!user) {
-      root.replaceChildren(h('h1', {}, 'Jugador no encontrado'), h('p', {}, h('a', { class: 'link', href: '#/menu' }, 'Volver al menú')))
+  // ---- estructura fija (se crea una vez; los repintados solo tocan lo que cambia) ----
+  const pic = h('div', { class: 'pf-pic' })
+  const rank = h('span', { class: 'pf-rank' })
+  const nameEl = h('h1', { class: 'pf-name' })
+  const elo = h('div', { class: 'pf-elo' })
+  const streakSlot = h('div', { class: 'pf-streak-slot' })
+  let streak: HTMLElement | null = null
+  const recBox = (cls: string, label: string): { box: HTMLElement; num: HTMLElement } => {
+    const num = h('b', {})
+    return { box: h('div', { class: `pf-rec-box ${cls}` }, num, h('span', {}, label)), num }
+  }
+  const rw = recBox('is-win', 'GANADAS')
+  const rd = recBox('is-draw', 'TABLAS')
+  const rl = recBox('is-loss', 'PERDIDAS')
+  const rec = h('div', { class: 'pf-rec' }, rw.box, rd.box, rl.box)
+  const actionSlot = h('div', { class: 'pf-action' })
+  const card = h(
+    'section',
+    { class: 'pf-card', 'aria-label': 'Tarjeta del jugador' },
+    h('div', { class: 'pf-card-top' }, rank),
+    pic,
+    nameEl,
+    elo,
+    h('div', { class: 'pf-elo-label' }, 'ELO GLOBAL'),
+    streakSlot,
+    actionSlot,
+    rec,
+  )
+
+  const select = h('select', { class: 'pf-select', id: 'pf-game', 'aria-label': 'Juego de la gráfica' })
+  for (const g of GAME_CATALOG) select.append(h('option', { value: g.id }, g.name))
+  const chartBody = h('div', { class: 'pf-chart-body' })
+  const chart = h(
+    'section',
+    { class: 'pf-chart', 'aria-labelledby': 'pf-chart-title' },
+    h('div', { class: 'pf-chart-head' }, h('h2', { id: 'pf-chart-title', class: 'pf-kicker' }, 'ELO EN'), select),
+    chartBody,
+  )
+
+  const barRefs = new Map<GameId, BarRef>()
+  const bars = h(
+    'ul',
+    { class: 'pf-bars' },
+    ...GAME_CATALOG.map((g) => {
+      const val = h('span', { class: 'pf-bar-val' })
+      const fill = h('span', { class: 'pf-bar-fill', style: `--c:${g.color}` })
+      barRefs.set(g.id, { val, fill, key: null })
+      return h('li', { class: 'pf-bar' }, h('span', { class: 'pf-bar-name' }, g.name), h('span', { class: 'pf-bar-track' }, fill), val)
+    }),
+  )
+  const barsPanel = h('section', { class: 'pf-bars-panel', 'aria-labelledby': 'pf-bars-title' }, h('h2', { id: 'pf-bars-title', class: 'pf-kicker' }, 'ELO POR JUEGO'), bars)
+
+  const historyBody = h('div', { class: 'pf-history-body' })
+  const history = h('section', { class: 'pf-history', 'aria-labelledby': 'pf-hist-title' }, h('h2', { id: 'pf-hist-title', class: 'pf-kicker' }, 'ÚLTIMAS PARTIDAS'), historyBody)
+
+  const main = h('div', { class: 'pf-main' }, h('div', { class: 'pf-row' }, chart, barsPanel), history)
+  const layout = h('div', { class: 'pf-layout' }, card, main)
+
+  let built = false
+  let picKey = ''
+  let chartKey = ''
+  let historyKey = ''
+  let retarBtn: HTMLButtonElement | null = null
+
+  select.addEventListener('change', () => {
+    picked = select.value as GameId
+    paintChart()
+  })
+
+  const currentUser = (): UserDoc | undefined => users?.find((u) => u.uid === uid)
+
+  const paintCard = (user: UserDoc): void => {
+    setText(nameEl, user.name)
+    const g = globalRating(user.ratings ?? {})
+    setText(elo, g === null ? '—' : String(g))
+    const ranked = rankings(users ?? [], 'global').filter((r) => r.value !== null)
+    const pos = ranked.findIndex((r) => r.user.uid === uid)
+    setText(rank, pos < 0 ? '—' : `${pos + 1}.º GLOBAL`)
+    const rc = totalRecord(user)
+    setText(rw.num, String(rc.wins))
+    setText(rd.num, String(rc.draws))
+    setText(rl.num, String(rc.losses))
+    const key = JSON.stringify([user.name, user.avatar ?? null])
+    if (key !== picKey) {
+      picKey = key
+      pic.replaceChildren(user.avatar ? avatarCanvas(user.avatar, 190, user.name) : avatarThumb(user, 150))
+    }
+  }
+
+  const paintStreak = (): void => {
+    const s = matches ? currentStreak(matches, uid) : 0
+    if (s < 2) {
+      streak?.remove()
+      streak = null
       return
     }
-    const byUid = new Map(users.map((u) => [u.uid, u]))
-    const g = globalRating(user.ratings ?? {})
-
-    const ratings = h(
-      'ul',
-      { class: 'rating-grid' },
-      ...GAME_CATALOG.map((game) => {
-        const r = user.ratings?.[game.id]
-        return h(
-          'li',
-          { class: `rating-card${r ? '' : ' is-empty'}`, style: `--c:${game.color}` },
-          h('span', { class: 'rating-game' }, game.name),
-          h('span', { class: 'rating-elo' }, r ? String(r.elo) : '—'),
-          h('span', { class: 'rating-wdl' }, r ? `${r.games} partidas · ${r.wins}V ${r.draws}E ${r.losses}D` : 'Sin partidas'),
-        )
-      }),
-    )
-
-    let history: HTMLElement
-    let h2h: HTMLElement
-    if (failed) {
-      history = h('p', { class: 'form-status' }, 'No se ha podido cargar el historial.')
-      h2h = h('p', { class: 'form-status' }, '—')
-    } else if (!matches) {
-      history = h('p', { class: 'loading' }, 'Cargando partidas…')
-      h2h = h('p', { class: 'loading' }, '…')
-    } else {
-      const recent = matches.slice(0, 20)
-      history =
-        recent.length === 0
-          ? h('p', { class: 'fine' }, 'Todavía no ha jugado ninguna partida.')
-          : h(
-              'ol',
-              { class: 'history' },
-              ...recent.map((m) => {
-                const rival = m.players[0] === uid ? m.players[1] : m.players[0]
-                const o = outcomeFor(m, uid)
-                const d = m.eloDelta?.[uid]
-                const reason = m.reports?.[uid]?.reason ?? m.reports?.[rival]?.reason
-                const when = m.createdAt?.toDate ? dateFmt.format(m.createdAt.toDate()) : ''
-                return h(
-                  'li',
-                  { class: `history-row is-${o ?? m.status}` },
-                  h('span', { class: 'history-result' }, o ? OUTCOME_TEXT[o] : STATUS_TEXT[m.status]),
-                  h(
-                    'span',
-                    { class: 'history-main' },
-                    h('span', {}, `${gameName(m.game)} contra `, h('a', { href: routeHash('profile', { uid: rival }) }, byUid.get(rival)?.name ?? 'alguien')),
-                    h('span', { class: 'history-meta' }, [when, o && reason && reason !== 'normal' ? REASON_TEXT[reason] : ''].filter(Boolean).join(' · ')),
-                  ),
-                  h('a', { class: 'history-delta' + (d === undefined ? '' : d > 0 ? ' is-up' : d < 0 ? ' is-down' : ''), href: routeHash('result', { id: m.id }) }, d === undefined ? '—' : formatDelta(d)),
-                )
-              }),
-            )
-      const table = headToHead(matches, uid)
-      const rivals = users.filter((u) => u.uid !== uid).sort((a, b) => a.name.localeCompare(b.name, 'es'))
-      h2h = h(
-        'ul',
-        { class: 'h2h' },
-        ...rivals.map((r) => {
-          const row = table.get(r.uid)
-          return h(
-            'li',
-            { class: 'h2h-row' },
-            avatarThumb(r, 32),
-            h('a', { class: 'h2h-name', href: routeHash('profile', { uid: r.uid }) }, r.name),
-            row
-              ? h('span', { class: 'h2h-score' }, h('b', { class: 'w' }, `${row.wins}V`), ' ', h('b', { class: 'd' }, `${row.draws}E`), ' ', h('b', { class: 'l' }, `${row.losses}D`))
-              : h('span', { class: 'h2h-score is-empty' }, 'Sin partidas'),
-          )
-        }),
-      )
+    if (!streak) {
+      streak = h('div', { class: 'pf-streak' }, flameIcon())
+      streak.append(h('span', {}))
+      streakSlot.append(streak)
     }
+    setText(streak.lastElementChild as HTMLElement, `Racha de ${s} victorias`)
+  }
 
-    root.replaceChildren(
-      h(
-        'header',
-        { class: 'profile-head' },
-        avatarThumb(user, 96),
-        h(
-          'div',
-          {},
-          h('h1', {}, user.name),
-          h('p', { class: 'lede' }, g === null ? 'Global: sin clasificar' : `Global: ${g} ELO`),
-        ),
-      ),
-      h('section', { class: 'panel', 'aria-labelledby': 'p-ratings' }, h('h2', { id: 'p-ratings' }, 'ELO por juego'), ratings),
-      h(
-        'div',
-        { class: 'profile-cols' },
-        h('section', { class: 'panel', 'aria-labelledby': 'p-history' }, h('h2', { id: 'p-history' }, 'Últimas partidas'), history),
-        h('section', { class: 'panel', 'aria-labelledby': 'p-h2h' }, h('h2', { id: 'p-h2h' }, 'Cara a cara'), h2h),
-      ),
+  const paintBars = (user: UserDoc): void => {
+    for (const g of GAME_CATALOG) {
+      const ref = barRefs.get(g.id)!
+      const r = user.ratings?.[g.id]
+      const key = r ? String(r.elo) : '—'
+      if (key === ref.key) continue
+      ref.key = key
+      setText(ref.val, r ? String(r.elo) : '—')
+      ref.fill.style.setProperty('--w', r ? barWidth(r.elo) : '0%')
+    }
+  }
+
+  const paintChart = (): void => {
+    const user = currentUser()
+    if (!user) return
+    const game = picked ?? mostPlayed(user)
+    if (select.value !== (game ?? '')) select.value = game ?? GAME_CATALOG[0].id
+    let key: string
+    let content: HTMLElement | null = null
+    const r = game ? user.ratings?.[game] : undefined
+    if (failed) {
+      key = 'failed'
+      content = h('p', { class: 'pf-empty' }, 'No se ha podido cargar el historial.')
+    } else if (!matches) {
+      key = 'loading'
+      content = h('p', { class: 'pf-empty' }, 'Cargando partidas…')
+    } else if (!game || !r) {
+      key = 'empty'
+      content = h('p', { class: 'pf-empty' }, 'Aún no hay partidas')
+    } else {
+      const series = eloSeries(matches, uid, game, r.elo)
+      key = JSON.stringify([game, series])
+      if (key !== chartKey) content = chartSvg(series) as unknown as HTMLElement
+    }
+    if (key === chartKey || !content) return
+    chartKey = key
+    chartBody.replaceChildren(content)
+  }
+
+  const paintHistory = (): void => {
+    if (!users) return
+    const names = new Map(users.map((u) => [u.uid, u.name]))
+    let key: string
+    let content: HTMLElement | null = null
+    if (failed) {
+      key = 'failed'
+      content = h('p', { class: 'pf-empty' }, 'No se ha podido cargar el historial.')
+    } else if (!matches) {
+      key = 'loading'
+      content = h('p', { class: 'pf-empty' }, 'Cargando partidas…')
+    } else {
+      const recent = matches.filter((m) => m.status === 'applied').slice(0, 10)
+      key = JSON.stringify(recent.map((m) => [m.id, names.get(m.players[0] === uid ? m.players[1] : m.players[0]) ?? UNKNOWN]))
+      if (key !== historyKey) {
+        content =
+          recent.length === 0
+            ? h('p', { class: 'pf-empty' }, 'Aún no hay partidas')
+            : h('ol', { class: 'pf-matches' }, ...recent.map((m, i) => matchRow(m, i, names)))
+      }
+    }
+    if (key === historyKey || !content) return
+    historyKey = key
+    historyBody.replaceChildren(content)
+  }
+
+  const matchRow = (m: MatchWithId, i: number, names: Map<string, string>): HTMLElement => {
+    const rival = m.players[0] === uid ? m.players[1] : m.players[0]
+    const o = outcomeFor(m, uid) ?? 'draw'
+    const d = m.eloDelta?.[uid]
+    const reason = m.reports?.[uid]?.reason ?? m.reports?.[rival]?.reason
+    const how = m.resolution ? 'Resuelta por el admin' : reason ? REASON_TEXT[reason] : ''
+    const vs = names.get(rival)
+    return h(
+      'li',
+      { class: `pf-match is-${o}`, style: `--d:${i * 0.07}s` },
+      h('span', { class: 'pf-res' }, RESULT_LETTER[o]),
+      h('span', { class: 'pf-vs' }, 'contra ', vs === undefined ? UNKNOWN : h('a', { href: routeHash('profile', { uid: rival }) }, vs)),
+      h('span', { class: 'pf-game' }, gameName(m.game)),
+      h('span', { class: 'pf-how' }, how),
+      h('span', { class: 'pf-delta' }, d === undefined ? '—' : formatDelta(d)),
     )
   }
 
-  let disposed = false
+  /** Solo el botón Retar: presencia y partidas activas no tocan nada más. */
+  const paintAction = (): void => {
+    const user = currentUser()
+    const show = !!user && !isMe && presence[uid] === 'online'
+    if (!show) {
+      if (retarBtn) {
+        retarBtn.remove()
+        retarBtn = null
+      }
+      return
+    }
+    if (!retarBtn) {
+      const btn = h('button', { class: 'pf-retar', type: 'button' }, 'Retar')
+      btn.addEventListener('click', () => {
+        const opponent = currentUser()
+        if (!opponent) return
+        closeFlow?.()
+        closeFlow = startChallengeFlow({ me, opponent })
+      })
+      retarBtn = btn
+      actionSlot.append(btn)
+    }
+    retarBtn.disabled = busy
+    if (busy) retarBtn.title = BUSY_TITLE
+    else retarBtn.removeAttribute('title')
+  }
+
+  const paint = (): void => {
+    if (disposed || !users) return
+    const user = currentUser()
+    if (!user) {
+      built = false
+      retarBtn = null
+      picKey = chartKey = historyKey = ''
+      for (const ref of barRefs.values()) ref.key = null
+      streak = null
+      streakSlot.replaceChildren()
+      actionSlot.replaceChildren()
+      root.replaceChildren(h('h1', {}, 'Jugador no encontrado'), h('p', {}, h('a', { class: 'link', href: '#/menu' }, 'Volver al menú')))
+      return
+    }
+    if (!built) {
+      built = true
+      root.replaceChildren(layout)
+    }
+    paintCard(user)
+    paintStreak()
+    paintBars(user)
+    paintChart()
+    paintHistory()
+    paintAction()
+  }
+
   const unUsers = watchUsers((list) => {
+    if (disposed) return
     users = list
     paint()
   })
-  // Todas para el cara a cara; las 20 primeras son el historial.
-  listMatchesOf(uid, 1000)
+  const unPresence = watchPresence((m) => {
+    if (disposed) return
+    presence = m
+    paintAction()
+  })
+  const unActive = watchActiveMatches(me, (list) => {
+    if (disposed) return
+    busy = list.length > 0
+    paintAction()
+  })
+  listMatchesOf(uid, 50)
     .then((list) => {
       if (disposed) return
       matches = list
       paint()
     })
     .catch((err) => {
+      if (disposed) return
       console.error('perfil: no se pudo cargar el historial', err)
       failed = true
       paint()
     })
+
   return () => {
     disposed = true
     unUsers()
+    unPresence()
+    unActive()
+    closeFlow?.()
+    closeFlow = null
   }
+}
+
+/** Escribe el texto solo si cambia, para no tocar el DOM sin necesidad. */
+function setText(el: HTMLElement, text: string): void {
+  if (el.textContent !== text) el.textContent = text
 }
