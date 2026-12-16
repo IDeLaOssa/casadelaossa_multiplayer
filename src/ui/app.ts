@@ -23,6 +23,7 @@ import * as profile from './screens/profile'
 import * as rankings from './screens/rankings'
 import * as result from './screens/result'
 import * as sessionError from './screens/session-error'
+import { resetMenuPhotoCache } from './menu-photo-cache'
 
 type Ready = Extract<SessionState, { status: 'ready' }>
 
@@ -106,6 +107,8 @@ export function startApp(root: HTMLElement): void {
     activeBanner?.destroy()
     activeBanner = null
     errorShowing = false
+    // La escucha de la foto muere con la sesión (permission-denied): olvídala.
+    resetMenuPhotoCache()
     setUser(null)
   }
 
@@ -144,7 +147,7 @@ export function startApp(root: HTMLElement): void {
       case 'juegos':
         // El carrusel cambia de juego con navigate(replace): no hay que rehacer la pantalla.
         // Un hash con otro juego (escrito a mano) sí la remonta.
-        if (lastRoute === 'juegos' && r.params.game === emittedGame) return
+        if (lastRoute === 'juegos' && (r.params.game ?? null) === emittedGame) return
         emittedGame = r.params.game ?? null
         show((c) => games.render(c, { uid: s.uid, game: r.params.game, onGame: (g) => (emittedGame = g) }), 'juegos')
         return

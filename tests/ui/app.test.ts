@@ -61,6 +61,8 @@ vi.mock('../../src/core/matches', () => ({
 
 import { startApp } from '../../src/ui/app'
 import { watchUsers } from '../../src/core/users'
+import { watchMenuPhoto } from '../../src/core/menu-photo'
+import { subscribeMenuPhoto } from '../../src/ui/menu-photo-cache'
 
 const ready: SessionState = { status: 'ready', uid: 'u1', isAdmin: false, name: 'Ana', photoURL: null }
 const emit = (s: SessionState): void => h.listeners[h.listeners.length - 1](s)
@@ -222,6 +224,17 @@ describe('startApp', () => {
     h.listeners.length = 0
     await enter({}, { ...ready, isAdmin: true })
     expect([...root.querySelectorAll('.app-header a')].some((a) => a.textContent === 'Admin')).toBe(true)
+  })
+
+  it('al cerrar sesión se suelta la caché de la foto del menú: el siguiente login vuelve a suscribirse', async () => {
+    await enter()
+    const off = subscribeMenuPhoto(() => {})
+    const before = vi.mocked(watchMenuPhoto).mock.calls.length
+    emit({ status: 'signed-out' })
+    await flush()
+    off()
+    subscribeMenuPhoto(() => {})
+    expect(vi.mocked(watchMenuPhoto).mock.calls.length).toBe(before + 1)
   })
 
   it('el botón Salir cierra sesión', async () => {

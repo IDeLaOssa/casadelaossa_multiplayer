@@ -34,7 +34,7 @@ export function subscribeMenuPhoto(cb: Listener): () => void {
   }
 }
 
-/** Solo para pruebas: cancela la suscripción compartida y olvida el valor. */
+/** Cancela la suscripción compartida y olvida el valor (al cerrar sesión y en pruebas). */
 export function resetMenuPhotoCache(): void {
   source?.()
   source = null
