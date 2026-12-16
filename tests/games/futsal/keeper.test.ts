@@ -90,9 +90,9 @@ describe('los niveles se distinguen', () => {
 
 describe('niveles', () => {
   it('valores de los tres niveles', () => {
-    expect(KEEPER_LEVELS.facil).toEqual({ speed: 170, reactMs: 220, errPx: 28 })
-    expect(KEEPER_LEVELS.normal).toEqual({ speed: 230, reactMs: 150, errPx: 16 })
-    expect(KEEPER_LEVELS.dificil).toEqual({ speed: 300, reactMs: 90, errPx: 6 })
+    expect(KEEPER_LEVELS.facil).toEqual({ speed: 160, reactMs: 250, errPx: 30, track: 0.3 })
+    expect(KEEPER_LEVELS.normal).toEqual({ speed: 220, reactMs: 160, errPx: 16, track: 0.55 })
+    expect(KEEPER_LEVELS.dificil).toEqual({ speed: 260, reactMs: 110, errPx: 10, track: 0.5 })
   })
 
   it('initialWorld guarda el nivel', () => {
@@ -120,12 +120,28 @@ describe('stepKeeper', () => {
 })
 
 describe('keeperTarget', () => {
-  it('si el balón no va hacia su portería, sigue su x', () => {
+  it('si no hay tiro y el balón está lejos, se queda entre el centro y el balón (según `track`)', () => {
     const w = live('dificil')
     w.ball = { x: CX + 50, y: 300, vx: 0, vy: -100 } // el anfitrión defiende abajo
     w.ballHist = Array.from({ length: 16 }, () => ({ ...w.ball }))
     const t = keeperTarget(w, 'host', 'dificil')
+    expect(Math.abs(t - (CX + 50 * KEEPER_LEVELS.dificil.track))).toBeLessThanOrEqual(KEEPER_LEVELS.dificil.errPx + 1e-9)
+  })
+
+  it('si no hay tiro y el balón está junto a su línea, sigue su x', () => {
+    const w = live('dificil')
+    w.ball = { x: CX + 50, y: keeperY('host'), vx: 0, vy: 0 }
+    w.ballHist = Array.from({ length: 16 }, () => ({ ...w.ball }))
+    const t = keeperTarget(w, 'host', 'dificil')
     expect(Math.abs(t - (CX + 50))).toBeLessThanOrEqual(KEEPER_LEVELS.dificil.errPx + 1e-9)
+  })
+
+  it('el balón llevado hacia su portería (sin chute) no se proyecta como un tiro', () => {
+    const w = live('dificil')
+    w.ball = { x: CX + 60, y: 600, vx: 0, vy: 240 } // conducción a velocidad de jugador
+    w.ballHist = Array.from({ length: 16 }, () => ({ ...w.ball }))
+    const t = keeperTarget(w, 'host', 'dificil')
+    expect(t).toBeLessThan(CX + 60 * KEEPER_LEVELS.dificil.track + 1e-9)
   })
 
   it('si va hacia su portería, apunta a la proyección sobre su línea', () => {
@@ -267,5 +283,64 @@ describe('el portero bloquea el balón llevado', () => {
         PLAYER_R + KEEPER_R - 1e-6,
       )
     }
+  })
+})
+
+/**
+ * Juego con teclado: el anfitrión conduce el balón hacia arriba desde (px, D + 260) cargando el
+ * chute y, al llegar a y = D, chuta recto o gira a 45° (8 direcciones) y chuta. Devuelve si es gol.
+ */
+function keyboardShot(level: KeeperLevel, px: number, D: number, diag: boolean, charge: number): boolean {
+  const w = initialWorld(level)
+  w.pauseMs = 0
+  w.players.host = { ...w.players.host, x: px, y: D + 260, vx: 0, vy: -240, fx: 0, fy: -1 }
+  w.players.guest = { ...w.players.guest, x: FIELD_W - PLAYER_R, y: FIELD_H - PLAYER_R }
+  w.owner = 'host'
+  w.ball = { x: px, y: D + 260 - 34, vx: 0, vy: -240 }
+  let cur = w
+  const chargeTicks = Math.round(charge * TICK_HZ)
+  for (let t = 0; cur.players.host.y > D && t < 600; t++) {
+    const left = ((cur.players.host.y - D) / 240) * TICK_HZ
+    cur = step(cur, { host: { ...idle, my: -1, shoot: left <= chargeTicks }, guest: idle }, DT).world
+    if (cur.owner !== 'host') return false
+  }
+  const d = Math.SQRT1_2
+  if (diag) for (let i = 0; i < 6; i++) cur = step(cur, { host: { ...idle, mx: d, my: -d, shoot: true }, guest: idle }, DT).world
+  cur = step(cur, { host: { ...idle, mx: diag ? d : 0, my: diag ? -d : -1 }, guest: idle }, DT).world
+  for (let i = 0; i < 180; i++) {
+    const r = step(cur, idles, DT)
+    if (r.goal) return r.goal === 'host'
+    cur = r.world
+    if (cur.owner) return false
+  }
+  return false
+}
+
+function goalsWithKeyboard(level: KeeperLevel, diag: boolean): number {
+  let goals = 0
+  for (const D of [150, 250, 350])
+    for (const px of [150, 200, 230, 260, 300, 340, 370, 400, 450])
+      for (const charge of [0.6, 1]) if (keyboardShot(level, px, D, diag, charge)) goals++
+  return goals
+}
+
+describe('jugando con teclado', () => {
+  it('fácil deja entrar tiros rectos colocados; difícil para más que normal y normal más que fácil', () => {
+    const straight = { facil: goalsWithKeyboard('facil', false), normal: goalsWithKeyboard('normal', false), dificil: goalsWithKeyboard('dificil', false) }
+    const total = {
+      facil: straight.facil + goalsWithKeyboard('facil', true),
+      normal: straight.normal + goalsWithKeyboard('normal', true),
+      dificil: straight.dificil + goalsWithKeyboard('dificil', true),
+    }
+    // Recto y a 40–70 u del centro, desde cualquier distancia, entra en fácil.
+    expect(straight.facil).toBeGreaterThanOrEqual(18)
+    expect(keyboardShot('facil', 230, 350, false, 1)).toBe(true)
+    expect(keyboardShot('facil', 370, 250, false, 0.6)).toBe(true)
+    // Un tiro recto al centro, a cualquier nivel, lo para.
+    for (const lvl of ['facil', 'normal', 'dificil'] as const) expect(keyboardShot(lvl, 300, 250, false, 1)).toBe(false)
+    expect(straight.normal).toBeGreaterThan(0)
+    expect(total.facil).toBeGreaterThan(total.normal)
+    expect(total.normal).toBeGreaterThan(total.dificil)
+    expect(total.dificil).toBeGreaterThan(0)
   })
 })
