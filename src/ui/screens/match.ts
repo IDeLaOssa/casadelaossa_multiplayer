@@ -124,7 +124,15 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
         const shown = showVs(container, { me, opp, game: m.game })
         vs = shown
         void shown.done.then(() => {
-          if (!disposed) start(match ?? m, all)
+          if (disposed) return
+          const latest = match ?? m
+          // Terminó o yo ya reporté durante el VS: al resultado, sin montar el juego.
+          // (El reporte del rival no cuenta: su rendición se acepta al montar.)
+          if (latest.status !== 'active' || uid in (latest.reports ?? {})) {
+            goResult()
+            return
+          }
+          start(latest, all)
         })
         return
       }

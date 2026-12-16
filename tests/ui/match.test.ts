@@ -101,6 +101,7 @@ describe('pantalla de partida: pantalla VS', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     sessionStorage.clear()
+    window.location.hash = '#/match/m1'
     host = document.createElement('div')
     document.body.replaceChildren(host)
     h.finish.mockReset()
@@ -169,6 +170,27 @@ describe('pantalla de partida: pantalla VS', () => {
     h.match!(fresh(2000))
     await vi.advanceTimersByTimeAsync(10_000)
     expect(h.mount).not.toHaveBeenCalled()
+  })
+
+  it('la partida pasa a finished durante el VS: navega al resultado y no monta', async () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(fresh(2000))
+    h.match!({ ...fresh(2000), status: 'finished' } as unknown as MatchDoc)
+    await vi.advanceTimersByTimeAsync(3200)
+    expect(window.location.hash).toBe('#/result/m1')
+    expect(h.mount).not.toHaveBeenCalled()
+    stop()
+  })
+
+  it('yo ya reporté durante el VS: navega al resultado y no monta', async () => {
+    window.location.hash = '#/match/m1'
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(fresh(2000))
+    h.match!({ ...fresh(2000), reports: { a: { winner: 'a', reason: 'resign' } } } as unknown as MatchDoc)
+    await vi.advanceTimersByTimeAsync(3200)
+    expect(window.location.hash).toBe('#/result/m1')
+    expect(h.mount).not.toHaveBeenCalled()
+    stop()
   })
 
   it('una rendición del rival durante el VS se acepta al montar', async () => {
