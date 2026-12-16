@@ -173,6 +173,8 @@ p { margin: 0 0 0.75rem; }
   background: var(--board);
 }
 .back-slot:empty { display: none; }
+/* Salir y demás botones de la cabecera: objetivo táctil de 44 px (gana a .btn-small). */
+.app-header .btn { min-height: 44px; }
 
 .btn-back {
   display: inline-flex;

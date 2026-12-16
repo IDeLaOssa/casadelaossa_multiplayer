@@ -164,6 +164,16 @@ describe('startApp', () => {
     expect(remounted.querySelector('.jc-name')!.textContent).toBe('Carreras')
   })
 
+  it('los botones de la cabecera (Salir incluido) miden al menos 44 px de alto', async () => {
+    const { readFileSync } = await import('node:fs')
+    const css = readFileSync('src/ui/styles.css', 'utf8')
+    const rule = /\.app-header \.btn\b[^{]*\{([^}]*)\}/.exec(css)
+    expect(rule, 'falta una regla .app-header .btn').not.toBeNull()
+    expect(Number(/min-height:\s*(\d+)px/.exec(rule![1])?.[1])).toBeGreaterThanOrEqual(44)
+    await enter()
+    expect(root.querySelector('.app-header .btn')!.textContent).toBe('Salir')
+  })
+
   it('en #/menu la cabecera no tiene .btn-back', async () => {
     await enter()
     expect(root.querySelector('.app-header .btn-back')).toBeNull()
