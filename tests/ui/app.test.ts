@@ -31,6 +31,9 @@ vi.mock('../../src/core/presence', () => ({
   watchPresence: vi.fn(() => () => {}),
   setPlaying: vi.fn(async () => {}),
 }))
+vi.mock('../../src/core/menu-photo', () => ({
+  watchMenuPhoto: vi.fn(() => () => {}),
+}))
 vi.mock('../../src/core/challenges', () => ({
   CHALLENGE_TTL_MS: 30_000,
   watchIncoming: vi.fn(() => () => {}),
@@ -46,6 +49,7 @@ vi.mock('../../src/core/matches', () => ({
   watchMatch: vi.fn(() => () => {}),
   claimAbandon: vi.fn(),
   listMatchesOf: vi.fn(async () => []),
+  watchRecentMatches: vi.fn(() => () => {}),
   watchActiveMatches: (_uid: string, cb: (l: Array<{ id: string }>) => void) => {
     h.active.push(cb)
     return () => {
@@ -122,14 +126,14 @@ describe('startApp', () => {
     expect(h.ensureUserDoc).toHaveBeenCalledTimes(1)
   })
 
-  it('tras entrar pinta el menú (de momento el lobby) y el hueco de avisos de retos', async () => {
+  it('tras entrar pinta el menú y el hueco de avisos de retos', async () => {
     h.ensureUserDoc.mockResolvedValue({ uid: 'u1', name: 'Ana', photoURL: null, avatar })
     startApp(root)
     emit(ready)
     await flush()
     await flush()
     expect(window.location.hash).toBe('#/menu')
-    expect(root.querySelector('.screen-lobby')).not.toBeNull()
+    expect(root.querySelector('.screen-menu')).not.toBeNull()
     expect(root.querySelector('.toasts')).not.toBeNull()
   })
 

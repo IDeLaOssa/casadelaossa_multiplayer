@@ -14,9 +14,9 @@ import * as admin from './screens/admin'
 import * as avatarEditor from './screens/avatar-editor'
 import * as denied from './screens/denied'
 import * as loading from './screens/loading'
-import * as lobby from './screens/lobby'
 import * as login from './screens/login'
 import * as match from './screens/match'
+import * as menu from './screens/menu'
 import * as profile from './screens/profile'
 import * as rankings from './screens/rankings'
 import * as result from './screens/result'
@@ -133,8 +133,8 @@ export function startApp(root: HTMLElement): void {
       case 'menu':
       case 'juegos':
       case 'amigos':
-        // Provisional: las pantallas propias llegan en tareas posteriores.
-        show((c) => lobby.render(c, { uid: s.uid }))
+        // Provisional: Juegos y Amigos tienen pantalla propia en tareas posteriores.
+        show((c) => menu.render(c, { uid: s.uid }))
         return
       case 'match':
         show((c) => match.render(c, { id: r.params.id, uid: s.uid }))
@@ -173,7 +173,7 @@ export function startApp(root: HTMLElement): void {
                 try {
                   await saveAvatar(s.uid, avatar)
                 } catch (err) {
-                  // Ya tenía avatar (otra pestaña lo creó): seguimos al lobby con el guardado.
+                  // Ya tenía avatar (otra pestaña lo creó): seguimos al menú con el guardado.
                   if (!(err instanceof Error && err.message === 'avatar-locked')) throw err
                 }
                 resolve()
