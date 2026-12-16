@@ -4,6 +4,8 @@ import { BALL_R, FIELD_H, FIELD_W, MATCH_MS, PLAYER_R, TICK_HZ } from '../../../
 import { createInputReader, startFutsal, type FsView } from '../../../src/games/futsal/controller'
 import { initialWorld, type Side, type Vec, type World } from '../../../src/games/futsal/physics'
 import { createLocalSession } from '../../../src/games/local-session'
+import { worldDirToScreen, worldToScreen } from '../../../src/games/futsal/screen'
+import type { PlayerInput } from '../../../src/games/futsal/types'
 
 const TICK = 1000 / TICK_HZ
 const GAME: GameModule = { id: 'futsal', name: 'Fútbol sala', mode: 'realtime', mount: () => ({ destroy() {} }) }
@@ -146,8 +148,9 @@ describe('createInputReader', () => {
 
   it('lee ejes y chute; regate y robo cuentan flancos de subida', () => {
     const keys: Partial<Record<InputAction, number>> = { moveX: 0.5, moveY: -1 }
-    const read = createInputReader(src(keys), false)
-    expect(read()).toEqual({ mx: 0.5, my: -1, shoot: false, dribble: 0, steal: 0 })
+    const read = createInputReader(src(keys), 'host')
+    // Anfitrión: derecha en pantalla = −y en el mundo; abajo en pantalla = +x.
+    expect(read()).toEqual({ mx: -1, my: -0.5, shoot: false, dribble: 0, steal: 0 })
     keys.dribble = 1
     keys.action1 = 1
     expect(read()).toMatchObject({ shoot: true, dribble: 1, steal: 0 })
@@ -161,10 +164,24 @@ describe('createInputReader', () => {
     expect(read()).toMatchObject({ dribble: 2, steal: 1 })
   })
 
-  it('con flip (invitado) invierte los ejes', () => {
-    const read = createInputReader(src({ moveX: 0.5, moveY: -1 }), true)
-    expect(read()).toEqual({ mx: -0.5, my: 1, shoot: false, dribble: 0, steal: 0 })
-    expect(Object.is(createInputReader(src({}), true)().mx, 0)).toBe(true)
+  it.each(['host', 'guest'] as const)('%s: «derecha» acerca a la portería rival y «arriba» sube en pantalla', (side) => {
+    const rivalGoalY = side === 'host' ? 0 : FIELD_H
+    const p = { x: 300, y: 500 }
+    const step = (i: PlayerInput) => ({ x: p.x + i.mx * 10, y: p.y + i.my * 10 })
+    const right = step(createInputReader(src({ moveX: 1 }), side)())
+    expect(Math.abs(right.y - rivalGoalY)).toBeLessThan(Math.abs(p.y - rivalGoalY))
+    expect(worldToScreen(right, side).x).toBeGreaterThan(worldToScreen(p, side).x)
+    expect(worldToScreen(right, side).y).toBeCloseTo(worldToScreen(p, side).y)
+    const up = step(createInputReader(src({ moveY: -1 }), side)())
+    expect(worldToScreen(up, side).y).toBeLessThan(worldToScreen(p, side).y)
+    expect(worldToScreen(up, side).x).toBeCloseTo(worldToScreen(p, side).x)
+  })
+
+  it('sin entrada los ejes son 0 (no −0)', () => {
+    for (const side of ['host', 'guest'] as const) {
+      const r = createInputReader(src({}), side)()
+      expect(Object.is(r.mx, 0) && Object.is(r.my, 0)).toBe(true)
+    }
   })
 })
 
@@ -223,15 +240,15 @@ describe('startFutsal: envío y arranque', () => {
     expect(guest.last().rttMs).toBeCloseTo(200, 0)
   })
 
-  it('el invitado ve su campo girado: pulsar «arriba» le acerca a la portería rival', () => {
+  it('los dos ven el campo horizontal: pulsar «derecha» les acerca a la portería rival', () => {
     const clock = fakeClock()
     const { host, guest } = setup()
     start(host, clock)
     start(guest, clock)
     const g0 = initialWorld().players.guest.y
     const h0 = initialWorld().players.host.y
-    guest.keys.moveY = -1
-    host.keys.moveY = -1
+    guest.keys.moveX = 1
+    host.keys.moveX = 1
     clock.advance(500)
     expect(guest.last().world.players.guest.y).toBeGreaterThan(g0 + 50)
     expect(host.last().world.players.host.y).toBeLessThan(h0 - 50)
@@ -970,11 +987,11 @@ describe('startFutsal: prueba larga', () => {
       const len = Math.hypot(dx, dy) || 1
       dx /= len
       dy /= len
-      const flip = side === 'guest' ? -1 : 1
+      const scr = worldDirToScreen(dx, dy, side)
       const nearRival = dist(p, rv) < 90
       s.keys = {
-        moveX: dx * flip,
-        moveY: dy * flip,
+        moveX: scr.x,
+        moveY: scr.y,
         action1: v.owner === side && Math.abs(p.y - goalY) < 450 ? (rnd() < 0.85 ? 1 : 0) : 0,
         dribble: v.owner === side && nearRival && rnd() < 0.5 ? 1 : 0,
         steal: v.owner !== side && v.owner !== null && nearRival && rnd() < 0.5 ? 1 : 0,
