@@ -185,14 +185,36 @@ function unsqueeze(p: Body, mallets: Body[]) {
   }
 }
 
-function resolvePuck(p: Body, mallets: Body[]) {
+/**
+ * `sides`: si se pasa, los mazos se mueven en este paso (step) y el de cada lado se
+ * detiene contra un disco que no cabe (aplastado contra una banda, una esquina o un
+ * poste): retrocede hasta tocarlo, sin salir de su mitad. Así el disco no salta al
+ * otro lado del mazo. Sin `sides` (drift), los mazos son obstáculos fijos.
+ */
+function resolvePuck(p: Body, mallets: Body[], sides?: Side[]) {
   for (let i = 0; i < 3; i++) {
     for (const m of mallets) collideCircle(p, m, { x: m.vx, y: m.vy }, SUM_R, MALLET_E)
     for (const post of POSTS) collideCircle(p, post, { x: 0, y: 0 }, PUCK_R, WALL_E)
     collideWalls(p)
   }
+  if (sides) mallets.forEach((m, k) => blockMallet(m, p, sides[k]))
   unsqueeze(p, mallets)
   limitSpeed(p, PUCK_MAX_SPEED)
+}
+
+/** El mazo `m` (de `side`) que sigue dentro del disco retrocede, alejándose de él, hasta tocarlo. */
+function blockMallet(m: Body, p: Vec, side: Side) {
+  const dx = m.x - p.x
+  const dy = m.y - p.y
+  const d = Math.hypot(dx, dy)
+  if (d >= SUM_R - 1e-6) return
+  // Centros coincidentes: hacia atrás según su movimiento o, si no hay, hacia su portería.
+  const l = d > 1e-9 ? d : Math.hypot(m.vx, m.vy)
+  const nx = d > 1e-9 ? dx / l : l > 1e-9 ? -m.vx / l : 0
+  const ny = d > 1e-9 ? dy / l : l > 1e-9 ? -m.vy / l : side === 'host' ? 1 : -1
+  const c = clampToHalf(side, { x: p.x + nx * SUM_R, y: p.y + ny * SUM_R })
+  m.x = c.x
+  m.y = c.y
 }
 
 /** Centro de la mitad de `side`; si un mazo ocupa ese sitio, el punto libre más cercano en la mitad. */
@@ -285,22 +307,33 @@ export function step(
   const friction = FRICTION_PER_S ** h
   const p = next.puck
   limitSpeed(p, PUCK_MAX_SPEED)
-  const sub: Body[] = [{ ...next.mallets.host }, { ...next.mallets.guest }]
-  for (let i = 1; i <= SUBSTEPS; i++) {
-    const f = i / SUBSTEPS
+  // Cada subpaso, el mazo avanza la parte que le queda hacia su destino (lineal si nada
+  // lo frena); si un disco aplastado lo detiene, sigue desde donde se quedó.
+  const sub: Body[] = SIDES.map((side) => ({ ...from[side], vx: next.mallets[side].vx, vy: next.mallets[side].vy }))
+  const dest = SIDES.map((side) => ({ x: next.mallets[side].x, y: next.mallets[side].y }))
+  const settleMallets = () =>
     SIDES.forEach((side, k) => {
-      const a = from[side]
-      const b = next.mallets[side]
-      sub[k] = { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, vx: b.vx, vy: b.vy }
+      const m = next.mallets[side]
+      m.x = sub[k].x
+      m.y = sub[k].y
+      m.vx = (m.x - from[side].x) / dt
+      m.vy = (m.y - from[side].y) / dt
+    })
+  for (let i = 1; i <= SUBSTEPS; i++) {
+    const left = SUBSTEPS - i + 1
+    sub.forEach((m, k) => {
+      m.x += (dest[k].x - m.x) / left
+      m.y += (dest[k].y - m.y) / left
     })
     p.x += p.vx * h
     p.y += p.vy * h
     p.vx *= friction
     p.vy *= friction
-    resolvePuck(p, sub)
+    resolvePuck(p, sub, SIDES)
 
     const scorer: Side | null = p.y < -PUCK_R ? 'host' : p.y > TABLE_H + PUCK_R ? 'guest' : null
     if (scorer) {
+      settleMallets()
       next.score[scorer]++
       next.puck = restingPuck(other(scorer), [next.mallets.host, next.mallets.guest])
       next.pauseMs = GOAL_PAUSE_MS
@@ -308,5 +341,6 @@ export function step(
       return { world: next, goal: scorer }
     }
   }
+  settleMallets()
   return { world: next, goal: null }
 }
