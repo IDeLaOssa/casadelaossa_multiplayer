@@ -38,6 +38,7 @@ vi.mock('../../src/input/keyboard-mouse', () => ({
 }))
 
 import { opponentReportToAccept, render } from '../../src/ui/screens/match'
+import { VS_KEY } from '../../src/ui/components/vs-screen'
 
 const base = (reports: MatchDoc['reports']): MatchDoc =>
   ({ game: 'chess', players: ['a', 'b'], options: {}, challengeId: 'c', status: 'active', reports, eloDelta: null, createdAt: null, finishedAt: null }) as unknown as MatchDoc
@@ -89,6 +90,94 @@ describe('pantalla de partida: reporte del rival', () => {
     const stop = render(host, { id: 'm1', uid: 'a' })
     h.match!(base({ b: { winner: 'a', reason: 'resign' } }))
     expect(h.mount).toHaveBeenCalled()
+    expect(h.finish).toHaveBeenCalledWith({ winner: 'me', reason: 'resign' })
+    stop()
+  })
+})
+
+describe('pantalla de partida: pantalla VS', () => {
+  let host: HTMLElement
+  const fresh = (ageMs: number): MatchDoc => ({ ...base({}), createdAt: { toMillis: () => Date.now() - ageMs } }) as unknown as MatchDoc
+  beforeEach(() => {
+    vi.useFakeTimers()
+    sessionStorage.clear()
+    host = document.createElement('div')
+    document.body.replaceChildren(host)
+    h.finish.mockReset()
+    h.mount.mockReset().mockReturnValue({ destroy() {} })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    document.body.replaceChildren()
+  })
+
+  it('partida recién creada: sale el VS y el juego se monta solo al terminar', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(fresh(2000))
+    expect(host.querySelector('.vs-screen')).not.toBeNull()
+    expect(h.mount).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(3199)
+    expect(h.mount).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    return Promise.resolve().then(() => {
+      expect(host.querySelector('.vs-screen')).toBeNull()
+      expect(h.mount).toHaveBeenCalledTimes(1)
+      stop()
+    })
+  })
+
+  it('partida reanudada (60 s): se monta sin VS', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(fresh(60_000))
+    expect(host.querySelector('.vs-screen')).toBeNull()
+    expect(h.mount).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('la clave de sessionStorage se marca al empezar el VS', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    expect(sessionStorage.getItem(VS_KEY('m1'))).toBeNull()
+    h.match!(fresh(2000))
+    expect(sessionStorage.getItem(VS_KEY('m1'))).not.toBeNull()
+    stop()
+  })
+
+  it('si la clave ya estaba (recarga), no se repite el VS', () => {
+    sessionStorage.setItem(VS_KEY('m1'), '1')
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(fresh(2000))
+    expect(host.querySelector('.vs-screen')).toBeNull()
+    expect(h.mount).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('salir durante el VS: se cancela, no quedan timers y el juego nunca se monta', async () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(fresh(2000))
+    vi.advanceTimersByTime(1000)
+    stop()
+    expect(host.querySelector('.vs-screen')).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.mount).not.toHaveBeenCalled()
+  })
+
+  it('un cambio de la partida tras salir no monta nada', async () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(fresh(2000))
+    stop()
+    h.match!(fresh(2000))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.mount).not.toHaveBeenCalled()
+  })
+
+  it('una rendición del rival durante el VS se acepta al montar', async () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(fresh(2000))
+    h.match!({ ...fresh(2000), reports: { b: { winner: 'a', reason: 'resign' } } } as unknown as MatchDoc)
+    expect(h.finish).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(3200)
+    expect(h.mount).toHaveBeenCalledTimes(1)
     expect(h.finish).toHaveBeenCalledWith({ winner: 'me', reason: 'resign' })
     stop()
   })

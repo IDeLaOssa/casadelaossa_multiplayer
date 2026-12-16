@@ -9,6 +9,7 @@ import { createKeyboardMouseInput } from '../../input/keyboard-mouse'
 import { gameName } from '../catalog'
 import { avatarThumb } from '../components/avatar-thumb'
 import { confirmDialog } from '../components/modal'
+import { markVsSeen, shouldShowVs, showVs } from '../components/vs-screen'
 import { h, type Cleanup } from '../dom'
 import { navigate, routeHash } from '../router'
 
@@ -60,6 +61,8 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
   let abandonTimer: ReturnType<typeof setInterval> | null = null
   let claiming = false
   let leaving = false
+  let vsShown = false
+  let vs: { cancel: () => void } | null = null
 
   const status = h('p', { class: 'loading' }, 'Cargando la partida…')
   const head = h('div', { class: 'match-head', hidden: true })
@@ -111,6 +114,20 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     if (!module) {
       status.textContent = `${gameName(m.game)} aún no está disponible.`
       return
+    }
+    // Partida recién creada: primero el VS; el juego se monta cuando termina
+    // (con la versión más reciente de la partida, por si cambió entretanto).
+    if (!vsShown) {
+      vsShown = true
+      if (shouldShowVs(id, m.createdAt?.toMillis() ?? null, Date.now(), sessionStorage)) {
+        markVsSeen(id, sessionStorage)
+        const shown = showVs(container, { me, opp, game: m.game })
+        vs = shown
+        void shown.done.then(() => {
+          if (!disposed) start(match ?? m, all)
+        })
+        return
+      }
     }
     status.hidden = true
     head.hidden = false
@@ -212,6 +229,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
 
   return () => {
     disposed = true
+    vs?.cancel()
     unMatch()
     unUsers()
     unPresence?.()
