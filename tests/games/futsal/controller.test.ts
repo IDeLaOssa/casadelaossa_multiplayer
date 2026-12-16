@@ -333,6 +333,23 @@ describe('startFutsal: el balón con lag', () => {
     expect(new Set(grabs.map((g) => g.hseq)).size).toBe(1)
   })
 
+  it('el balón que lleva el rival no se dibuja encima de mi jugador', () => {
+    const { clock, guest, hostSt } = guestAlone(liveWorld((w) => {
+      w.ball = { x: 100, y: 900, vx: 0, vy: 0 }
+      place(w, 'guest', 300, 600)
+      place(w, 'host', 60, 940)
+    }))
+    // El anfitrión lleva el balón y su jugador está justo debajo del mío: el balón llevado
+    // (delante de él) caería dentro de mi jugador.
+    for (let i = 0; i < 10; i++) {
+      hostSt({ pl: { ...guestPl, x: 300, y: 650, fx: 0, fy: -1 }, b: { x: 300, y: 618, vx: 0, vy: 0 }, hold: true })
+      clock.advance(4 * TICK)
+    }
+    const v = guest.last().world
+    expect(v.owner).toBe('host')
+    expect(dist(v.ball, v.players.guest)).toBeGreaterThanOrEqual(PLAYER_R + BALL_R - 1e-6)
+  })
+
   it('una corrección del dueño se dibuja poco a poco, sin saltos', () => {
     const { clock, guest, hostSt } = guestAlone(liveWorld((w) => {
       w.ball = { x: 100, y: 900, vx: 0, vy: 0 }

@@ -290,7 +290,17 @@ export function startFutsal(
 
   /** Dónde se dibuja el balón sin corrección: si lo lleva el rival, pegado a su jugador dibujado. */
   function visualBall(now: number): Body {
-    return world.owner === rival ? carried(drawnRival(now)) : world.ball
+    if (world.owner !== rival) return world.ball
+    // El rival se dibuja con retraso: su balón llevado podría caer encima de mi jugador. Como
+    // con el balón suelto, nunca se dibuja dentro de él (se aparta hasta tocarlo).
+    const b = carried(drawnRival(now))
+    const mp = world.players[me]
+    const min = PLAYER_R + BALL_R
+    const d = dist(b, mp)
+    if (d >= min) return b
+    const ux = d > 1e-9 ? (b.x - mp.x) / d : 0
+    const uy = d > 1e-9 ? (b.y - mp.y) / d : me === 'host' ? -1 : 1
+    return { ...b, x: mp.x + ux * min, y: mp.y + uy * min }
   }
   function drawnRival(now: number): Player {
     const p = world.players[rival]

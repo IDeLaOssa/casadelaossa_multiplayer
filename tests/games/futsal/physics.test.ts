@@ -102,7 +102,15 @@ describe('movimiento', () => {
 })
 
 describe('balón suelto', () => {
-  it('a 1200 u/s contra la banda rebota y no la atraviesa', () => {
+  it('la velocidad máxima del balón es 1150 u/s y se acota en el paso', () => {
+    expect(BALL_MAX_SPEED).toBe(1150)
+    const w = live()
+    w.ball = { x: 300, y: 600, vx: 0, vy: -5000 }
+    const out = step(w, idles, DT).world
+    expect(Math.hypot(out.ball.vx, out.ball.vy)).toBeLessThanOrEqual(1150 + 1e-6)
+  })
+
+  it('a velocidad máxima contra la banda rebota y no la atraviesa', () => {
     const w = live()
     w.ball = { x: 500, y: 500, vx: BALL_MAX_SPEED, vy: 0 }
     let cur = w
@@ -115,7 +123,7 @@ describe('balón suelto', () => {
     expect(minVx).toBeLessThan(0)
   })
 
-  it('a 1200 u/s hacia la boca con el portero apartado es gol del atacante', () => {
+  it('a velocidad máxima hacia la boca con el portero apartado es gol del atacante', () => {
     const w = live()
     w.keepers.host.x = 50
     w.ball = { x: 300, y: 850, vx: 0, vy: BALL_MAX_SPEED }

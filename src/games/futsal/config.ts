@@ -15,7 +15,7 @@ export const PLAYER_SPEED = 280 // u/s
 export const PLAYER_SPEED_BALL = 240 // u/s, con el balón controlado
 export const PLAYER_ACCEL = 2000 // u/s²
 
-export const BALL_MAX_SPEED = 1200 // u/s
+export const BALL_MAX_SPEED = 1150 // u/s (como el disco del air hockey)
 export const BALL_FRICTION_PER_S = 0.5 // la velocidad se multiplica por BALL_FRICTION_PER_S ** dt
 export const WALL_E = 0.75
 export const KEEPER_E = 0.6
