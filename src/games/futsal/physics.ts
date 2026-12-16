@@ -58,7 +58,8 @@ const POSTS: Vec[] = [
   { x: GOAL_R, y: FIELD_H },
 ]
 const SIDES: Side[] = ['host', 'guest']
-const CARRY_DIST = PLAYER_R + BALL_R + 2
+/** Distancia del centro del jugador al del balón que lleva. */
+export const CARRY_DIST = PLAYER_R + BALL_R + 2
 
 const other = (s: Side): Side => (s === 'host' ? 'guest' : 'host')
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
@@ -82,7 +83,7 @@ function newPlayer(side: Side): Player {
 }
 
 /** Posiciones de saque (balón al centro, jugadores y porteros en su sitio); no lee el reloj. */
-function startPositions(): Pick<World, 'ball' | 'players' | 'keepers'> {
+export function startPositions(): Pick<World, 'ball' | 'players' | 'keepers'> {
   return {
     ball: { x: FIELD_W / 2, y: FIELD_H / 2, vx: 0, vy: 0 },
     players: { host: newPlayer('host'), guest: newPlayer('guest') },
@@ -202,8 +203,8 @@ function keepInField(p: Player) {
   }
 }
 
-/** Separa a los dos jugadores a partes iguales si se solapan. */
-function pushApart(a: Player, b: Player) {
+/** Separa a los dos jugadores si se solapan: a partes iguales o, con `onlyA`, solo mueve `a`. */
+function pushApart(a: Player, b: Player, onlyA = false) {
   const min = 2 * PLAYER_R
   let dx = b.x - a.x
   let dy = b.y - a.y
@@ -214,13 +215,14 @@ function pushApart(a: Player, b: Player) {
     dy = 0
     d = 1
   }
-  const push = (min - d) / 2
   const nx = dx / d
   const ny = dy / d
-  a.x -= nx * push
-  a.y -= ny * push
-  b.x += nx * push
-  b.y += ny * push
+  const pa = onlyA ? min - d : (min - d) / 2
+  const pb = min - d - pa
+  a.x -= nx * pa
+  a.y -= ny * pa
+  b.x += nx * pb
+  b.y += ny * pb
   keepInField(a)
   keepInField(b)
 }
@@ -367,7 +369,8 @@ export function drift(
   return p
 }
 
-function keeperObstacles(w: World): Obstacle[] {
+/** Los dos porteros como obstáculos del balón suelto (con su salida mínima). */
+export function keeperObstacles(w: World): Obstacle[] {
   return SIDES.map((s) => ({
     x: w.keepers[s].x,
     y: keeperY(s),
@@ -509,21 +512,32 @@ function resolveSteals(w: World) {
   h.charge = 0
 }
 
+/**
+ * Opciones de `step`. `local`: solo se simula ese lado (lo usa el controlador en red, donde
+ * cada navegador es autoritativo de lo suyo): el otro jugador y su portero quedan como vienen
+ * (los pone la red), el otro no toma el balón suelto, al separarse solo se mueve el local y no
+ * se resuelven robos (los decide la víctima por la red).
+ */
+export type StepOptions = { local?: Side }
+
 export function step(
   w: World,
   inputs: Record<Side, PlayerInput>,
   dt: number,
+  opts: StepOptions = {},
 ): { world: World; goal: Side | null } {
   const next = cloneWorld(w)
   if (next.over || !(dt > 0)) return { world: next, goal: null }
   next.tick++
 
+  const local = opts.local
+  const sim: Side[] = local ? [local] : SIDES
   const dtMs = dt * 1000
-  for (const s of SIDES) {
+  for (const s of sim) {
     tickTimers(next.players[s], dtMs)
     startActions(next, s, inputs[s], dtMs)
   }
-  for (const s of SIDES) {
+  for (const s of sim) {
     const p = next.players[s]
     if (p.state === 'stunned') {
       p.vx = 0
@@ -535,7 +549,8 @@ export function step(
       next.players[s] = movePlayer(p, inputs[s], dt, next.owner === s)
     }
   }
-  pushApart(next.players.host, next.players.guest)
+  if (local) pushApart(next.players[local], next.players[other(local)], true)
+  else pushApart(next.players.host, next.players.guest)
   pushOutOfKeepers(next)
 
   if (next.pauseMs > 0) {
@@ -544,11 +559,11 @@ export function step(
   }
 
   for (const s of SIDES) next.noTouch[s] = Math.max(0, next.noTouch[s] - dtMs)
-  resolveSteals(next)
+  if (!local) resolveSteals(next)
 
   // Porteros: siguen al balón con su retraso de reacción.
   const lvl = KEEPER_LEVELS[next.keeperLevel]
-  for (const s of SIDES) {
+  for (const s of sim) {
     next.keepers[s] = stepKeeper(next.keepers[s], keeperTarget(next, s, next.keeperLevel), lvl.speed, dt)
   }
   pushOutOfKeepers(next)
@@ -572,7 +587,7 @@ export function step(
       // Posesión: toca el balón suelto el que no esté en `noTouch`; si son los dos, el más cercano.
       let best: Side | null = null
       let bestD = Infinity
-      for (const s of SIDES) {
+      for (const s of sim) {
         const p = next.players[s]
         const d = Math.hypot(next.ball.x - p.x, next.ball.y - p.y)
         if (next.noTouch[s] <= 0 && p.state !== 'stunned' && d < PLAYER_R + BALL_R && d < bestD) {
