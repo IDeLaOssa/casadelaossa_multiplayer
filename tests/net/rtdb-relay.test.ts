@@ -4,6 +4,10 @@ type ChildCb = (snap: { val: () => unknown }) => void
 const h = vi.hoisted(() => ({
   pushed: [] as { path: string; value: unknown; key: string }[],
   removed: [] as string[],
+  updates: [] as { path: string; value: Record<string, unknown> }[],
+  failUpdate: { current: false },
+  connected: null as null | ((snap: { val: () => unknown }) => void),
+  connectedUnsub: vi.fn(),
   failRemove: new Set<string>(),
   cancelled: [] as string[],
   disconnects: [] as string[],
@@ -23,6 +27,14 @@ vi.mock('firebase/database', () => ({
   remove: (r: { path: string }) => {
     h.removed.push(r.path)
     return h.failRemove.has(r.path) ? Promise.reject(new Error('x')) : Promise.resolve()
+  },
+  update: (r: { path: string }, value: Record<string, unknown>) => {
+    h.updates.push({ path: r.path, value })
+    return h.failUpdate.current ? Promise.reject(new Error('x')) : Promise.resolve()
+  },
+  onValue: (r: { path: string }, cb: (snap: { val: () => unknown }) => void) => {
+    if (r.path === '.info/connected') h.connected = cb
+    return h.connectedUnsub
   },
   get: () => h.getResult.current(),
   orderByKey: () => ({ orderByKey: true }),
@@ -49,6 +61,7 @@ const fb = { rtdb: {} } as never
 const OPP = 'rtc/m1/op/relay'
 const emit = (path: string, v: unknown) => (h.subs.get(path)!.cb as ChildCb)({ val: () => v })
 const snapOf = (val: Record<string, unknown> | null) => ({ exists: () => val !== null, val: () => val })
+const connect = (v: boolean) => h.connected!({ val: () => v })
 const flush = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve()
 }
@@ -57,6 +70,10 @@ beforeEach(() => {
   vi.useFakeTimers()
   h.pushed.length = 0
   h.removed.length = 0
+  h.updates.length = 0
+  h.failUpdate.current = false
+  h.connected = null
+  h.connectedUnsub.mockClear()
   h.failRemove.clear()
   h.cancelled.length = 0
   h.disconnects.length = 0
@@ -71,11 +88,22 @@ afterEach(() => {
 })
 
 describe('createRelay', () => {
-  it('al crear limpia solo su relé y registra onDisconnect del nodo propio', async () => {
+  it('al crear limpia solo su relé', async () => {
     createRelay('m1', 'me', 'op', fb)
     await flush()
     expect(h.removed).toEqual(['rtc/m1/me/relay'])
-    expect(h.disconnects).toEqual(['rtc/m1/me'])
+  })
+
+  it('onDisconnect borra solo relay e ice (no offer ni answer) y se registra en cada reconexión', async () => {
+    createRelay('m1', 'me', 'op', fb)
+    await flush()
+    expect(h.disconnects).toEqual([])
+    connect(true)
+    expect(h.disconnects).toEqual(['rtc/m1/me/relay', 'rtc/m1/me/ice'])
+    connect(false)
+    expect(h.disconnects).toHaveLength(2)
+    connect(true)
+    expect(h.disconnects).toEqual(['rtc/m1/me/relay', 'rtc/m1/me/ice', 'rtc/m1/me/relay', 'rtc/m1/me/ice'])
   })
 
   it('send empuja { d } serializado bajo rtc/m1/me/relay', async () => {
@@ -127,29 +155,32 @@ describe('createRelay', () => {
     expect(err).toHaveBeenCalled()
   })
 
-  it('poda sus propias entradas de más de 3000 ms', async () => {
+  it('poda sus propias entradas de más de 3000 ms en un solo update con nulls', async () => {
     const r = createRelay('m1', 'me', 'op', fb)
     await flush()
-    h.removed.length = 0
     r.send(1)
-    vi.advanceTimersByTime(2000)
     r.send(2)
-    vi.advanceTimersByTime(1500) // t=3500: la primera tiene 3500 ms, la segunda 1500
-    expect(h.removed).toEqual(['rtc/m1/me/relay/k1'])
+    vi.advanceTimersByTime(2000)
+    r.send(3)
+    vi.advanceTimersByTime(1500) // t=3500: k1 y k2 tienen 3500 ms, k3 1500
+    expect(h.updates).toEqual([{ path: 'rtc/m1/me/relay', value: { k1: null, k2: null } }])
+    vi.advanceTimersByTime(2000)
+    expect(h.updates[1]).toEqual({ path: 'rtc/m1/me/relay', value: { k3: null } })
   })
 
-  it('si falla el borrado de la poda, la clave vuelve a la cola', async () => {
+  it('si falla el update de la poda, las claves vuelven a la cola', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const r = createRelay('m1', 'me', 'op', fb)
     await flush()
-    h.removed.length = 0
     r.send(1)
-    h.failRemove.add('rtc/m1/me/relay/k1')
+    r.send(2)
+    h.failUpdate.current = true
     vi.advanceTimersByTime(3500)
     await flush()
-    h.failRemove.clear()
-    vi.advanceTimersByTime(1000)
-    expect(h.removed.filter((p) => p.endsWith('/k1')).length).toBeGreaterThanOrEqual(2)
+    h.failUpdate.current = false
+    vi.advanceTimersByTime(500)
+    expect(h.updates).toHaveLength(2)
+    expect(h.updates[1].value).toEqual({ k1: null, k2: null })
   })
 
   it('close desuscribe, borra el nodo propio, cancela onDisconnect y send deja de empujar', async () => {
@@ -157,10 +188,12 @@ describe('createRelay', () => {
     const cb = vi.fn()
     r.onMessage(cb)
     await flush()
+    connect(true)
     await r.close()
     expect(h.subs.get(OPP)!.unsub).toHaveBeenCalled()
+    expect(h.connectedUnsub).toHaveBeenCalled()
     expect(h.removed).toContain('rtc/m1/me')
-    expect(h.cancelled).toEqual(['rtc/m1/me'])
+    expect(h.cancelled.sort()).toEqual(['rtc/m1/me/ice', 'rtc/m1/me/relay'])
     r.send({ a: 1 })
     expect(h.pushed).toHaveLength(0)
     emit(OPP, { d: '1' })

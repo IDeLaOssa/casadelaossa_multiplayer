@@ -155,6 +155,22 @@ describe('Realtime Database: rtc', () => {
     await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice/relay/k'), { d: 'x', z: 1 }));
     await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice/relay/k'), { z: 1 }));
   });
+  it('borra relay e ice (onDisconnect, poda agrupada) sin tocar offer ni answer', async () => {
+    const db = rtdb('alice');
+    await assertSucceeds(set(ref(db, 'rtc/m1/alice/offer'), 'sdp'));
+    await assertSucceeds(set(ref(db, 'rtc/m1/alice/answer'), 'sdp'));
+    await assertSucceeds(set(ref(db, 'rtc/m1/alice/relay/k1'), { d: '1' }));
+    await assertSucceeds(set(ref(db, 'rtc/m1/alice/relay/k2'), { d: '2' }));
+    await assertSucceeds(set(ref(db, 'rtc/m1/alice/relay/k3'), { d: '3' }));
+    await assertSucceeds(set(ref(db, 'rtc/m1/alice/ice/k'), 'x'));
+    // Poda: un solo update con nulls, dejando entradas y vaciando el relé.
+    await assertSucceeds(update(ref(db, 'rtc/m1/alice/relay'), { k1: null, k2: null }));
+    await assertSucceeds(update(ref(db, 'rtc/m1/alice/relay'), { k3: null }));
+    await assertSucceeds(remove(ref(db, 'rtc/m1/alice/relay')));
+    await assertSucceeds(remove(ref(db, 'rtc/m1/alice/ice')));
+    await assertSucceeds(get(ref(db, 'rtc/m1/alice/offer')));
+    await assertFails(update(ref(rtdb('bob'), 'rtc/m1/alice/relay'), { k1: null }));
+  });
   it('limita la longitud del id de partida', async () => {
     await assertSucceeds(set(ref(rtdb('alice'), `rtc/${'m'.repeat(40)}/alice/offer`), 'x'));
     await assertFails(set(ref(rtdb('alice'), `rtc/${'m'.repeat(41)}/alice/offer`), 'x'));

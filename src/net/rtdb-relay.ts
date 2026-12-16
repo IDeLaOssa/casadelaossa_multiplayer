@@ -2,12 +2,14 @@ import {
   get,
   onChildAdded,
   onDisconnect,
+  onValue,
   orderByKey,
   push,
   query,
   ref,
   remove,
   startAfter,
+  update,
   type DatabaseReference,
 } from 'firebase/database'
 import { getDefaultFirebase, type FirebaseHandles } from '../core/firebase'
@@ -42,6 +44,7 @@ export function createRelay(
 
   const oppRelay = ref(fb.rtdb, `${RTC_ROOT}/${matchId}/${oppUid}/relay`)
   const myNode = ref(fb.rtdb, `${RTC_ROOT}/${matchId}/${myUid}`)
+  const myIce = ref(fb.rtdb, `${RTC_ROOT}/${matchId}/${myUid}/ice`)
   let unsub: (() => void) | null = null
 
   const deliver = (raw: unknown): void => {
@@ -64,7 +67,15 @@ export function createRelay(
 
   // Restos de una carga anterior: se borran solo los del relé (la señalización vive al lado).
   void remove(myRelay).catch((e) => console.error('relé: no se pudo limpiar restos', e))
-  void onDisconnect(myNode).remove().catch((e) => console.error('relé: no se pudo registrar onDisconnect', e))
+  // Al caerse la conexión se borran el relé y los ICE, pero no offer ni answer:
+  // un corte breve no debe tirar un P2P sano. El servidor olvida los onDisconnect
+  // al ejecutarlos, así que se registran de nuevo en cada reconexión.
+  const unConnected = onValue(ref(fb.rtdb, '.info/connected'), (snap) => {
+    if (closed || snap.val() !== true) return
+    for (const r of [myRelay, myIce]) {
+      void onDisconnect(r).remove().catch((e) => console.error('relé: no se pudo registrar onDisconnect', e))
+    }
+  })
 
   // Solo se entregan los mensajes posteriores a la suscripción: se averigua la
   // clave máxima ya existente y se escucha a partir de ella.
@@ -85,15 +96,17 @@ export function createRelay(
     )
   })()
 
+  // Poda: todas las entradas caducadas en un solo update con nulls.
   const prune = (): void => {
     const limit = Date.now() - PRUNE_AGE_MS
-    while (sent.length && sent[0].at < limit) {
-      const entry = sent.shift()!
-      void remove(ref(fb.rtdb, `${RTC_ROOT}/${matchId}/${myUid}/relay/${entry.key}`)).catch((e) => {
-        console.error('relé: no se pudo podar', e)
-        if (!closed) sent.unshift(entry)
-      })
-    }
+    let n = 0
+    while (n < sent.length && sent[n].at < limit) n++
+    if (n === 0) return
+    const batch = sent.splice(0, n)
+    void update(myRelay, Object.fromEntries(batch.map((e) => [e.key, null]))).catch((e) => {
+      console.error('relé: no se pudo podar', e)
+      if (!closed) sent.unshift(...batch)
+    })
   }
   const timer = setInterval(prune, PRUNE_EVERY_MS)
 
@@ -113,11 +126,12 @@ export function createRelay(
       closed = true
       clearInterval(timer)
       unsub?.()
+      unConnected()
       listeners.clear()
       sent.length = 0
       try {
         await remove(myNode)
-        await onDisconnect(myNode).cancel()
+        await Promise.all([onDisconnect(myRelay).cancel(), onDisconnect(myIce).cancel()])
       } catch (e) {
         console.error('relé: no se pudo borrar el nodo propio', e)
       }
