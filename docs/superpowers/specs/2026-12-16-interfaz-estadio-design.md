@@ -132,7 +132,7 @@ Sustituye a la pantalla actual.
   - nombres, ELO de cada uno en ese juego y el icono del juego;
   - un «VS» que palpita en el centro y la cuenta atrás 3-2-1-¡YA!
 - **Duración:** unos 3,5 s en total.
-- **Cuándo no aparece:** al reanudar una partida tras recargar, ni en partidas ya terminadas. *Decisión de Claude:* se recuerda por partida en `sessionStorage`.
+- **Cuándo no aparece:** al reanudar una partida tras recargar, ni en partidas ya terminadas. *Decisión de Claude:* solo aparece si la partida se creó hace menos de 20 s y no está marcada como vista en `sessionStorage`. Así, una pestaña nueva a mitad de partida no la repite.
 - **Reloj del ajedrez:** el juego se monta **después** de la cuenta atrás, para que no corra mientras dura. *Decisión de Claude:* los dos jugadores la ven a la vez, pero su final no se sincroniza entre ellos. Un desfase de unos cientos de milisegundos es aceptable, porque el reloj del ajedrez solo cuenta el tiempo de cada jugada.
 - **Movimiento reducido:** con `prefers-reduced-motion`, una tarjeta VS estática durante 1,5 s.
 
@@ -153,9 +153,7 @@ Sustituye a la pantalla actual.
   - las **rachas de 3 o más** victorias activas: «PABLO, RACHA DE 4 VICTORIAS».
 - **Cuándo se oculta:** si no hay nada que mostrar.
 - **Movimiento reducido:** el rótulo no se mueve y muestra el elemento más reciente.
-- **Datos:**
-  - Se consultan las partidas ordenadas por `finishedAt` descendente con un límite de unas 30, y se filtra `status == 'applied'` en el cliente. Así no hace falta índice compuesto.
-  - Las rachas se calculan a partir de esas mismas partidas. *Decisión de Claude:* una racha que empezó antes de esas 30 partidas puede salir más corta de lo real; con 10 amigos, es aceptable.
+- **Datos:** salen de `watchRecentMatches`, la consulta descrita en la sección 7.
 
 ### 6.9 Avisos de reto (restyle)
 - **Reto entrante:** se muestra como un marcador negro con «RETO DE {NOMBRE} · {JUEGO}», ANA VS TÚ con el VS parpadeando y «ACEPTAR · 00:24». El comportamiento no cambia, incluido que Aceptar se desactiva si el retador se desconecta.
@@ -169,6 +167,11 @@ Sustituye a la pantalla actual.
 
 ## 7. Datos y reglas
 
+**Definiciones** (*decisiones de Claude*):
+- **Racha:** victorias seguidas del jugador **en todos los juegos juntos**, contando desde su partida aplicada más reciente. Unas tablas o una derrota la cortan. Las partidas anuladas no cuentan.
+- **Tendencia y rótulo:** salen de una sola consulta del grupo, `watchRecentMatches`. Lee las partidas con `finishedAt` de los últimos 7 días, con un filtro de rango sobre un único campo, que no necesita índice compuesto, y filtra `status == 'applied'` en el cliente. Con 10 amigos son pocas lecturas. Las rachas del rótulo se calculan con esas mismas partidas, así que una racha más vieja que 7 días puede salir más corta. Se acepta.
+- **Gráfica y últimas partidas del perfil:** salen de `listMatchesOf(uid)`, que ya existe.
+
 - **Documento nuevo `config/menuPhoto`:** `{ data: string, updatedAt: timestamp }`, donde `data` es un JPEG en base64 (`data:image/jpeg;base64,…`).
 - **Reglas:**
   - lectura para cualquier miembro (`allowed()`);
@@ -178,7 +181,7 @@ Sustituye a la pantalla actual.
   - Todo esto con tests de reglas.
 - **Lecturas nuevas en `src/core`:**
   - `watchMenuPhoto` y `saveMenuPhoto` / `clearMenuPhoto`, en admin;
-  - `watchRecentMatches(limit)`, para el rótulo.
+  - `watchRecentMatches(sinceMs)`, para el rótulo y la tendencia.
 - **Helpers puros**, con tests unitarios:
   - racha actual de un jugador;
   - tendencia de 7 días;
@@ -186,6 +189,12 @@ Sustituye a la pantalla actual.
   - textos del rótulo;
   - índice circular del carrusel.
 - **No cambia** el modelo de partidas, retos, usuarios ni presencia.
+
+### 6.11 Cuántos toques cuesta retar (*decisiones de Claude*)
+- **Desde Amigos:** el juego ya está elegido en los chips, así que pulsar «Retar a {juego}» **envía el reto al instante**. El aviso de reto saliente permite cancelarlo durante sus 30 s.
+- **Desde el menú (pestaña Amigos) y desde un perfil:** «Retar» abre el selector de juego del flujo actual. Son dos toques.
+- **Desde Juegos:** JUGAR, luego elegir al amigo, y el reto se envía. Son dos toques.
+- **Opciones de partida:** de momento solo existe el ajedrez, con un tiempo fijo. Cuando un juego tenga opciones, las pedirá el selector de ese flujo.
 
 ## 8. Adaptación al móvil
 
@@ -212,7 +221,8 @@ Sustituye a la pantalla actual.
   - cada pantalla nueva pinta lo esencial y su botón ‹ MENÚ lleva a `#/menu`;
   - Retar dispara el flujo de reto;
   - la pantalla VS no aparece al reanudar.
-- **Tests de reglas:** `config/menuPhoto`.
+- **Tests de reglas:** `config/menuPhoto`. Se añade junto a `config/allowlist`.
+- **Foto en las pruebas:** una imagen generada durante el test. En el repositorio nunca hay una foto real: la sube el admin después de desplegar.
 - **Prueba de punta a punta** con Playwright y emuladores:
   - menú, Juegos, reto, VS, mate del loco, resultado con contador y rótulo con la partida;
   - capturas de escritorio y móvil de cada pantalla para la revisión.
