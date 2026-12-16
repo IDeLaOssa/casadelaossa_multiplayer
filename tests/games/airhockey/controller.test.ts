@@ -109,6 +109,53 @@ describe('startAirHockey: anfitrión', () => {
     expect(host.last().mySide).toBe('host')
   })
 
+  it('las instantáneas van sin velocidades y con coordenadas a 1 decimal', () => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    const w = initialWorld()
+    w.pauseMs = 0
+    w.puck.vx = 333.333
+    w.puck.vy = -77.777
+    start(host, clock, w)
+    pair.inject('guest', { t: 'hi' })
+    clock.advance(500)
+    const snaps = ofType(host.sent, 'snap')
+    expect(snaps.length).toBeGreaterThan(5)
+    const oneDecimal = (v: number) => Math.abs(v * 10 - Math.round(v * 10)) < 1e-9
+    for (const s of snaps) {
+      const bodies = [s.puck, (s.mallets as Record<string, unknown>).host, (s.mallets as Record<string, unknown>).guest] as Record<string, number>[]
+      for (const b of bodies) {
+        expect(Object.keys(b).sort()).toEqual(['x', 'y'])
+        expect(oneDecimal(b.x) && oneDecimal(b.y)).toBe(true)
+      }
+    }
+  })
+
+  it('descarta una entrada con seq menor o igual al último aplicado', () => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    start(host, clock)
+    pair.inject('guest', { t: 'in', x: 100, y: 200, seq: 10 })
+    clock.advance(500)
+    pair.inject('guest', { t: 'in', x: 400, y: 300, seq: 9 }) // antigua, llega tarde
+    pair.inject('guest', { t: 'in', x: 400, y: 300, seq: 10 }) // repetida
+    clock.advance(500)
+    expect(host.last().world.mallets.guest.x).toBeCloseTo(100)
+    pair.inject('guest', { t: 'in', x: 400, y: 300, seq: 11 })
+    clock.advance(500)
+    expect(host.last().world.mallets.guest.x).toBeCloseTo(400)
+  })
+
+  it('el invitado numera sus entradas con un seq creciente', () => {
+    const clock = fakeClock()
+    const { guest } = setup()
+    start(guest, clock)
+    clock.advance(500)
+    const seqs = ofType(guest.sent, 'in').map((m) => m.seq as number)
+    expect(seqs.length).toBeGreaterThan(5)
+    for (let i = 1; i < seqs.length; i++) expect(seqs[i]).toBeGreaterThan(seqs[i - 1])
+  })
+
   it('el objetivo que manda el invitado mueve su mazo en el mundo del anfitrión', () => {
     const clock = fakeClock()
     const { host, guest } = setup()
@@ -133,7 +180,7 @@ describe('startAirHockey: anfitrión', () => {
     expect(ins.length).toBeGreaterThan(0)
     for (const m of ins) expect(m.y as number).toBeLessThanOrEqual(MID - MALLET_R)
     // …y el anfitrión vuelve a recortar lo que llega, aunque sea un mensaje manipulado.
-    pair.inject('guest', { t: 'in', x: TABLE_W / 2, y: TABLE_H })
+    pair.inject('guest', { t: 'in', x: TABLE_W / 2, y: TABLE_H, seq: 1e12 })
     for (let i = 0; i < 60; i++) {
       clock.advance(TICK)
       expect(host.last().world.mallets.guest.y).toBeLessThanOrEqual(MID - MALLET_R + 1e-9)
@@ -147,8 +194,9 @@ describe('startAirHockey: anfitrión', () => {
     pair.inject('guest', { t: 'hi' })
     clock.advance(5) // desfase entre el tick y las entradas
     let x = 60
-    pair.inject('guest', { t: 'in', x, y: 200 })
-    clock.every(1000 / 30, () => pair.inject('guest', { t: 'in', x, y: 200 }))
+    let seq = 0
+    pair.inject('guest', { t: 'in', x, y: 200, seq: ++seq })
+    clock.every(1000 / 30, () => pair.inject('guest', { t: 'in', x, y: 200, seq: ++seq }))
     clock.advance(500) // el mazo llega a x = 60
     expect(host.last().world.mallets.guest.x).toBeCloseTo(60)
     clock.every(1000 / 30, () => (x += 20)) // 600 u/s: 10 u por tick
@@ -375,7 +423,7 @@ describe('startAirHockey: reenvío del final', () => {
     const n0 = overSnaps(host)
     pair.inject('guest', { t: 'hi' })
     expect(overSnaps(host)).toBe(n0 + 1)
-    pair.inject('guest', { t: 'in', x: 100, y: 100 })
+    pair.inject('guest', { t: 'in', x: 100, y: 100, seq: 1 })
     expect(overSnaps(host)).toBe(n0 + 2)
   })
 })
@@ -437,7 +485,7 @@ describe('startAirHockey: stop', () => {
     const views = guest.views.length
     const over = { t: 'snap', ...initialWorld(), tick: 9999, over: 'host' }
     pair.inject('host', over)
-    pair.inject('guest', { t: 'in', x: 1, y: 1 })
+    pair.inject('guest', { t: 'in', x: 1, y: 1, seq: 1 })
     clock.advance(1000)
     expect(guest.views.length).toBe(views)
     expect(guest.finish).not.toHaveBeenCalled()

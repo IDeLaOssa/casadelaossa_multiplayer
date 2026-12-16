@@ -2,7 +2,7 @@ import type { MatchSession } from '../../core/contracts'
 import { TICK_HZ } from './config'
 import { createSnapBuffer } from './interp'
 import { clampToHalf, initialWorld, step, type Side, type Vec, type World } from './physics'
-import { parseMsg, type AhMsg } from './protocol'
+import { parseMsg, snapWire, type AhMsg } from './protocol'
 
 export type View = { world: World; mySide: Side; waiting: boolean; transport: 'p2p' | 'relay' | 'store' }
 
@@ -100,6 +100,8 @@ export function startAirHockey(
     // Objetivo del invitado: se recorre de `from` a `to` en `span` ms desde `at`,
     // para que su mazo no avance a saltos cuando las entradas llegan a 30 Hz.
     let guestMove: { from: Vec; to: Vec; at: number; span: number } | null = null
+    /** Último `seq` de entrada aplicado: una entrada atrasada o repetida se descarta. */
+    let lastSeq = -1
 
     const guestTarget = (now: number): Vec => {
       if (!guestMove) return { x: world.mallets.guest.x, y: world.mallets.guest.y }
@@ -108,7 +110,7 @@ export function startAirHockey(
       return { x: from.x + (to.x - from.x) * f, y: from.y + (to.y - from.y) * f }
     }
 
-    const snap = () => send({ t: 'snap', ...world })
+    const snap = () => send(snapWire(world))
 
     const cancelTick = clock.every(TICK_MS, () => {
       const now = clock.now()
@@ -153,7 +155,8 @@ export function startAirHockey(
           if (msg.t === 'in' || msg.t === 'hi') snap()
           return
         }
-        if (msg.t !== 'in') return
+        if (msg.t !== 'in' || msg.seq <= lastSeq) return
+        lastSeq = msg.seq
         const now = clock.now()
         const to = clampToHalf('guest', msg)
         const span = guestMove
@@ -167,12 +170,15 @@ export function startAirHockey(
   function guestRole() {
     const buffer = createSnapBuffer()
     let frames = 0
+    // Empieza en la hora de pared: tras recargar, el invitado sigue por encima de lo
+    // que ya vio el anfitrión (manda unas 30 entradas/s, menos que 1000 ms/s).
+    let seq = Date.now()
     let overSnap: { snap: World; at: number } | null = null
 
     cancels.push(
       clock.every(TICK_MS, () => {
         const target = clampToHalf('guest', aim())
-        if (isReady && ++frames % INPUT_EVERY[transport()] === 0) send({ t: 'in', x: target.x, y: target.y })
+        if (isReady && ++frames % INPUT_EVERY[transport()] === 0) send({ t: 'in', x: target.x, y: target.y, seq: ++seq })
         const now = clock.now()
         const s = buffer.sample(now)
         // Se termina al dibujar el final (así se ve el último gol) o, como tope, al

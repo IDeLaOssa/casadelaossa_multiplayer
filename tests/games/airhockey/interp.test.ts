@@ -64,7 +64,7 @@ describe('parseMsg', () => {
   const okSnap = () => ({ t: 'snap', ...initialWorld() })
 
   it('acepta los tres tipos de mensaje', () => {
-    expect(parseMsg({ t: 'in', x: 1, y: 2 })).toEqual({ t: 'in', x: 1, y: 2 })
+    expect(parseMsg({ t: 'in', x: 1, y: 2, seq: 5 })).toEqual({ t: 'in', x: 1, y: 2, seq: 5 })
     expect(parseMsg({ t: 'hi' })).toEqual({ t: 'hi' })
     expect(parseMsg(okSnap())).toEqual(okSnap())
     expect(parseMsg({ ...okSnap(), over: 'guest' })).toMatchObject({ over: 'guest' })
@@ -74,7 +74,7 @@ describe('parseMsg', () => {
     expect(parseMsg({ t: 'in', x: NaN, y: 2 })).toBeNull()
     expect(parseMsg({ t: 'in', x: 1, y: Infinity })).toBeNull()
     const s = okSnap()
-    s.puck.vx = NaN
+    s.puck.x = NaN
     expect(parseMsg(s)).toBeNull()
     expect(parseMsg({ ...okSnap(), tick: NaN })).toBeNull()
   })
@@ -105,6 +105,18 @@ describe('parseMsg', () => {
   })
 
   it('no copia campos extra', () => {
-    expect(parseMsg({ t: 'in', x: 1, y: 2, extra: 'x' })).toEqual({ t: 'in', x: 1, y: 2 })
+    expect(parseMsg({ t: 'in', x: 1, y: 2, seq: 0, extra: 'x' })).toEqual({ t: 'in', x: 1, y: 2, seq: 0 })
+  })
+
+  it('acepta una instantánea sin velocidades (como viaja por la red) y las deja a 0', () => {
+    const wire = { ...okSnap(), puck: { x: 250.4, y: 450 }, mallets: { host: { x: 1, y: 2 }, guest: { x: 3, y: 4 } } }
+    expect(parseMsg(wire)).toMatchObject({ t: 'snap', puck: { x: 250.4, y: 450, vx: 0, vy: 0 }, mallets: { guest: { x: 3, y: 4, vx: 0, vy: 0 } } })
+  })
+
+  it("'in' necesita un seq entero no negativo", () => {
+    expect(parseMsg({ t: 'in', x: 1, y: 2 })).toBeNull()
+    expect(parseMsg({ t: 'in', x: 1, y: 2, seq: -1 })).toBeNull()
+    expect(parseMsg({ t: 'in', x: 1, y: 2, seq: 1.5 })).toBeNull()
+    expect(parseMsg({ t: 'in', x: 1, y: 2, seq: '3' })).toBeNull()
   })
 })
