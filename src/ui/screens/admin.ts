@@ -30,7 +30,7 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
         { class: 'screen screen-placeholder' },
         h('h1', {}, 'No tienes permisos'),
         h('p', { class: 'lede' }, 'Esta página es solo para el administrador.'),
-        h('p', {}, h('a', { href: '#/lobby', class: 'link' }, 'Volver al lobby')),
+        h('p', {}, h('a', { href: '#/menu', class: 'link' }, 'Volver al menú')),
       ),
     )
     return () => {}

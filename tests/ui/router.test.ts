@@ -1,19 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { navigate, onRoute, parseRoute } from '../../src/ui/router'
+import { navigate, onRoute, parseRoute, routeHash } from '../../src/ui/router'
 
 describe('parseRoute', () => {
   it('lee una ruta con parámetro', () => {
     expect(parseRoute('#/match/abc')).toEqual({ name: 'match', params: { id: 'abc' } })
   })
 
-  it('ruta desconocida → lobby', () => {
-    expect(parseRoute('#/nada/que/ver')).toEqual({ name: 'lobby', params: {} })
-    expect(parseRoute('')).toEqual({ name: 'lobby', params: {} })
-    expect(parseRoute('#/')).toEqual({ name: 'lobby', params: {} })
+  it('ruta desconocida → menú', () => {
+    expect(parseRoute('#/nada/que/ver')).toEqual({ name: 'menu', params: {} })
+    expect(parseRoute('')).toEqual({ name: 'menu', params: {} })
+    expect(parseRoute('#/')).toEqual({ name: 'menu', params: {} })
   })
 
   it('rutas sin parámetros', () => {
-    for (const name of ['login', 'avatar', 'lobby', 'admin'] as const) {
+    for (const name of ['login', 'avatar', 'menu', 'amigos', 'admin'] as const) {
       expect(parseRoute(`#/${name}`)).toEqual({ name, params: {} })
     }
   })
@@ -28,10 +28,10 @@ describe('parseRoute', () => {
     expect(parseRoute('#/rankings')).toEqual({ name: 'rankings', params: {} })
   })
 
-  it('falta un parámetro obligatorio o sobran segmentos → lobby', () => {
-    expect(parseRoute('#/match')).toEqual({ name: 'lobby', params: {} })
-    expect(parseRoute('#/match/a/b')).toEqual({ name: 'lobby', params: {} })
-    expect(parseRoute('#/lobby/x')).toEqual({ name: 'lobby', params: {} })
+  it('falta un parámetro obligatorio o sobran segmentos → menú', () => {
+    expect(parseRoute('#/match')).toEqual({ name: 'menu', params: {} })
+    expect(parseRoute('#/match/a/b')).toEqual({ name: 'menu', params: {} })
+    expect(parseRoute('#/lobby/x')).toEqual({ name: 'menu', params: {} })
   })
 
   it('decodifica el parámetro y tolera barra final', () => {
@@ -71,8 +71,25 @@ describe('navigate / onRoute', () => {
     const cb = vi.fn()
     const off = onRoute(cb)
     off()
-    navigate('#/lobby')
+    navigate('#/menu')
     await new Promise((r) => setTimeout(r, 20))
     expect(cb).not.toHaveBeenCalled()
+  })
+})
+
+describe('rutas del menú', () => {
+  it('#/lobby redirige al menú', () => expect(parseRoute('#/lobby')).toEqual({ name: 'menu', params: {} }))
+  it('ruta desconocida o vacía → menú', () => {
+    expect(parseRoute('')).toEqual({ name: 'menu', params: {} })
+    expect(parseRoute('#/xyz').name).toBe('menu')
+  })
+  it('juegos con y sin juego', () => {
+    expect(parseRoute('#/juegos')).toEqual({ name: 'juegos', params: {} })
+    expect(parseRoute('#/juegos/chess')).toEqual({ name: 'juegos', params: { game: 'chess' } })
+  })
+  it('amigos', () => expect(parseRoute('#/amigos')).toEqual({ name: 'amigos', params: {} }))
+  it('routeHash de las nuevas', () => {
+    expect(routeHash('menu')).toBe('#/menu')
+    expect(routeHash('juegos', { game: 'chess' })).toBe('#/juegos/chess')
   })
 })

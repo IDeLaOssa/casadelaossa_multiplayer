@@ -32,7 +32,7 @@ describe('reto enviado: caducidad y cancelación contra el servidor', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     document.body.replaceChildren()
-    window.location.hash = '#/lobby'
+    window.location.hash = '#/menu'
     h.send.mockReset().mockResolvedValue('c1')
     h.cancel.mockReset()
     h.get.mockReset()
@@ -69,7 +69,7 @@ describe('reto enviado: caducidad y cancelación contra el servidor', () => {
     vi.advanceTimersByTime(30_500)
     await flush()
     expect(document.querySelector('.challenge-final')!.textContent).toContain('no ha respondido a tiempo')
-    expect(window.location.hash).toBe('#/lobby')
+    expect(window.location.hash).toBe('#/menu')
   })
 
   it('una aceptación que llega tarde (tras el aviso de caducado) aún lleva a la partida', async () => {
@@ -109,7 +109,7 @@ describe('reto enviado: caducidad y cancelación contra el servidor', () => {
     await flush()
     expect(h.cancel).toHaveBeenCalledWith('c1')
     expect(document.querySelector('dialog')).toBeNull()
-    expect(window.location.hash).toBe('#/lobby')
+    expect(window.location.hash).toBe('#/menu')
   })
 
   it('al cerrar la pestaña (pagehide) con el reto pendiente lo retira', async () => {

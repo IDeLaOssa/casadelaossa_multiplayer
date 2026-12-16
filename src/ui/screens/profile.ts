@@ -27,7 +27,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
     if (!users) return
     const user = users.find((u) => u.uid === uid)
     if (!user) {
-      root.replaceChildren(h('h1', {}, 'Jugador no encontrado'), h('p', {}, h('a', { class: 'link', href: '#/lobby' }, 'Volver al lobby')))
+      root.replaceChildren(h('h1', {}, 'Jugador no encontrado'), h('p', {}, h('a', { class: 'link', href: '#/menu' }, 'Volver al menú')))
       return
     }
     const byUid = new Map(users.map((u) => [u.uid, u]))

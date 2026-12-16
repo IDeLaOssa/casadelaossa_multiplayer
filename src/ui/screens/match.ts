@@ -105,7 +105,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     const module = getGame(m.game)
     if (!me || !opp || !m.players.includes(uid)) {
       status.textContent = 'No juegas en esta partida.'
-      status.append(' ', h('a', { class: 'link', href: '#/lobby' }, 'Volver al lobby'))
+      status.append(' ', h('a', { class: 'link', href: '#/menu' }, 'Volver al menú'))
       return
     }
     if (!module) {

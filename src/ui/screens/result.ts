@@ -19,7 +19,7 @@ export function render(container: HTMLElement, params: ResultParams): Cleanup {
   const sub = h('p', { class: 'lede result-sub', role: 'status', 'aria-live': 'polite' }, 'Cargando…')
   const players = h('div', { class: 'result-players' })
   const rematch = h('button', { class: 'btn btn-primary', type: 'button', hidden: true }, 'Revancha')
-  const back = h('a', { class: 'btn btn-ghost', href: '#/lobby' }, 'Volver')
+  const back = h('a', { class: 'btn btn-ghost', href: '#/menu' }, 'Volver')
   const card = h('section', { class: 'result-card' }, title, sub, players, h('div', { class: 'row-actions' }, rematch, back))
   container.replaceChildren(h('main', { class: 'screen screen-result' }, card))
 

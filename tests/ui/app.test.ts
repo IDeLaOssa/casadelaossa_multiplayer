@@ -122,15 +122,75 @@ describe('startApp', () => {
     expect(h.ensureUserDoc).toHaveBeenCalledTimes(1)
   })
 
-  it('tras entrar pinta el lobby, la navegación y el hueco de avisos de retos', async () => {
+  it('tras entrar pinta el menú (de momento el lobby) y el hueco de avisos de retos', async () => {
     h.ensureUserDoc.mockResolvedValue({ uid: 'u1', name: 'Ana', photoURL: null, avatar })
     startApp(root)
-    emit({ ...ready, isAdmin: true })
+    emit(ready)
     await flush()
     await flush()
+    expect(window.location.hash).toBe('#/menu')
     expect(root.querySelector('.screen-lobby')).not.toBeNull()
-    expect([...root.querySelectorAll('.nav-link')].map((a) => a.textContent)).toEqual(['Lobby', 'Rankings', 'Perfil', 'Admin'])
     expect(root.querySelector('.toasts')).not.toBeNull()
+  })
+
+  const enter = async (user: Record<string, unknown> = {}, session: SessionState = ready): Promise<void> => {
+    h.ensureUserDoc.mockResolvedValue({ uid: 'u1', name: 'Ana', photoURL: null, avatar, ...user })
+    startApp(root)
+    emit(session)
+    await flush()
+    await flush()
+  }
+  const go = async (hash: string): Promise<void> => {
+    window.location.hash = hash
+    await new Promise((r) => setTimeout(r, 10))
+  }
+
+  it('en #/menu la cabecera no tiene .btn-back', async () => {
+    await enter()
+    expect(root.querySelector('.app-header .btn-back')).toBeNull()
+  })
+
+  it('en #/rankings la cabecera tiene un .btn-back con href "#/menu"', async () => {
+    await enter()
+    await go('#/rankings')
+    const back = root.querySelector('.app-header .btn-back')!
+    expect(back.getAttribute('href')).toBe('#/menu')
+    expect(back.textContent).toBe('‹ MENÚ')
+  })
+
+  it('en #/match/x no hay .btn-back', async () => {
+    await enter()
+    await go('#/match/x')
+    expect(root.querySelector('.btn-back')).toBeNull()
+  })
+
+  it('.elo-chip muestra "NOMBRE · 1284" con rating global', async () => {
+    const rating = { elo: 1284, games: 5, wins: 3, losses: 1, draws: 1 }
+    await enter({ ratings: { chess: rating } })
+    expect(root.querySelector('.elo-chip')!.textContent).toBe('ANA · 1284')
+  })
+
+  it('.elo-chip muestra "NOMBRE · —" sin rating global', async () => {
+    await enter()
+    expect(root.querySelector('.elo-chip')!.textContent).toBe('ANA · —')
+  })
+
+  it('el enlace Admin solo aparece si isAdmin', async () => {
+    await enter()
+    expect([...root.querySelectorAll('.app-header a')].some((a) => a.textContent === 'Admin')).toBe(false)
+    root.replaceChildren()
+    h.listeners.length = 0
+    await enter({}, { ...ready, isAdmin: true })
+    expect([...root.querySelectorAll('.app-header a')].some((a) => a.textContent === 'Admin')).toBe(true)
+  })
+
+  it('el botón Salir cierra sesión', async () => {
+    h.signOutUser.mockResolvedValue(undefined)
+    await enter()
+    const out = [...root.querySelectorAll<HTMLButtonElement>('.app-header button')].find((b) => b.textContent === 'Salir')!
+    out.click()
+    await flush()
+    expect(h.signOutUser).toHaveBeenCalledTimes(1)
   })
 
   it('el aviso de partida en curso aparece en vivo fuera de la partida y se oculta dentro', async () => {
@@ -148,7 +208,7 @@ describe('startApp', () => {
     await new Promise((r) => setTimeout(r, 10))
     expect(bar.hidden).toBe(true)
     for (const cb of [...h.active]) cb([])
-    window.location.hash = '#/lobby'
+    window.location.hash = '#/menu'
     await new Promise((r) => setTimeout(r, 10))
     expect(bar.hidden).toBe(true)
   })
@@ -177,7 +237,7 @@ describe('startApp', () => {
     await flush()
     await flush()
     expect(h.startPresence).toHaveBeenCalledTimes(1)
-    const out = root.querySelector<HTMLButtonElement>('.app-header button')!
+    const out = [...root.querySelectorAll<HTMLButtonElement>('.app-header button')].find((b) => b.textContent === 'Salir')!
     out.click()
     await flush()
     expect(h.stopPresence).toHaveBeenCalledTimes(1)

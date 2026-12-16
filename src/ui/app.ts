@@ -3,9 +3,11 @@ import { concedePendingAbandons, resumeActiveMatch } from '../core/matches'
 import { startPresence } from '../core/presence'
 import type { UserDoc } from '../core/types'
 import { ensureUserDoc, saveAvatar } from '../core/users'
+import { globalRating } from '../core/elo'
 import { closeAllModals } from './components/modal'
 import { h, type Cleanup } from './dom'
 import { currentRoute, navigate, onRoute, routeHash, type Route } from './router'
+import { backToMenu } from './components/back-button'
 import { mountActiveMatchBanner, type BannerHandle } from './components/active-match-banner'
 import { mountChallengeToasts, type ToastHandle } from './components/challenge-toast'
 import * as admin from './screens/admin'
@@ -23,7 +25,7 @@ import * as sessionError from './screens/session-error'
 type Ready = Extract<SessionState, { status: 'ready' }>
 
 /** Rutas que se conservan al recargar (si no hay partida activa a la que volver). */
-const KEEP_ON_BOOT: ReadonlySet<Route['name']> = new Set(['lobby', 'result', 'rankings', 'profile', 'admin'])
+const KEEP_ON_BOOT: ReadonlySet<Route['name']> = new Set(['menu', 'juegos', 'amigos', 'result', 'rankings', 'profile', 'admin'])
 
 /**
  * Arranca la web: escucha la sesión, monta el marco (cabecera con el usuario)
@@ -31,27 +33,22 @@ const KEEP_ON_BOOT: ReadonlySet<Route['name']> = new Set(['lobby', 'result', 'ra
  */
 export function startApp(root: HTMLElement): void {
   // ---- marco ----
-  const userName = h('span', { class: 'user-name' })
-  const userPic = h('span', { class: 'user-pic', 'aria-hidden': 'true' })
-  const signOutBtn = h('button', { class: 'btn btn-small btn-ghost', type: 'button' }, 'Cerrar sesión')
-  const nav = h('nav', { class: 'app-nav', 'aria-label': 'Principal' })
+  const backSlot = h('span', { class: 'back-slot' })
+  const eloChip = h('span', { class: 'elo-chip' })
+  const adminSlot = h('span', { class: 'admin-slot' })
+  const signOutBtn = h('button', { class: 'btn btn-small btn-ghost', type: 'button' }, 'Salir')
   const header = h(
     'header',
     { class: 'app-header', hidden: true },
-    h('a', { class: 'brand', href: '#/lobby' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, 'O'), h('span', { class: 'brand-name' }, 'Casa de la Ossa')),
-    nav,
-    h('div', { class: 'user-chip' }, userPic, userName, signOutBtn),
+    backSlot,
+    h('a', { class: 'brand', href: '#/menu' }, 'CASA DE LA ', h('span', { class: 'brand-accent' }, 'OSSA')),
+    eloChip,
+    adminSlot,
+    signOutBtn,
   )
-  const paintNav = (s: Ready, r: Route): void => {
-    const link = (label: string, href: string, active: boolean): HTMLElement =>
-      h('a', { class: `nav-link${active ? ' is-active' : ''}`, href, 'aria-current': active ? 'page' : null }, label)
-    const links = [
-      link('Lobby', '#/lobby', r.name === 'lobby'),
-      link('Rankings', routeHash('rankings'), r.name === 'rankings'),
-      link('Perfil', routeHash('profile', { uid: s.uid }), r.name === 'profile' && r.params.uid === s.uid),
-    ]
-    if (s.isAdmin) links.push(link('Admin', '#/admin', r.name === 'admin'))
-    nav.replaceChildren(...links)
+  const paintHeader = (s: Ready, r: Route): void => {
+    backSlot.replaceChildren(...(r.name === 'menu' || r.name === 'match' ? [] : [backToMenu()]))
+    adminSlot.replaceChildren(...(s.isAdmin ? [h('a', { class: 'nav-link', href: '#/admin' }, 'Admin')] : []))
   }
   const outlet = h('div', { class: 'app-outlet' })
   root.replaceChildren(header, outlet)
@@ -72,12 +69,8 @@ export function startApp(root: HTMLElement): void {
   const setUser = (u: UserDoc | null): void => {
     header.hidden = !u
     if (!u) return
-    userName.textContent = u.name
-    userPic.replaceChildren(
-      u.photoURL
-        ? h('img', { src: u.photoURL, alt: '', width: 32, height: 32, referrerpolicy: 'no-referrer' })
-        : (u.name.trim()[0] ?? '?').toUpperCase(),
-    )
+    const elo = globalRating(u.ratings ?? {})
+    eloChip.textContent = `${u.name.toUpperCase()} · ${elo ?? '—'}`
   }
 
   // ---- sesión ----
@@ -129,15 +122,18 @@ export function startApp(root: HTMLElement): void {
   const renderRoute = (r: Route): void => {
     const s = session
     if (!s) return
-    paintNav(s, r)
+    paintHeader(s, r)
     toasts?.setHidden(r.name === 'match')
     activeBanner?.setRoute(r)
     switch (r.name) {
       case 'login':
       case 'avatar':
-        navigate('#/lobby', { replace: true })
+        navigate('#/menu', { replace: true })
         return
-      case 'lobby':
+      case 'menu':
+      case 'juegos':
+      case 'amigos':
+        // Provisional: las pantallas propias llegan en tareas posteriores.
         show((c) => lobby.render(c, { uid: s.uid }))
         return
       case 'match':
@@ -212,7 +208,7 @@ export function startApp(root: HTMLElement): void {
         ? routeHash('match', { id: matchId })
         : KEEP_ON_BOOT.has(r.name)
           ? routeHash(r.name, r.params)
-          : '#/lobby'
+          : '#/menu'
       navigate(target, { replace: true })
     } catch (err) {
       if (stale()) return
