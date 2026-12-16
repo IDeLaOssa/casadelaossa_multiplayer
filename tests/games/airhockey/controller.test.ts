@@ -434,7 +434,7 @@ describe('startAirHockey: el invitado termina al mostrar el final', () => {
     w.tick = tick
     w.score = over ? { host: 7, guest: 3 } : { host: 6, guest: 3 }
     w.over = over
-    return { t: 'snap', ...w }
+    return { t: 'snap', epoch: 'e1', ...w }
   }
 
   it('llama a finish cuando la instantánea con over se dibuja, tras el retardo de interpolación', () => {
@@ -472,6 +472,122 @@ describe('startAirHockey: el invitado termina al mostrar el final', () => {
   })
 })
 
+describe('startAirHockey: recarga del anfitrión', () => {
+  const midGame = () => {
+    const w = initialWorld()
+    w.pauseMs = 0
+    w.tick = 5000
+    w.score = { host: 2, guest: 1 }
+    return w
+  }
+
+  it('el invitado sigue viendo instantáneas del anfitrión recargado y se conserva el marcador', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    const h1 = start(host, clock, midGame())
+    start(guest, clock)
+    clock.advance(1000)
+    expect(guest.last().world.score).toEqual({ host: 2, guest: 1 })
+    const epochs1 = new Set(ofType(host.sent, 'snap').map((s) => s.epoch))
+    expect(epochs1.size).toBe(1)
+    // Recarga: el controlador viejo se para y arranca uno nuevo desde initialWorld().
+    h1.stop()
+    host.sent.length = 0
+    start(host, clock)
+    clock.advance(2000)
+    const epochs2 = new Set(ofType(host.sent, 'snap').map((s) => s.epoch))
+    expect(epochs2.size).toBe(1)
+    expect([...epochs2][0]).not.toBe([...epochs1][0])
+    expect(ofType(guest.sent, 'resume')[0]).toMatchObject({ score: { host: 2, guest: 1 } })
+    expect(host.last().world.score).toEqual({ host: 2, guest: 1 })
+    // El invitado no se ha quedado congelado: su mundo sigue las instantáneas nuevas.
+    const t1 = guest.last().world.tick
+    expect(guest.last().world.score).toEqual({ host: 2, guest: 1 })
+    clock.advance(500)
+    expect(guest.last().world.tick).toBeGreaterThan(t1)
+    expect(guest.last().world.tick).toBeLessThan(5000)
+  })
+
+  it('al adoptar el marcador coloca el disco en el centro con la pausa de salida', () => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    const w = initialWorld()
+    w.pauseMs = 0
+    w.puck = { x: 100, y: 600, vx: 0, vy: 0 }
+    start(host, clock, w)
+    pair.inject('guest', { t: 'hi' })
+    clock.advance(100)
+    pair.inject('guest', { t: 'resume', score: { host: 3, guest: 4 } })
+    clock.advance(TICK + 1)
+    const v = host.last().world
+    expect(v.score).toEqual({ host: 3, guest: 4 })
+    expect(v.puck).toMatchObject({ x: TABLE_W / 2, y: TABLE_H / 2, vx: 0, vy: 0 })
+    expect(v.pauseMs).toBeGreaterThan(START_PAUSE_MS - 3 * TICK)
+  })
+
+  it.each([
+    ['un gol de más', { host: 7, guest: 0 }],
+    ['no enteros', { host: 1.5, guest: 0 }],
+    ['negativos', { host: -1, guest: 0 }],
+  ])('ignora un resume inválido (%s)', (_n, score) => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    start(host, clock)
+    pair.inject('guest', { t: 'hi' })
+    clock.advance(100)
+    pair.inject('guest', { t: 'resume', score })
+    clock.advance(100)
+    expect(host.last().world.score).toEqual({ host: 0, guest: 0 })
+  })
+
+  it('ignora un resume que llega pasados 15 s', () => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    start(host, clock)
+    clock.advance(15_000)
+    pair.inject('guest', { t: 'resume', score: { host: 2, guest: 1 } })
+    clock.advance(100)
+    expect(host.last().world.score).toEqual({ host: 0, guest: 0 })
+  })
+
+  it('ignora un resume si ya ha habido goles desde que arrancó', () => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    const w = initialWorld()
+    w.pauseMs = 0
+    w.puck = { x: TABLE_W / 2, y: 40, vx: 0, vy: -1200 }
+    w.mallets.guest = { x: MALLET_R, y: MALLET_R, vx: 0, vy: 0 }
+    start(host, clock, w)
+    pair.inject('guest', { t: 'hi' })
+    clock.advance(500)
+    expect(host.last().world.score).toEqual({ host: 1, guest: 0 })
+    pair.inject('guest', { t: 'resume', score: { host: 3, guest: 3 } })
+    clock.advance(100)
+    expect(host.last().world.score).toEqual({ host: 1, guest: 0 })
+  })
+
+  it('una instantánea tardía del epoch anterior no vuelve a cambiar de epoch', () => {
+    const clock = fakeClock()
+    const { pair, guest } = setup()
+    start(guest, clock)
+    const snapOf = (epoch: string, tick: number, host: number) => {
+      const w = initialWorld()
+      w.tick = tick
+      w.score = { host, guest: 0 }
+      return { t: 'snap', epoch, ...w }
+    }
+    pair.inject('host', snapOf('viejo', 900, 3))
+    clock.advance(200)
+    pair.inject('host', snapOf('nuevo', 1, 0))
+    expect(ofType(guest.sent, 'resume')).toHaveLength(1)
+    pair.inject('host', snapOf('viejo', 901, 3))
+    pair.inject('host', snapOf('nuevo', 2, 0))
+    clock.advance(300)
+    expect(ofType(guest.sent, 'resume')).toHaveLength(1)
+    expect(guest.last().world.tick).toBe(2)
+  })
+})
+
 describe('startAirHockey: stop', () => {
   it('cancela los temporizadores y los oyentes', () => {
     const clock = fakeClock()
@@ -483,7 +599,7 @@ describe('startAirHockey: stop', () => {
     g.stop()
     expect(clock.pending()).toBe(0)
     const views = guest.views.length
-    const over = { t: 'snap', ...initialWorld(), tick: 9999, over: 'host' }
+    const over = { t: 'snap', epoch: 'e1', ...initialWorld(), tick: 9999, over: 'host' }
     pair.inject('host', over)
     pair.inject('guest', { t: 'in', x: 1, y: 1, seq: 1 })
     clock.advance(1000)

@@ -10,6 +10,8 @@ export type AhMsg =
    */
   | {
       t: 'snap'
+      /** Distinto en cada arranque del anfitrión: si cambia, el anfitrión ha recargado. */
+      epoch: string
       tick: number
       puck: Body
       mallets: Record<Side, Body>
@@ -19,6 +21,8 @@ export type AhMsg =
     }
   /** Latido o saludo, cada 1000 ms en los dos sentidos. */
   | { t: 'hi' }
+  /** El invitado ha visto un epoch nuevo: pide al anfitrión recargado que siga con este marcador. */
+  | { t: 'resume'; score: Record<Side, number> }
 
 type Obj = Record<string, unknown>
 
@@ -26,6 +30,9 @@ const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null
 const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
 
 const seqOk = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 0
+const goalsOk = (x: unknown): number | null => (Number.isInteger(x) && (x as number) >= 0 ? (x as number) : null)
+const EPOCH_MAX = 32
+const epochOk = (x: unknown): x is string => typeof x === 'string' && x.length > 0 && x.length <= EPOCH_MAX
 
 /** El invitado solo dibuja posiciones: las velocidades no viajan. */
 function parseBody(x: unknown): Body | null {
@@ -37,9 +44,10 @@ const r1 = (v: number) => Math.round(v * 10) / 10
 const wireBody = (b: Body) => ({ x: r1(b.x), y: r1(b.y) })
 
 /** Forma en la red de una instantánea del mundo: sin velocidades y con coordenadas a 1 decimal. */
-export function snapWire(w: World): Record<string, unknown> {
+export function snapWire(w: World, epoch: string): Record<string, unknown> {
   return {
     t: 'snap',
+    epoch,
     tick: w.tick,
     puck: wireBody(w.puck),
     mallets: { host: wireBody(w.mallets.host), guest: wireBody(w.mallets.guest) },
@@ -70,7 +78,12 @@ export function parseMsg(x: unknown): AhMsg | null {
       const score = parseSides(x.score, (v) => (num(v) ? v : null))
       const over = x.over === null || x.over === 'host' || x.over === 'guest' ? x.over : undefined
       if (!puck || !mallets || !score || over === undefined || !(Number.isInteger(x.tick) && (x.tick as number) >= 0) || !num(x.pauseMs)) return null
-      return { t: 'snap', tick: x.tick as number, puck, mallets, score, pauseMs: x.pauseMs, over }
+      if (!epochOk(x.epoch)) return null
+      return { t: 'snap', epoch: x.epoch, tick: x.tick as number, puck, mallets, score, pauseMs: x.pauseMs, over }
+    }
+    case 'resume': {
+      const score = parseSides(x.score, goalsOk)
+      return score ? { t: 'resume', score } : null
     }
     default:
       return null

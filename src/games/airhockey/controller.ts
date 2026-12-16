@@ -1,5 +1,5 @@
 import type { MatchSession } from '../../core/contracts'
-import { TICK_HZ } from './config'
+import { START_PAUSE_MS, TICK_HZ, winGoals } from './config'
 import { createSnapBuffer } from './interp'
 import { clampToHalf, initialWorld, step, type Side, type Vec, type World } from './physics'
 import { parseMsg, snapWire, type AhMsg } from './protocol'
@@ -25,6 +25,10 @@ const OVER_SHOW_MAX_MS = 1000
 /** Duración mínima y máxima del suavizado entre dos entradas del invitado. */
 const INPUT_SPAN_MIN_MS = TICK_MS
 const INPUT_SPAN_MAX_MS = 100
+/** Un anfitrión recién arrancado adopta el marcador del invitado ('resume') solo durante este tiempo. */
+const RESUME_WINDOW_MS = 15_000
+
+const newEpoch = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36)
 
 const defaultClock: Clock = {
   now: () => performance.now(),
@@ -94,6 +98,12 @@ export function startAirHockey(
 
   function hostRole() {
     let world = opts?.world ? structuredClone(opts.world) : initialWorld()
+    // Recarga a mitad de partida: este arranque lleva su propio epoch. El invitado
+    // lo nota, vacía su buffer y manda el marcador que veía ('resume').
+    const epoch = newEpoch()
+    const startedAt = clock.now()
+    let scoredSinceStart = false
+    let resumed = false
     let acc = 0
     let last = clock.now()
     let finalSnaps = 0
@@ -110,7 +120,19 @@ export function startAirHockey(
       return { x: from.x + (to.x - from.x) * f, y: from.y + (to.y - from.y) * f }
     }
 
-    const snap = () => send(snapWire(world))
+    const snap = () => send(snapWire(world, epoch))
+
+    /** Adopta el marcador del invitado si este mundo es recién nacido y el marcador es posible. */
+    const resume = (score: World['score']) => {
+      if (resumed || scoredSinceStart || clock.now() - startedAt >= RESUME_WINDOW_MS) return
+      const max = winGoals() - 1
+      const ok = (n: number) => Number.isInteger(n) && n >= 0 && n <= max
+      if (!ok(score.host) || !ok(score.guest)) return
+      resumed = true
+      const fresh = initialWorld()
+      world = { ...world, score: { host: score.host, guest: score.guest }, puck: fresh.puck, pauseMs: START_PAUSE_MS }
+      snap()
+    }
 
     const cancelTick = clock.every(TICK_MS, () => {
       const now = clock.now()
@@ -132,7 +154,9 @@ export function startAirHockey(
         const targets = { host: clampToHalf('host', aim()), guest: guestTarget(now) }
         const every = SNAP_EVERY[transport()]
         for (let i = 0; i < n && !world.over; i++) {
-          world = step(world, targets, DT).world
+          const r = step(world, targets, DT)
+          world = r.world
+          if (r.goal) scoredSinceStart = true
           if (world.over) {
             snap()
             finalSnaps = 1
@@ -155,6 +179,7 @@ export function startAirHockey(
           if (msg.t === 'in' || msg.t === 'hi') snap()
           return
         }
+        if (msg.t === 'resume') return resume(msg.score)
         if (msg.t !== 'in' || msg.seq <= lastSeq) return
         lastSeq = msg.seq
         const now = clock.now()
@@ -168,8 +193,20 @@ export function startAirHockey(
   }
 
   function guestRole() {
-    const buffer = createSnapBuffer()
+    let buffer = createSnapBuffer()
     let frames = 0
+    /** Epoch del anfitrión en curso y los ya sustituidos (una instantánea tardía de uno viejo se ignora). */
+    let epoch: string | null = null
+    const oldEpochs = new Set<string>()
+    /** Último marcador visto, para pedir al anfitrión recargado que lo conserve. */
+    let lastScore: World['score'] | null = null
+    /** 'resume' pendiente: se repite con cada latido hasta que el anfitrión lo refleje o pasen 15 s. */
+    let resumeReq: { score: World['score']; at: number } | null = null
+    const sendResume = () => {
+      if (!resumeReq) return
+      if (clock.now() - resumeReq.at >= RESUME_WINDOW_MS) resumeReq = null
+      else send({ t: 'resume', score: resumeReq.score })
+    }
     // Empieza en la hora de pared: tras recargar, el invitado sigue por encima de lo
     // que ya vio el anfitrión (manda unas 30 entradas/s, menos que 1000 ms/s).
     let seq = Date.now()
@@ -197,10 +234,31 @@ export function startAirHockey(
     )
 
     return {
-      onHello: undefined,
+      onHello: () => {
+        if (isReady) sendResume()
+      },
       onMessage: (msg: AhMsg) => {
-        if (msg.t !== 'snap') return
-        const { t: _t, ...snap } = msg
+        if (msg.t !== 'snap' || oldEpochs.has(msg.epoch)) return
+        const { t: _t, epoch: snapEpoch, ...snap } = msg
+        if (snapEpoch !== epoch) {
+          if (epoch !== null) {
+            // El anfitrión ha recargado: sus ticks vuelven a empezar.
+            oldEpochs.add(epoch)
+            buffer = createSnapBuffer()
+            overSnap = null
+            if (lastScore && lastScore.host + lastScore.guest > 0) {
+              resumeReq = { score: lastScore, at: clock.now() }
+              sendResume()
+            }
+          }
+          epoch = snapEpoch
+        }
+        if (resumeReq) {
+          const { score } = resumeReq
+          // Adoptado, o el mundo nuevo ya tiene goles propios (no lo adoptará).
+          if ((snap.score.host === score.host && snap.score.guest === score.guest) || snap.score.host + snap.score.guest > 0) resumeReq = null
+        }
+        if (!resumeReq) lastScore = { ...snap.score }
         buffer.push(snap, clock.now())
         if (snap.over && !overSnap) overSnap = { snap, at: clock.now() }
       },

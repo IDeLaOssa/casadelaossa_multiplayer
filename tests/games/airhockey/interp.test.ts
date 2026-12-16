@@ -61,7 +61,7 @@ describe('createSnapBuffer', () => {
 })
 
 describe('parseMsg', () => {
-  const okSnap = () => ({ t: 'snap', ...initialWorld() })
+  const okSnap = () => ({ t: 'snap', epoch: 'e1', ...initialWorld() })
 
   it('acepta los tres tipos de mensaje', () => {
     expect(parseMsg({ t: 'in', x: 1, y: 2, seq: 5 })).toEqual({ t: 'in', x: 1, y: 2, seq: 5 })
@@ -111,6 +111,23 @@ describe('parseMsg', () => {
   it('acepta una instantánea sin velocidades (como viaja por la red) y las deja a 0', () => {
     const wire = { ...okSnap(), puck: { x: 250.4, y: 450 }, mallets: { host: { x: 1, y: 2 }, guest: { x: 3, y: 4 } } }
     expect(parseMsg(wire)).toMatchObject({ t: 'snap', puck: { x: 250.4, y: 450, vx: 0, vy: 0 }, mallets: { guest: { x: 3, y: 4, vx: 0, vy: 0 } } })
+  })
+
+  it("'snap' necesita un epoch de texto corto", () => {
+    const { epoch: _e, ...noEpoch } = okSnap()
+    expect(parseMsg(noEpoch)).toBeNull()
+    expect(parseMsg({ ...okSnap(), epoch: 7 })).toBeNull()
+    expect(parseMsg({ ...okSnap(), epoch: '' })).toBeNull()
+    expect(parseMsg({ ...okSnap(), epoch: 'x'.repeat(33) })).toBeNull()
+    expect(parseMsg(okSnap())).toMatchObject({ epoch: 'e1' })
+  })
+
+  it("'resume' lleva un marcador de enteros no negativos", () => {
+    expect(parseMsg({ t: 'resume', score: { host: 2, guest: 0 }, x: 1 })).toEqual({ t: 'resume', score: { host: 2, guest: 0 } })
+    expect(parseMsg({ t: 'resume', score: { host: 1.5, guest: 0 } })).toBeNull()
+    expect(parseMsg({ t: 'resume', score: { host: -1, guest: 0 } })).toBeNull()
+    expect(parseMsg({ t: 'resume', score: { host: 1 } })).toBeNull()
+    expect(parseMsg({ t: 'resume' })).toBeNull()
   })
 
   it("'in' necesita un seq entero no negativo", () => {
