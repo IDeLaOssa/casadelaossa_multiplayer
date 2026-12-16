@@ -5,6 +5,7 @@ import {
   DRIBBLE_MS,
   NO_TOUCH_MS,
   PLAYER_R,
+  PLAYER_SPEED,
   PLAYER_SPEED_BALL,
   SHOT_MAX,
   SHOT_MIN,
@@ -252,3 +253,65 @@ describe('giro con balón', () => {
   })
 })
 
+
+describe('estados de acción: casos límite', () => {
+  it('chutar durante un regate lo termina: no sigue a 1,8× sin balón', () => {
+    let w = tick(owned(), { dribble: 1 })
+    expect(w.players.host.state).toBe('dribble')
+    w = hold(w, 5, { dribble: 1, shoot: true })
+    w = tick(w, { dribble: 1, shoot: false })
+    expect(w.owner).toBeNull()
+    expect(w.players.host.state).toBe('free')
+    expect(w.players.host.stateMs).toBe(0)
+    w = hold(w, 30, { dribble: 1, mx: 0, my: -1 })
+    expect(Math.hypot(w.players.host.vx, w.players.host.vy)).toBeLessThanOrEqual(PLAYER_SPEED + 1e-6)
+  })
+
+  it('perder el balón contra el portero durante un regate lo termina', () => {
+    const w0 = owned()
+    w0.players.host = { ...w0.players.host, x: 300, y: 880, fx: 0, fy: 1 }
+    w0.ball = { x: 300, y: 880 + PLAYER_R + 12, vx: 0, vy: 0 }
+    let w = tick(w0, { dribble: 1, mx: 0, my: 1 })
+    expect(w.players.host.state).toBe('dribble')
+    w = hold(w, 10, { dribble: 1, mx: 0, my: 1 })
+    expect(w.owner).toBeNull()
+    expect(w.players.host.state).toBe('free')
+  })
+
+  it('robar con el balón suelto no hace nada al balón, pero gasta la recarga', () => {
+    const w0 = owned()
+    w0.owner = null
+    w0.ball = { x: 300, y: 300, vx: 0, vy: 0 }
+    const w = tick(w0, {}, { steal: 1 })
+    expect(w.owner).toBeNull()
+    expect(w.ball.x).toBeCloseTo(300, 6)
+    expect(w.players.guest.state).toBe('steal')
+    expect(w.players.guest.stealCd).toBeGreaterThan(0)
+  })
+
+  it('un jugador descolocado no chuta ni regatea', () => {
+    const w0 = owned()
+    w0.players.host.state = 'stunned'
+    w0.players.host.stateMs = STUN_MS
+    let w = hold(w0, 10, { shoot: true, dribble: 1 })
+    expect(w.owner).toBe('host')
+    expect(w.players.host.state).toBe('stunned')
+    expect(w.players.host.charging).toBe(false)
+    expect(w.players.host.charge).toBe(0)
+    expect(w.players.host.dribbleCd).toBe(0)
+    w = tick(w, { shoot: false, dribble: 1 })
+    expect(w.owner).toBe('host')
+  })
+
+  it('un jugador descolocado no recoge el balón suelto', () => {
+    const w0 = owned()
+    w0.owner = null
+    w0.ball = { x: 300, y: 700 - 15, vx: 0, vy: 0 }
+    w0.players.host.state = 'stunned'
+    w0.players.host.stateMs = STUN_MS
+    let w = hold(w0, 10)
+    expect(w.owner).toBeNull()
+    w = hold(w, Math.ceil(STUN_MS / MS), {})
+    expect(w.owner).toBe('host')
+  })
+})

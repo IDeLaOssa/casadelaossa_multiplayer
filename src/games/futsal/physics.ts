@@ -428,6 +428,7 @@ function releaseAtKeeper(w: World): boolean {
     w.noTouch[holder] = NO_TOUCH_MS
     p.charging = false
     p.charge = 0
+    endDribble(p)
     collideCircle(w.ball, o, KEEPER_E)
     collideWalls(w.ball)
     return true
@@ -502,6 +503,15 @@ function kick(w: World, side: Side) {
   w.noTouch[side] = NO_TOUCH_MS
   p.charge = 0
   p.charging = false
+  endDribble(p)
+}
+
+/** Un regate no sobrevive a la posesión: sin balón no se corre a velocidad de regate. */
+function endDribble(p: Player) {
+  if (p.state === 'dribble') {
+    p.state = 'free'
+    p.stateMs = 0
+  }
 }
 
 /** Robos en curso: quita el balón al poseedor, o descoloca al defensor si éste regatea. */
@@ -594,7 +604,7 @@ export function step(
       for (const s of SIDES) {
         const p = next.players[s]
         const d = Math.hypot(next.ball.x - p.x, next.ball.y - p.y)
-        if (next.noTouch[s] <= 0 && d < PLAYER_R + BALL_R && d < bestD) {
+        if (next.noTouch[s] <= 0 && p.state !== 'stunned' && d < PLAYER_R + BALL_R && d < bestD) {
           best = s
           bestD = d
         }
