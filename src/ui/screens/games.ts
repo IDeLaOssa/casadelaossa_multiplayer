@@ -14,7 +14,12 @@ import { sortFriends } from '../friends'
 import { navigate, routeHash } from '../router'
 import { wrapIndex } from '../stats'
 
-export type GamesParams = { uid: string; game?: string }
+export type GamesParams = {
+  uid: string
+  game?: string
+  /** Se llama justo antes de que el carrusel ponga el juego en el hash. */
+  onGame?: (game: string) => void
+}
 
 /** Desplazamiento horizontal mínimo (px) para que un gesto cuente como deslizar. */
 const SWIPE_MIN = 50
@@ -159,6 +164,7 @@ export function render(container: HTMLElement, params: GamesParams): Cleanup {
     live.textContent = GAME_CATALOG[sel].name
     paintCard(true)
     paintThumbs()
+    params.onGame?.(GAME_CATALOG[sel].id)
     navigate(routeHash('juegos', { game: GAME_CATALOG[sel].id }), { replace: true })
   }
 

@@ -150,6 +150,20 @@ describe('startApp', () => {
     await new Promise((r) => setTimeout(r, 10))
   }
 
+  it('Juegos: el cambio de juego del propio carrusel no remonta, pero un hash escrito a mano con otro juego sí', async () => {
+    await enter()
+    await go('#/juegos/chess')
+    const screen = root.querySelector('.screen-games')!
+    expect(screen).not.toBeNull()
+    screen.querySelector<HTMLButtonElement>('[aria-label="Juego siguiente"]')!.click()
+    expect(window.location.hash).toBe('#/juegos/futsal')
+    expect(root.querySelector('.screen-games')).toBe(screen)
+    await go('#/juegos/racing')
+    const remounted = root.querySelector('.screen-games')!
+    expect(remounted).not.toBe(screen)
+    expect(remounted.querySelector('.jc-name')!.textContent).toBe('Carreras')
+  })
+
   it('en #/menu la cabecera no tiene .btn-back', async () => {
     await enter()
     expect(root.querySelector('.app-header .btn-back')).toBeNull()

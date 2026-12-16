@@ -58,6 +58,8 @@ export function startApp(root: HTMLElement): void {
   let cleanup: Cleanup = () => {}
   /** Pantalla con ruta que hay montada (para no rehacer Juegos al cambiar de juego). */
   let lastRoute: Route['name'] | null = null
+  /** Último juego que el propio carrusel puso en el hash (un hash escrito a mano no coincide). */
+  let emittedGame: string | null = null
   const show = (mount: (c: HTMLElement) => Cleanup, name: Route['name'] | null = null): void => {
     lastRoute = name
     try {
@@ -141,8 +143,10 @@ export function startApp(root: HTMLElement): void {
         return
       case 'juegos':
         // El carrusel cambia de juego con navigate(replace): no hay que rehacer la pantalla.
-        if (lastRoute === 'juegos') return
-        show((c) => games.render(c, { uid: s.uid, game: r.params.game }), 'juegos')
+        // Un hash con otro juego (escrito a mano) sí la remonta.
+        if (lastRoute === 'juegos' && r.params.game === emittedGame) return
+        emittedGame = r.params.game ?? null
+        show((c) => games.render(c, { uid: s.uid, game: r.params.game, onGame: (g) => (emittedGame = g) }), 'juegos')
         return
       case 'menu':
         show((c) => menu.render(c, { uid: s.uid }))
