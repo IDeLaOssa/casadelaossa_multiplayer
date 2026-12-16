@@ -447,6 +447,34 @@ describe('startAirHockey: latencia', () => {
     expect(sts(guest).some((m) => m.own === 'guest' && m.p)).toBe(true)
   })
 
+  it.each([150, 75])('defendiendo junto al centro con relé y %i ms de lag, el disco dibujado no atraviesa mi mazo ni salta', (lag) => {
+    const clock = fakeClock()
+    const { host, guest } = setup('relay', { clock, latency: lag })
+    const near = MID - MALLET_R - 30
+    guest.aim = { x: 120, y: near }
+    host.aim = { x: 400, y: TABLE_H - 60 }
+    start(host, clock, liveWorld({ x: 120, y: 800, vx: 0, vy: -1100 }))
+    start(guest, clock)
+    clock.advance(2000)
+    // Desde que el invitado sabe del disco (y su mazo ya está en su sitio).
+    const from = guest.times.findIndex((t) => t >= 2 * lag + 120)
+    const vs = guest.views.slice(from)
+    let minD = Infinity
+    for (let i = 0; i < vs.length; i++) {
+      minD = Math.min(minD, dist(vs[i].world.puck, vs[i].world.mallets.guest))
+      if (i === 0) continue
+      expect(dist(vs[i].world.puck, vs[i - 1].world.puck)).toBeLessThanOrEqual(40)
+      // Al tomar el disco no se adelantan los mazos de golpe.
+      expect(dist(vs[i].world.mallets.guest, vs[i - 1].world.mallets.guest)).toBeLessThanOrEqual(2200 / TICK_HZ + 1e-6)
+    }
+    expect(minD).toBeGreaterThanOrEqual(PUCK_R + MALLET_R - 2)
+    // Y rebota: vuelve a la mitad del anfitrión.
+    const ys = vs.map((v) => v.world.puck.y)
+    const crossed = ys.findIndex((y) => y < MID)
+    expect(crossed).toBeGreaterThan(0)
+    expect(Math.max(...ys.slice(crossed))).toBeGreaterThan(MID + 100)
+  })
+
   it('traspaso perdido: se repite hasta que el otro lo confirma', () => {
     const clock = fakeClock()
     const { host, guest } = setup('p2p', { clock, latency: 20 })
@@ -466,11 +494,16 @@ describe('startAirHockey: latencia', () => {
     expect(dropped).toBe(1)
     const repeats = sts(host).filter((m) => m.hseq === 1 && m.p)
     expect(repeats.length).toBeGreaterThanOrEqual(2)
-    // Se repite el mismo estado de traspaso.
+    // Se repite el mismo estado de traspaso, con la edad que lleva.
     expect(repeats[1].p).toEqual(repeats[0].p)
+    expect(repeats[0].age).toBe(0)
+    expect(repeats[1].age).toBeGreaterThan(0)
     const took = sts(guest).find((m) => m.hseq === 1)!
     expect(took).toMatchObject({ own: 'guest' })
     expect(took.p).toBeDefined()
+    // Lo adelanta también por esa edad: los dos lo ven en el mismo sitio.
+    const t = guest.sentAt[guest.sent.indexOf(took)]
+    expect(Math.abs(viewAt(guest, t).world.puck.y - viewAt(host, t).world.puck.y)).toBeLessThan(12)
     // Confirmado (el anfitrión ve hseq 1 en el invitado), deja de repetirlo.
     const ackAt = guest.sentAt[guest.sent.indexOf(took)] + 20
     host.sent.forEach((m, k) => {
@@ -742,10 +775,37 @@ describe('startAirHockey: recargas a mitad de punto', () => {
     expect(last.own).toBe('guest')
     expect(last.p).toBeDefined()
     expect(dist(guest.last().world.puck, host.last().world.puck)).toBeLessThan(5)
-    // El disco sigue moviéndose.
-    const y0 = guest.last().world.puck
-    clock.advance(200)
-    expect(dist(guest.last().world.puck, y0)).toBeGreaterThan(5)
+    // El historial es viejo: saca desde su mitad con la pausa de salida y luego se juega.
+    expect((last.p as Vec).y).toBeLessThan(MID)
+    clock.advance(START_PAUSE_MS)
+    expect(guest.last().waiting).toBe(false)
+    expect(host.last().waiting).toBe(false)
+  })
+
+  it('un gol de arriba sin confirmar sobrevive a una recarga del invitado y cuenta una vez', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup('p2p', { clock })
+    guest.aim = { x: 60, y: 60 }
+    host.aim = { x: 60, y: TABLE_H - 60 }
+    // Los avisos del gol se pierden hasta la recarga.
+    let cut = true
+    guest.drop = (d) => cut && (d as Msg).g !== undefined
+    start(host, clock, liveWorld({ x: 250, y: 600, vx: 0, vy: -1000 }))
+    const g1 = start(guest, clock)
+    clock.advance(1000)
+    const lost = sts(guest).filter((m) => m.g !== undefined)
+    expect(lost.length).toBeGreaterThan(0)
+    expect(host.last().world.score.host).toBe(0)
+    cut = false
+    reload(guest, g1, clock)
+    expect(guest.last()?.world.score.host ?? 1).toBe(1)
+    clock.advance(1000)
+    const resent = sts(guest).filter((m) => m.g !== undefined)
+    expect(resent.length).toBeGreaterThan(0)
+    expect(resent[0].g).toBe(lost[0].g)
+    expect(host.last().world.score).toEqual({ host: 1, guest: 0 })
+    expect(guest.last().world.score).toEqual({ host: 1, guest: 0 })
+    expect(sessionStorage.getItem('ah-pg:local-airhockey')).toBeNull()
   })
 
   it('recarga del anfitrión con el disco en la mitad del invitado: adopta el estado del invitado', () => {

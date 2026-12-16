@@ -23,6 +23,8 @@ export type StMsg = {
   hseq: number
   own: Side
   p?: Body
+  /** Al repetir un traspaso: ms desde que se cedió `p` (para adelantarlo también eso). */
+  age?: number
   g?: number
 } & Partial<HostPart>
 
@@ -69,6 +71,10 @@ function parseSt(x: Obj): StMsg | null {
     if (!p) return null
     out.p = p
   }
+  if (x.age !== undefined) {
+    if (!seqOk(x.age) || !out.p) return null
+    out.age = x.age
+  }
   if (x.g !== undefined) {
     if (!seqOk(x.g)) return null
     out.g = x.g
@@ -106,6 +112,7 @@ const r1 = (v: number) => Math.round(v * 10) / 10
 export function stWire(s: Omit<StMsg, 't'>): Record<string, unknown> {
   const out: Record<string, unknown> = { t: 'st', seq: s.seq, m: { x: r1(s.m.x), y: r1(s.m.y) }, hseq: s.hseq, own: s.own }
   if (s.p) out.p = { x: r1(s.p.x), y: r1(s.p.y), vx: r1(s.p.vx), vy: r1(s.p.vy) }
+  if (s.p && s.age !== undefined) out.age = Math.max(0, Math.round(s.age))
   if (s.g !== undefined) out.g = s.g
   if (s.epoch !== undefined && s.score && s.pauseMs !== undefined && s.over !== undefined) {
     Object.assign(out, { epoch: s.epoch, score: { host: s.score.host, guest: s.score.guest }, pauseMs: Math.round(s.pauseMs), over: s.over })

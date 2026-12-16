@@ -210,11 +210,12 @@ function restingPuck(side: Side, mallets: Body[]): Body {
 }
 
 /**
- * Avanza el disco `dt` s solo con bandas, postes y fricción: sin mazos ni goles.
- * Sirve para estimar dónde está un disco que simula el otro lado; si llega a
- * una portería se queda en la boca (el gol lo decide quien lo simula).
+ * Avanza el disco `dt` s con bandas, postes, fricción y, si se pasan, unos mazos
+ * quietos en su sitio (con su velocidad para el golpe); sin goles. Sirve para
+ * estimar o adelantar un disco sin mover los mazos; si llega a una portería se
+ * queda en la boca (el gol lo decide quien lo simula).
  */
-export function drift(b: Body, dt: number): Body {
+export function drift(b: Body, dt: number, mallets: Body[] = []): Body {
   const p = { ...b }
   let left = dt
   while (left > 1e-9) {
@@ -228,7 +229,7 @@ export function drift(b: Body, dt: number): Body {
       p.y += p.vy * h
       p.vx *= friction
       p.vy *= friction
-      resolvePuck(p, [])
+      resolvePuck(p, mallets)
     }
   }
   p.y = clamp(p.y, -PUCK_R, TABLE_H + PUCK_R)

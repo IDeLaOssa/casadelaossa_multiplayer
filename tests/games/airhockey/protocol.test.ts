@@ -38,6 +38,16 @@ describe('parseMsg', () => {
     }
   })
 
+  it('age (edad de un traspaso repetido) es un entero ≥ 0 y solo va con p', () => {
+    expect(parseMsg({ ...guestSt(), age: 40 })).toMatchObject({ age: 40 })
+    expect(parseMsg({ ...guestSt(), age: -1 })).toBeNull()
+    expect(parseMsg({ ...guestSt(), age: 1.5 })).toBeNull()
+    expect(parseMsg({ ...guestSt(), age: NaN })).toBeNull()
+    const { p: _p, ...noP } = guestSt()
+    expect(parseMsg({ ...noP, age: 10 })).toBeNull()
+    expect(stWire({ seq: 1, m: { x: 0, y: 0 }, hseq: 1, own: 'guest', p: { x: 1, y: 2, vx: 3, vy: 4 }, age: 33.4 })).toMatchObject({ age: 33 })
+  })
+
   it('rechaza st con own desconocido', () => {
     expect(parseMsg({ ...guestSt(), own: 'nadie' })).toBeNull()
     expect(parseMsg({ ...guestSt(), own: undefined })).toBeNull()

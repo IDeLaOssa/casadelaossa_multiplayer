@@ -13,8 +13,8 @@ const TICK_MS = 1000 / TICK_HZ
 const MID = TABLE_H / 2
 /** Si el bucle se retrasa, como mucho tantos pasos fijos por tick; el resto se descarta. */
 const MAX_STEPS_PER_TICK = 5
-/** Pasos con los que, como mucho, se adelanta un disco recibido en un traspaso (250 ms). */
-const MAX_TAKEOVER_STEPS = MAX_STEPS_PER_TICK * 3
+/** Lo más que se adelanta un disco recibido en un traspaso (250 ms). */
+const MAX_TAKEOVER_MS = MAX_STEPS_PER_TICK * 3 * TICK_MS
 const SILENCE_MS = 3000
 const HELLO_MS = 1000
 /** "hi" extra tras ready(), para tener pronto la primera medida de latencia. */
@@ -64,6 +64,18 @@ function loadScore(k: string): World['score'] | null {
     return o && typeof o === 'object' && ok(o.host) && ok(o.guest) ? { host: o.host, guest: o.guest } : null
   } catch {
     return null
+  }
+}
+
+/** Goles del anfitrión vistos por el invitado y sin confirmar, guardados al recargar. */
+function loadPending(k: string): { gseq: number; expect: number }[] {
+  try {
+    const v = JSON.parse(storageGet(k) ?? '[]') as unknown
+    if (!Array.isArray(v)) return []
+    const ok = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0
+    return v.filter((g) => g && typeof g === 'object' && ok(g.gseq) && ok(g.expect)).map((g) => ({ gseq: g.gseq as number, expect: g.expect as number }))
+  } catch {
+    return []
   }
 }
 
@@ -127,13 +139,11 @@ export function startAirHockey(
   let own: Side = 'host'
   /** Mayor `hseq` visto en el rival: si llega al de mi traspaso, ya lo tiene. */
   let rivalHseq = -1
-  /** Traspaso que hice y el rival aún no ha confirmado: se repite en cada st. */
-  let handoff: { hseq: number; p: Body } | null = null
-  /** Si no soy dueño: dónde creo que está el disco, y la corrección que aún se dibuja. */
+  /** Traspaso que hice y el rival aún no ha confirmado: se repite en cada st, con su edad. */
+  let handoff: { hseq: number; p: Body; at: number } | null = null
+  /** Si no soy dueño: dónde creo que está el disco. `corr`: corrección que aún se dibuja (en los dos casos). */
   let est: Body = { ...world.puck }
   let corr: Vec = { x: 0, y: 0 }
-  /** Ya me ha llegado algún disco del rival. */
-  let heardPuck = false
   /** Ya se ha dibujado algún fotograma: hasta entonces no hay salto que suavizar. */
   let drawn = false
   /** Última posición conocida del mazo rival (para chocar) y su historial (para dibujarlo). */
@@ -160,7 +170,9 @@ export function startAirHockey(
     const onVisibility = () => {
       const was = hidden
       hidden = pageHidden()
-      // Si me voy siendo dueño, el disco se queda quieto también para el rival.
+      // Si me voy siendo dueño, el disco se queda quieto también para el rival. Un traspaso
+      // que llegue con la pestaña oculta se toma igual: el disco queda quieto hasta volver
+      // y el rival, sin noticias, pasa a «Esperando al rival…» a los 3 s.
       if (hidden && !was && isReady && own === me) sendSt({ p: { ...world.puck, vx: 0, vy: 0 } }, true)
       if (!hidden && isReady) sendHi()
     }
@@ -191,6 +203,7 @@ export function startAirHockey(
   function sendSt(over: Partial<StMsg> = {}, force = false) {
     if (!force && !active()) return
     const p = own === me ? world.puck : handoff?.p
+    const age = own !== me && handoff ? clock.now() - handoff.at : undefined
     send(
       stWire({
         seq: ++seq,
@@ -198,6 +211,7 @@ export function startAirHockey(
         hseq,
         own,
         ...(p ? { p } : {}),
+        ...(age !== undefined ? { age } : {}),
         ...role.stExtra(),
         ...over,
       }),
@@ -206,13 +220,32 @@ export function startAirHockey(
 
   // ---- disco ----
 
+  /** Lo que se dibuja pasa de `from` a `to`: el salto se arrastra en `corr` y se corrige poco a poco. */
+  function carryCorrection(from: Vec, to: Vec) {
+    corr = drawn ? { x: corr.x + from.x - to.x, y: corr.y + from.y - to.y } : { x: 0, y: 0 }
+    if (Math.hypot(corr.x, corr.y) > SNAP_ERR) corr = { x: 0, y: 0 }
+  }
+
+  /**
+   * Estimación sin ser dueño: bandas y fricción, y además MI mazo mientras el disco
+   * esté en mi mitad (así lo dibujado rebota en él igual que hará al recibirlo).
+   */
+  function driftEstimate(b: Body, dtS: number): Body {
+    let p = b
+    let left = dtS
+    while (left > 1e-9) {
+      const d = Math.min(left, DT)
+      left -= d
+      p = drift(p, d, inRivalHalf(p) ? [] : [world.mallets[me]])
+    }
+    return p
+  }
+
   /** Disco del rival recibido: lo que creo que vale ahora, y el salto se dibuja poco a poco. */
   function setEstimate(p: Body) {
-    const next = drift(p, latencyMs() / 1000)
-    corr = drawn ? { x: corr.x + est.x - next.x, y: corr.y + est.y - next.y } : { x: 0, y: 0 }
-    if (Math.hypot(corr.x, corr.y) > SNAP_ERR) corr = { x: 0, y: 0 }
+    const next = driftEstimate(p, latencyMs() / 1000)
+    carryCorrection(est, next)
     est = next
-    heardPuck = true
   }
 
   const myTarget = (): Vec => {
@@ -231,7 +264,7 @@ export function startAirHockey(
     if (own !== me) {
       const r = step({ ...world, pauseMs: Infinity }, t, DT).world
       world = { ...r, pauseMs: Math.max(0, world.pauseMs - DT * 1000) }
-      est = drift(est, DT)
+      est = driftEstimate(est, DT)
       return
     }
     const r = step(world, t, DT)
@@ -245,18 +278,22 @@ export function startAirHockey(
     hseq += 1
     own = rival
     const p = { ...world.puck }
-    handoff = { hseq, p }
+    handoff = { hseq, p, at: clock.now() }
+    // Lo dibujado sigue igual: la corrección pendiente se mantiene.
     est = { ...p }
-    corr = { x: 0, y: 0 }
     sendSt()
   }
 
-  /** Recibo el disco en un traspaso: lo adelanto lo que tardó en llegar, con mi mazo incluido. */
-  function takeOver(p: Body) {
-    world = { ...world, puck: { ...p }, pauseMs: 0 }
-    const n = Math.min(MAX_TAKEOVER_STEPS, Math.round(latencyMs() / TICK_MS))
-    const t = targets()
-    for (let i = 0; i < n && own === me && !world.over; i++) stepOnce(t)
+  /**
+   * Recibo el disco en un traspaso: lo adelanto lo que tardó en llegar (y lo que ya
+   * llevaba repitiéndose), con los mazos quietos donde están como obstáculo. Si al
+   * adelantarlo vuelve a la mitad rival, el siguiente paso lo devuelve.
+   */
+  function takeOver(p: Body, ageMs: number, shownBase: Vec) {
+    const ms = Math.min(MAX_TAKEOVER_MS, latencyMs() + ageMs)
+    const puck = drift(p, ms / 1000, [world.mallets.host, world.mallets.guest])
+    world = { ...world, puck, pauseMs: 0 }
+    carryCorrection(shownBase, puck)
   }
 
   function onSt(msg: StMsg) {
@@ -271,18 +308,23 @@ export function startAirHockey(
     if (msg.hseq > hseq) {
       // Gana el estado con mayor hseq.
       const wasOwner = own === me
+      const shownBase = wasOwner ? { ...world.puck } : { ...est }
       hseq = msg.hseq
       own = msg.own
       handoff = null
       if (own === me) {
-        if (msg.p) takeOver(msg.p)
+        // Antes de ready() es historial (acabo de recargar): ese disco ya es viejo.
+        if (msg.p && isReady) takeOver(msg.p, msg.age ?? 0, shownBase)
         else if (!wasOwner) {
-          // Me toca sin disco (el rival recargó tras cedérmelo): sigo con mi estimación,
-          // o saco desde mi mitad si no sé nada de él.
-          world = heardPuck ? { ...world, puck: { ...est } } : { ...world, puck: kickoffPuck(me), pauseMs: START_PAUSE_MS }
+          // Me toca sin un disco fiable (recargué, o el rival recargó tras cedérmelo):
+          // saco desde mi mitad con la pausa de salida.
+          world = { ...world, puck: kickoffPuck(me), pauseMs: START_PAUSE_MS }
+          carryCorrection(shownBase, world.puck)
         }
-      } else if (msg.p) setEstimate(msg.p)
-      else if (wasOwner) est = { ...world.puck }
+      } else {
+        if (wasOwner) est = shownBase
+        if (msg.p) setEstimate(msg.p)
+      }
     } else if (msg.hseq === hseq && own === rival && msg.own === rival && msg.p) setEstimate(msg.p)
   }
 
@@ -315,13 +357,9 @@ export function startAirHockey(
 
   function frameWorld(now: number): World {
     drawn = true
-    let puck: Body
-    if (own === me) {
-      puck = { ...world.puck }
-    } else {
-      corr = { x: corr.x * (1 - SMOOTH), y: corr.y * (1 - SMOOTH) }
-      puck = { ...est, x: est.x + corr.x, y: est.y + corr.y }
-    }
+    corr = { x: corr.x * (1 - SMOOTH), y: corr.y * (1 - SMOOTH) }
+    const base = own === me ? world.puck : est
+    const puck: Body = { ...base, x: base.x + corr.x, y: base.y + corr.y }
     const r = rivalTrack.sample(now, RIVAL_DELAY_MS[transport()]) ?? world.mallets[rival]
     const rivalMallet: Body = { x: r.x, y: r.y, vx: world.mallets[rival].vx, vy: world.mallets[rival].vy }
     const mine = { ...world.mallets[me] }
@@ -463,9 +501,13 @@ export function startAirHockey(
     }
     // Goles del anfitrión que he visto (en mi mitad) y su marcador aún no refleja.
     // `expect`: goles del anfitrión con los que queda confirmado. gseq empieza en la
-    // hora de pared para que, tras recargar, no repita números ya vistos.
-    let gseq = Date.now()
-    const pending: { gseq: number; expect: number }[] = []
+    // hora de pared para que, tras recargar, no repita números ya vistos. Se guardan en
+    // sessionStorage: si recargo antes de la confirmación, el aviso sigue (el anfitrión
+    // no suma dos veces el mismo gseq).
+    const pendingKey = `ah-pg:${session.matchId}`
+    const pending = loadPending(pendingKey)
+    let gseq = Math.max(Date.now(), ...pending.map((g) => g.gseq))
+    const savePending = () => (pending.length ? storageSet(pendingKey, JSON.stringify(pending)) : storageRemove(pendingKey))
     /** Final recibido del anfitrión: se dibuja y luego se termina. */
     let over: Pick<World, 'over' | 'score'> | null = null
 
@@ -485,6 +527,7 @@ export function startAirHockey(
         world = { ...next, score: world.score, over: null }
         if (scorer === 'host') {
           pending.push({ gseq: ++gseq, expect: world.score.host + pending.length + 1 })
+          savePending()
           sendSt()
         }
       },
@@ -517,8 +560,13 @@ export function startAirHockey(
         }
         if (!resumeReq) lastScore = { ...score }
         world = { ...world, score: { ...score } }
+        const n = pending.length
         while (pending.length && score.host >= pending[0].expect) pending.shift()
-        if (msg.over && !over) over = { over: msg.over, score: { ...score } }
+        if (msg.over && !over) {
+          over = { over: msg.over, score: { ...score } }
+          pending.length = 0
+        }
+        if (pending.length !== n) savePending()
       },
     }
   }
