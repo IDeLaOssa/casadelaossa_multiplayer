@@ -63,6 +63,8 @@ const SMOOTH = 0.2
 const SNAP_ERR = 160
 /** Margen (u) para dar por bueno un toque o un robo visto en el otro navegador, además de la latencia. */
 const TOUCH_TOL = 40
+/** Puntos del recorrido del balón que se guardan para juzgar un grab (40 ticks ≈ 670 ms). */
+const PATH_MAX = 40
 
 const LEVELS: readonly KeeperLevel[] = ['facil', 'normal', 'dificil']
 const keeperLevelOf = (v: string | undefined): KeeperLevel => (LEVELS.includes(v as KeeperLevel) ? (v as KeeperLevel) : 'normal')
@@ -163,6 +165,12 @@ export function startFutsal(
   let lastStun = -1
   /** Último regate propio (instantes de mi reloj), para decidir un robo con la latencia. */
   let dribble: { from: number; to: number } | null = null
+  /**
+   * Recorrido reciente de mi balón suelto siendo su dueño (instantes de mi reloj). Un grab llega
+   * una latencia tarde: para entonces el balón, que aquí no choca con el jugador rival, ya ha
+   * seguido de largo; se juzga con dónde estuvo el balón, no solo con dónde está.
+   */
+  let path: { t: number; x: number; y: number }[] = []
   let frames = 0
   let acc = 0
   let last = clock.now()
@@ -380,6 +388,10 @@ export function startFutsal(
     }
     const shownBefore = visualBall(now)
     world = r.world
+    if (authority && world.owner === null) {
+      path.push({ t: now, x: world.ball.x, y: world.ball.y })
+      if (path.length > PATH_MAX) path.shift()
+    } else path = []
     if (prev.owner === rival && world.owner !== rival) carryCorrection(shownBefore, visualBall(now))
 
     const mp = world.players[me]
@@ -466,7 +478,9 @@ export function startFutsal(
     const now = clock.now()
     const rp = world.players[rival]
     const tol = PLAYER_R + BALL_R + TOUCH_TOL + (latencyMs() / 1000) * PLAYER_SPEED
-    if (world.owner === null && world.pauseMs <= 0 && rp.state !== 'stunned' && dist(rp, world.ball) < tol) {
+    const since = now - 2 * latencyMs() - 4 * TICK_MS * SEND_EVERY[transport()]
+    const near = dist(rp, world.ball) < tol || path.some((h) => h.t >= since && dist(rp, h) < PLAYER_R + BALL_R + TOUCH_TOL)
+    if (world.owner === null && world.pauseMs <= 0 && rp.state !== 'stunned' && near) {
       const shownBefore = visualBall(now)
       giveBall(false)
       carryCorrection(shownBefore, visualBall(now))

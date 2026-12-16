@@ -372,6 +372,33 @@ describe('startFutsal: el balón con lag', () => {
     }
   })
 
+  it('con 150 ms de lag, un chute a carga máxima del anfitrión que el invitado toca en la mitad rival se le da a él y no lo atraviesa', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup('relay', { clock, latency: 150 })
+    const w = liveWorld((w) => {
+      place(w, 'host', 150, 900, { fx: 0, fy: -1 })
+      w.owner = 'host'
+      w.ball = { x: 150, y: 900 - 34, vx: 0, vy: 0 }
+      place(w, 'guest', 150, 640)
+    })
+    start(host, clock, w)
+    start(guest, clock, w)
+    clock.advance(2000)
+    host.keys.action1 = 1
+    clock.advance(1000 + 2 * TICK)
+    host.keys.action1 = 0
+    const n = guest.views.length
+    clock.advance(3000)
+    for (const v of guest.views.slice(n)) {
+      const { ball, players, owner } = v.world
+      // Nunca se ve el balón por detrás del invitado (más arriba en coordenadas del mundo) sin llevarlo él.
+      if (owner !== 'guest') expect(ball.y).toBeGreaterThan(players.guest.y)
+      expect(dist(ball, players.guest)).toBeGreaterThanOrEqual(PLAYER_R + BALL_R - 2)
+    }
+    expect(guest.last().world.owner).toBe('guest')
+    expect(host.last().world.owner).toBe('guest')
+  })
+
   it('traspaso perdido: se repite hasta confirmarse', () => {
     const clock = fakeClock()
     const { host, guest } = setup('p2p', { clock, latency: 20 })
