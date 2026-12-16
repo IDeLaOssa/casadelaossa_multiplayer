@@ -559,7 +559,7 @@ describe('startFutsal: regate y robo con 150 ms de lag', () => {
     tap(host, clock, 'steal')
     clock.advance(1500)
     expect(guest.views.some((v) => v.world.players.guest.state === 'dribble')).toBe(true)
-    expect(ofType(host.sent, 'steal')).toHaveLength(1)
+    expect(new Set(ofType(host.sent, 'steal').map((m) => m.n)).size).toBe(1)
     expect(ofType(guest.sent, 'stun')).toHaveLength(1)
     expect(host.views.some((v) => v.world.players.host.state === 'stunned')).toBe(true)
     // El balón sigue siendo del invitado en las dos vistas.
@@ -582,12 +582,89 @@ describe('startFutsal: regate y robo con 150 ms de lag', () => {
     clock.advance(1000)
     tap(guest, clock, 'steal')
     clock.advance(1500)
-    expect(ofType(guest.sent, 'steal')).toHaveLength(1)
+    expect(new Set(ofType(guest.sent, 'steal').map((m) => m.n)).size).toBe(1)
     expect(ofType(host.sent, 'stun')).toHaveLength(0)
     expect(sts(host).some((m) => m.own === 'guest' && m.hold === true)).toBe(true)
     expect(host.last().world.owner).toBe('guest')
     expect(guest.last().world.owner).toBe('guest')
     expect(guest.views.some((v) => v.world.players.guest.state === 'stunned')).toBe(false)
+  })
+})
+
+describe('startFutsal: mensajes perdidos de robo y descolocado', () => {
+  it('si se pierde el primer steal, el robo se repite mientras dura y quita el balón', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup('relay', { clock, latency: 150 })
+    let dropped = 0
+    guest.drop = (d) => (d as Msg).t === 'steal' && dropped++ === 0
+    const w = liveWorld((w) => {
+      w.owner = 'host'
+      place(w, 'host', 300, 560)
+      place(w, 'guest', 300, 500)
+      w.ball = { x: 300, y: 526, vx: 0, vy: 0 }
+    })
+    start(host, clock, w)
+    start(guest, clock, w)
+    clock.advance(1000)
+    tap(guest, clock, 'steal')
+    clock.advance(1500)
+    expect(dropped).toBeGreaterThan(1)
+    expect(host.last().world.owner).toBe('guest')
+    expect(guest.last().world.owner).toBe('guest')
+  })
+
+  it('si se pierde el mensaje stun, el st del dueño descoloca igualmente al atacante (una sola vez)', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup('relay', { clock, latency: 150 })
+    guest.drop = (d) => (d as Msg).t === 'stun'
+    const w = liveWorld((w) => {
+      w.owner = 'guest'
+      place(w, 'guest', 300, 400, { fx: 1, fy: 0 })
+      place(w, 'host', 300, 460)
+      w.ball = { x: 334, y: 400, vx: 0, vy: 0 }
+    })
+    start(host, clock, w)
+    start(guest, clock, w)
+    clock.advance(1000)
+    tap(guest, clock, 'dribble')
+    clock.advance(100 - 2 * TICK)
+    tap(host, clock, 'steal')
+    clock.advance(1500)
+    expect(sts(guest).some((m) => m.stun !== undefined)).toBe(true)
+    const stunnedFrames = host.views.filter((v) => v.world.players.host.state === 'stunned').length
+    expect(stunnedFrames).toBeGreaterThan(0)
+    expect(stunnedFrames * TICK).toBeLessThanOrEqual(600 + 2 * TICK)
+    expect(guest.last().world.owner).toBe('guest')
+  })
+})
+
+describe('startFutsal: un gol del invitado por saque', () => {
+  it('dos avisos de gol del invitado con el mismo saque cuentan una vez', () => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    start(host, clock, liveWorld((w) => { w.ball = { x: 100, y: 600, vx: 0, vy: 0 } }))
+    pair.inject('guest', HI)
+    clock.advance(200)
+    pair.inject('guest', guestSt(Date.now(), { hseq: 3, ko: 3, own: 'host', g: { n: 10, by: 'guest', ko: 3 } }))
+    clock.advance(100)
+    pair.inject('guest', guestSt(Date.now() + 1, { hseq: 3, ko: 3, own: 'host', g: { n: 11, by: 'guest', ko: 3 } }))
+    clock.advance(100)
+    expect(host.last().world.score).toEqual({ host: 0, guest: 1 })
+    // Un saque nuevo sí permite otro gol.
+    pair.inject('guest', guestSt(Date.now() + 2, { hseq: 5, ko: 5, own: 'host', g: { n: 12, by: 'guest', ko: 5 } }))
+    clock.advance(100)
+    expect(host.last().world.score).toEqual({ host: 0, guest: 2 })
+  })
+
+  it('un aviso de gol sin un saque nuevo (ko no mayor que el del último gol) no cuenta', () => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    start(host, clock, liveWorld((w) => { w.ball = { x: 100, y: 600, vx: 0, vy: 0 } }))
+    pair.inject('guest', HI)
+    clock.advance(200)
+    pair.inject('guest', guestSt(Date.now(), { hseq: 0, ko: 0, g: { n: 10, by: 'guest', ko: 0 } }))
+    clock.advance(100)
+    expect(host.last().world.score).toEqual({ host: 0, guest: 0 })
   })
 })
 
@@ -692,7 +769,7 @@ describe('startFutsal: reloj, gol de oro y final', () => {
     expect(host.last().world).toMatchObject({ clockMs: 0, golden: true, over: null })
     expect(sts(host).at(-1)).toMatchObject({ clock: 0, golden: true, over: null })
     expect(host.finish).not.toHaveBeenCalled()
-    pair.inject('guest', guestSt(Date.now(), { g: { n: 5, by: 'guest' } }))
+    pair.inject('guest', guestSt(Date.now(), { hseq: 1, ko: 1, g: { n: 5, by: 'guest', ko: 1 } }))
     clock.advance(100)
     expect(host.last().world).toMatchObject({ over: 'guest', score: { host: 1, guest: 2 } })
     expect(host.finish).toHaveBeenCalledTimes(1)

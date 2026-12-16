@@ -20,8 +20,11 @@ export type HostPart = {
   over: Side | null
 }
 
-/** Gol que ha visto el invitado (siendo dueño del balón) y el anfitrión aún no ha sumado. */
-export type GoalNote = { n: number; by: Side }
+/**
+ * Gol que ha visto el invitado (siendo dueño del balón) y el anfitrión aún no ha sumado. `ko`:
+ * el hseq del saque que siguió a ese gol; el anfitrión cuenta como mucho un gol por saque.
+ */
+export type GoalNote = { n: number; by: Side; ko: number }
 
 /**
  * Estado de un lado, cada pocos ticks (y en el acto tras un traspaso, un toque, un robo o
@@ -43,6 +46,8 @@ export type StMsg = {
   /** Al repetir un traspaso: ms desde que se cedió `b`. */
   age?: number
   g?: GoalNote
+  /** Último descolocado que mandé (`stun.n`), repetido unos instantes por si se perdió. */
+  stun?: number
 } & Partial<HostPart>
 
 export type ResumeMsg = { t: 'resume'; score: Record<Side, number>; clockMs: number; golden: boolean }
@@ -52,8 +57,8 @@ export type FsMsg =
   | StMsg
   /** Toqué el balón suelto del que el otro es dueño (con su `hseq`): pido el traspaso. */
   | { t: 'grab'; hseq: number }
-  /** Intento de robo al que lleva el balón. `at`: mi reloj (para no contarlo dos veces). */
-  | { t: 'steal'; at: number }
+  /** Intento de robo al que lleva el balón; se repite mientras dura. `n`: número del intento. */
+  | { t: 'steal'; n: number }
   /** Tu robo falló contra mi regate: quedas descolocado. `n`: contador creciente. */
   | { t: 'stun'; n: number }
   | { t: 'hi'; ts: number }
@@ -124,8 +129,12 @@ function parseSt(x: Obj): StMsg | null {
     out.age = x.age
   }
   if (x.g !== undefined) {
-    if (!isObj(x.g) || !seqOk(x.g.n) || !sideOk(x.g.by)) return null
-    out.g = { n: x.g.n, by: x.g.by }
+    if (!isObj(x.g) || !seqOk(x.g.n) || !sideOk(x.g.by) || !seqOk(x.g.ko)) return null
+    out.g = { n: x.g.n, by: x.g.by, ko: x.g.ko }
+  }
+  if (x.stun !== undefined) {
+    if (!seqOk(x.stun)) return null
+    out.stun = x.stun
   }
   if (x.epoch !== undefined) {
     const score = parseScore(x.score)
@@ -147,7 +156,7 @@ export function parseMsg(x: unknown): FsMsg | null {
     case 'grab':
       return seqOk(x.hseq) ? { t: 'grab', hseq: x.hseq } : null
     case 'steal':
-      return num(x.at) ? { t: 'steal', at: x.at } : null
+      return seqOk(x.n) ? { t: 'steal', n: x.n } : null
     case 'stun':
       return seqOk(x.n) ? { t: 'stun', n: x.n } : null
     case 'hi':
@@ -193,7 +202,8 @@ export function stWire(s: Omit<StMsg, 't'>): Record<string, unknown> {
     if (s.hold !== undefined) out.hold = s.hold
     if (s.age !== undefined) out.age = Math.max(0, Math.round(s.age))
   }
-  if (s.g) out.g = { n: s.g.n, by: s.g.by }
+  if (s.g) out.g = { n: s.g.n, by: s.g.by, ko: s.g.ko }
+  if (s.stun !== undefined) out.stun = s.stun
   if (s.epoch !== undefined && s.score && s.clock !== undefined && s.golden !== undefined && s.pause !== undefined && s.over !== undefined) {
     Object.assign(out, {
       epoch: s.epoch,

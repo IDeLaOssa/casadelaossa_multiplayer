@@ -163,6 +163,12 @@ export function startFutsal(
   let seq = Date.now()
   let stunN = Date.now()
   let lastStun = -1
+  /** Último descolocado que mandé: va también en mis st durante STUN_MS, por si se pierde el mensaje. */
+  let stunOut: { n: number; at: number } | null = null
+  /** Intento de robo en curso (se repite mientras dura) y el último intento del rival ya decidido. */
+  let stealN = Date.now()
+  let stealing: number | null = null
+  let lastStealDecided = -1
   /** Último regate propio (instantes de mi reloj), para decidir un robo con la latencia. */
   let dribble: { from: number; to: number } | null = null
   /**
@@ -243,10 +249,17 @@ export function startFutsal(
         ko: lastKo,
         ...(b ? { b, hold } : {}),
         ...(age !== undefined ? { age } : {}),
+        ...(stunOut && clock.now() - stunOut.at < STUN_MS ? { stun: stunOut.n } : {}),
         ...role.stExtra(),
         ...over,
       }),
     )
+  }
+  /** Repite el intento de robo mientras mi jugador siga robando y el balón lo lleve el rival. */
+  const sendSteal = () => {
+    if (stealing === null) return
+    if (world.players[me].state !== 'steal' || world.owner !== rival) stealing = null
+    else if (active()) send({ t: 'steal', n: stealing })
   }
   const sendGrab = () => {
     if (grab && active()) send({ t: 'grab', hseq: grab.hseq })
@@ -261,6 +274,8 @@ export function startFutsal(
     getWorld: () => world,
     setWorld: (w) => (world = w),
     isOwner: () => own === me,
+    lastKo: () => lastKo,
+    hseq: () => hseq,
     kickoffBall,
     sendSt,
     send,
@@ -404,7 +419,8 @@ export function startFutsal(
     const was = prev.players[me]
     if (mp.state === 'dribble') dribble = was.state === 'dribble' && dribble ? { ...dribble, to: now } : { from: now, to: now }
     if (mp.state === 'steal' && was.state !== 'steal' && world.owner === rival) {
-      send({ t: 'steal', at: now })
+      stealing = ++stealN
+      sendSteal()
       sendSt()
     }
     let touched = false
@@ -446,6 +462,7 @@ export function startFutsal(
     if (msg.seq <= lastSeq && lastSeq - msg.seq <= SEQ_RESTART_GAP) return false
     lastSeq = msg.seq
     applyRival(msg, now)
+    if (msg.stun !== undefined && isReady && !role.ended()) onStun(msg.stun)
     if (msg.hseq > rivalHseq) rivalHseq = msg.hseq
     if (handoff && rivalHseq >= handoff.hseq) handoff = null
     const shownBefore = visualBall(now)
@@ -507,16 +524,19 @@ export function startFutsal(
   }
 
   /** Robo del rival: decido yo (la víctima). Contra mi regate, falla y queda descolocado. */
-  function onSteal() {
-    if (own !== me || world.owner !== me || world.over) return
+  function onSteal(n: number) {
+    if (n <= lastStealDecided || own !== me || world.owner !== me || world.over) return
     const now = clock.now()
     const lat = latencyMs()
     const mp = world.players[me]
     const tol = 2 * PLAYER_R + STEAL_REACH + TOUCH_TOL + (lat / 1000) * PLAYER_SPEED
     if (dist(world.players[rival], mp) >= tol) return
     const dribbling = mp.state === 'dribble' || (dribble !== null && dribble.to >= now - lat - 2 * TICK_MS)
-    if (dribbling) send({ t: 'stun', n: ++stunN })
-    else {
+    lastStealDecided = n
+    if (dribbling) {
+      stunOut = { n: ++stunN, at: now }
+      send({ t: 'stun', n: stunN })
+    } else {
       const shownBefore = visualBall(now)
       giveBall(true)
       carryCorrection(shownBefore, visualBall(now))
@@ -561,6 +581,7 @@ export function startFutsal(
       if (!role.ended() && ++frames % SEND_EVERY[transport()] === 0) {
         sendSt()
         sendGrab()
+        sendSteal()
       }
     }
     onFrame({ world: frameWorld(now), mySide: me, waiting: waiting(), transport: transport(), rttMs: rtt === null ? null : Math.round(rtt) })
@@ -604,7 +625,7 @@ export function startFutsal(
           if (isReady && !role.ended()) onGrab(msg)
           break
         case 'steal':
-          if (isReady && !role.ended()) onSteal()
+          if (isReady && !role.ended()) onSteal(msg.n)
           break
         case 'stun':
           if (isReady && !role.ended()) onStun(msg.n)

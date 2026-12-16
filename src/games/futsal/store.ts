@@ -41,7 +41,7 @@ export function loadMatchState(k: string): MatchState | null {
 }
 
 /** Gol visto por el invitado y sin confirmar: `expect` = goles de `by` con los que queda confirmado. */
-export type PendingGoal = { n: number; by: Side; expect: number }
+export type PendingGoal = { n: number; by: Side; expect: number; ko: number }
 
 export function loadPending(k: string): PendingGoal[] {
   try {
@@ -49,8 +49,8 @@ export function loadPending(k: string): PendingGoal[] {
     if (!Array.isArray(v)) return []
     const ok = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0
     return v
-      .filter((g) => g && typeof g === 'object' && ok(g.n) && ok(g.expect) && (g.by === 'host' || g.by === 'guest'))
-      .map((g) => ({ n: g.n as number, by: g.by as Side, expect: g.expect as number }))
+      .filter((g) => g && typeof g === 'object' && ok(g.n) && ok(g.expect) && ok(g.ko) && (g.by === 'host' || g.by === 'guest'))
+      .map((g) => ({ n: g.n as number, by: g.by as Side, expect: g.expect as number, ko: g.ko as number }))
   } catch {
     return []
   }

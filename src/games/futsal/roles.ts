@@ -19,6 +19,9 @@ export type RoleContext = {
   setWorld(w: World): void
   /** Soy el dueño del balón. */
   isOwner(): boolean
+  /** hseq del último saque tras un gol, y hseq actual. */
+  lastKo(): number
+  hseq(): number
   kickoffBall(side: Side): Body
   sendSt(over?: Partial<StMsg>, force?: boolean): void
   send(data: unknown): void
@@ -66,6 +69,10 @@ export function createHostRole(ctx: RoleContext): Role {
   storageSet(liveKey, '1')
   const gg = Number(storageGet(guestGoalKey))
   let lastGuestGoal: number | null = storageGet(guestGoalKey) !== null && Number.isSafeInteger(gg) ? gg : null
+  /** Saque del último gol del invitado sumado: como mucho un gol suyo por saque (no puede inflar el marcador). */
+  const guestGoalKoKey = `fs-ggk:${ctx.matchId}`
+  const ggk = Number(storageGet(guestGoalKoKey))
+  let lastGuestGoalKo = Number.isSafeInteger(ggk) ? ggk : 0
   let scoredSinceStart = false
   let resumed = false
   let finalSnaps = 0
@@ -85,6 +92,7 @@ export function createHostRole(ctx: RoleContext): Role {
     storageRemove(stateKey)
     storageRemove(liveKey)
     storageRemove(guestGoalKey)
+    storageRemove(guestGoalKoKey)
     ctx.sendSt({}, true)
     finalSnaps = 1
     ctx.finishOnce(w())
@@ -136,11 +144,16 @@ export function createHostRole(ctx: RoleContext): Role {
       }
       if (msg.t === 'resume') return resume(msg)
       if (msg.t !== 'st' || !onSt(msg)) return
-      // Gol visto por el invitado (siendo dueño del balón): se suma una sola vez.
+      // Gol visto por el invitado (siendo dueño del balón): se suma una sola vez, y como mucho
+      // uno por saque: el gol trae el hseq del saque que lo siguió, que ha de ser nuevo y no ir
+      // más allá del siguiente cambio de dueño (+1: tras recargar, el invitado puede no tenerlo).
       const g = msg.g
-      if (g && (lastGuestGoal === null || g.n > lastGuestGoal)) {
+      const koOk = g !== undefined && g.ko > lastGuestGoalKo && g.ko <= Math.max(msg.hseq, ctx.hseq()) + 1
+      if (g && koOk && (lastGuestGoal === null || g.n > lastGuestGoal)) {
         lastGuestGoal = g.n
+        lastGuestGoalKo = g.ko
         storageSet(guestGoalKey, String(g.n))
+        storageSet(guestGoalKoKey, String(g.ko))
         const cur = w()
         let next: World = { ...cur, score: { ...cur.score, [g.by]: cur.score[g.by] + 1 } }
         if (next.golden) next = { ...next, over: g.by }
@@ -186,7 +199,7 @@ export function createGuestRole(ctx: RoleContext): Role {
   let over: Pick<World, 'over' | 'score'> | null = null
 
   return {
-    stExtra: () => (pending.length ? { g: { n: pending[0].n, by: pending[0].by } } : {}),
+    stExtra: () => (pending.length ? { g: { n: pending[0].n, by: pending[0].by, ko: pending[0].ko } } : {}),
     // Mientras no lo confirme, el gol se ve ya en mi marcador.
     shown: () =>
       over
@@ -206,7 +219,7 @@ export function createGuestRole(ctx: RoleContext): Role {
     onOwnGoal(scorer) {
       // El marcador lo pone el anfitrión: el mundo local se queda con el suyo.
       ctx.setWorld({ ...ctx.getWorld(), score: { ...host.score }, over: null })
-      pending.push({ n: ++gseq, by: scorer, expect: host.score[scorer] + pendingFor(scorer) + 1 })
+      pending.push({ n: ++gseq, by: scorer, expect: host.score[scorer] + pendingFor(scorer) + 1, ko: ctx.lastKo() })
       savePending()
     },
     onHello() {
