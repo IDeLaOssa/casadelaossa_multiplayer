@@ -159,7 +159,7 @@ Todas las duraciones y valores son iniciales y se ajustan probando.
 ### 9.5 Air hockey
 - Mesa vista desde arriba; cada uno controla su mazo con el ratón dentro de su mitad.
 - Gana el primero en llegar a 7 goles.
-- Física Arcade con rebotes en bandas; el anfitrión es autoritativo sobre el disco.
+- Física propia determinista (subpasos contra el efecto túnel) con rebotes en bandas; Phaser solo dibuja. El anfitrión es autoritativo sobre el disco. (Cambio respecto a «Física Arcade»: hacía falta control fino de colisiones y subpasos.)
 
 ### 9.6 Billar (bola 8)
 - Reglas de bola 8 simplificadas: lisas / rayadas, falta por meter la blanca, la 8 al final.
