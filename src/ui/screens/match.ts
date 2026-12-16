@@ -16,6 +16,13 @@ import { navigate, routeHash } from '../router'
 /** Tiempo que el rival puede estar desconectado antes de reclamar la victoria. */
 export const ABANDON_MS = 30_000
 
+/**
+ * Juegos en tiempo real: margen desde que llega el final registrado por el rival
+ * hasta ofrecer confirmarlo, por si mi propia partida termina sola (la
+ * instantánea final aún viaja por la red).
+ */
+export const CONFIRM_DELAY_MS = 4000
+
 export type MatchParams = { id: string; uid: string }
 
 /**
@@ -65,13 +72,18 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
   let playingMarked = false
   let vs: { cancel: () => void } | null = null
   let preloaded = false
+  let gameMode: 'realtime' | 'turns' | null = null
+  let confirmTimer: ReturnType<typeof setTimeout> | null = null
 
   const status = h('p', { class: 'loading' }, 'Cargando la partida…')
   const head = h('div', { class: 'match-head', hidden: true })
   const notice = h('p', { class: 'match-notice', role: 'status', 'aria-live': 'polite', hidden: true })
+  const confirmText = h('p', { class: 'match-confirm-text' })
+  const confirmBtn = h('button', { class: 'btn btn-small', type: 'button' }, 'Confirmar')
+  const confirmBox = h('div', { class: 'match-notice match-confirm', role: 'group', 'aria-label': 'Resultado del rival', hidden: true }, confirmText, confirmBtn)
   const stage = h('div', { class: 'match-stage' })
   const leave = h('button', { class: 'btn btn-ghost btn-small btn-leave', type: 'button', hidden: true }, 'Abandonar')
-  container.replaceChildren(h('main', { class: 'screen screen-match' }, head, notice, status, stage))
+  container.replaceChildren(h('main', { class: 'screen screen-match' }, head, notice, confirmBox, status, stage))
 
   const goResult = (): void => {
     if (leaving || disposed) return
@@ -86,11 +98,38 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     notice.hidden = true
   }
 
+  /** Final normal con marcador registrado por el rival y aún sin reporte mío (juegos en tiempo real). */
+  const confirmableReport = (m: MatchDoc): { winner: MatchResult['winner']; score: string } | null => {
+    if (gameMode !== 'realtime' || m.status !== 'active' || uid in (m.reports ?? {})) return null
+    const oppUid = m.players[0] === uid ? m.players[1] : m.players[0]
+    const theirs = m.reports?.[oppUid]
+    if (!theirs || theirs.reason !== 'normal' || typeof theirs.score !== 'string') return null
+    const winner = theirs.winner === uid ? 'me' : theirs.winner === oppUid ? 'opponent' : 'draw'
+    return { winner, score: theirs.score }
+  }
+
+  const showConfirm = (): void => {
+    confirmTimer = null
+    const r = match && confirmableReport(match)
+    if (!r || disposed || leaving || claiming || !session) return
+    confirmText.textContent = `Tu rival registró ${r.score}. ¿Confirmar el resultado?`
+    confirmBox.hidden = false
+    confirmBtn.onclick = () => {
+      confirmBtn.disabled = true
+      session?.finish({ winner: r.winner, score: r.score })
+    }
+  }
+
   const acceptOpponentReport = (m: MatchDoc): void => {
     if (!session) return
     const result = opponentReportToAccept(m, uid)
     if (result) {
       session.finish(result)
+      return
+    }
+    if (confirmableReport(m)) {
+      // Puede que mi partida termine sola en unos segundos: entonces no hace falta preguntar.
+      if (confirmTimer === null && confirmBox.hidden) confirmTimer = setTimeout(showConfirm, CONFIRM_DELAY_MS)
       return
     }
     const oppUid = m.players[0] === uid ? m.players[1] : m.players[0]
@@ -161,6 +200,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     )
     leave.hidden = false
 
+    gameMode = module.mode
     input = createKeyboardMouseInput(stage)
     session = createMatchSession(id, me, opp, m, module.mode, input, () => goResult())
     try {
@@ -251,6 +291,8 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
 
   return () => {
     disposed = true
+    if (confirmTimer) clearTimeout(confirmTimer)
+    confirmTimer = null
     vs?.cancel()
     unMatch()
     unUsers()

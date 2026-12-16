@@ -249,3 +249,94 @@ describe('pantalla de partida: pantalla VS', () => {
     stop()
   })
 })
+
+describe('pantalla de partida: el rival registró el final (juegos en tiempo real)', () => {
+  let host: HTMLElement
+  const NOTICE = 'Tu rival ha dado la partida por terminada'
+  const ahBase = (reports: MatchDoc['reports']): MatchDoc => ({ ...base(reports), game: 'airhockey' }) as MatchDoc
+  const panel = () => host.querySelector<HTMLElement>('.match-confirm')
+  /** El botón «Confirmar», solo si se ve (dentro de un panel no oculto). */
+  const confirmBtn = () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Confirmar' && !b.closest('[hidden]'))
+  beforeEach(() => {
+    vi.useFakeTimers()
+    h.mode = 'realtime'
+    host = document.createElement('div')
+    document.body.replaceChildren(host)
+    h.finish.mockReset()
+    h.mount.mockReset().mockReturnValue({ destroy() {} })
+  })
+  afterEach(() => {
+    h.mode = 'turns'
+    vi.useRealTimers()
+    document.body.replaceChildren()
+  })
+
+  it('a los 4 s ofrece confirmar el marcador del rival; Confirmar reporta el ganador complementario', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(ahBase({}))
+    h.match!(ahBase({ b: { winner: 'b', reason: 'normal', score: '3-7' } }))
+    expect(host.textContent).not.toContain(NOTICE)
+    vi.advanceTimersByTime(3900)
+    expect(panel()?.hidden ?? true).toBe(true)
+    expect(confirmBtn()).toBeUndefined()
+    vi.advanceTimersByTime(200)
+    expect(panel()!.hidden).toBe(false)
+    expect(panel()!.textContent).toContain('Tu rival registró 3-7. ¿Confirmar el resultado?')
+    expect(host.textContent).not.toContain(NOTICE)
+    confirmBtn()!.click()
+    expect(h.finish).toHaveBeenCalledTimes(1)
+    expect(h.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '3-7' })
+    stop()
+  })
+
+  it('si el rival me da por ganador, Confirmar reporta mi victoria con el mismo marcador', () => {
+    const stop = render(host, { id: 'm1', uid: 'b' })
+    h.match!(ahBase({ a: { winner: 'b', reason: 'normal', score: '2-7' } }))
+    vi.advanceTimersByTime(4000)
+    confirmBtn()!.click()
+    expect(h.finish).toHaveBeenCalledWith({ winner: 'me', score: '2-7' })
+    stop()
+  })
+
+  it('si mi partida termina en esos 4 s (llega la instantánea final), no sale el panel', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(ahBase({}))
+    h.match!(ahBase({ b: { winner: 'b', reason: 'normal', score: '3-7' } }))
+    vi.advanceTimersByTime(2000)
+    h.match!(ahBase({ b: { winner: 'b', reason: 'normal', score: '3-7' }, a: { winner: 'b', reason: 'normal', score: '3-7' } }))
+    vi.advanceTimersByTime(5000)
+    expect(confirmBtn()).toBeUndefined()
+    expect(h.finish).not.toHaveBeenCalled()
+    stop()
+  })
+
+  it('salir antes de los 4 s no deja temporizadores', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(ahBase({}))
+    h.match!(ahBase({ b: { winner: 'b', reason: 'normal', score: '3-7' } }))
+    stop()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('un reporte sin marcador sigue mostrando el aviso de antes', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(ahBase({}))
+    h.match!(ahBase({ b: { winner: 'b', reason: 'abandon' } }))
+    vi.advanceTimersByTime(5000)
+    expect(host.textContent).toContain(NOTICE)
+    expect(confirmBtn()).toBeUndefined()
+    stop()
+  })
+
+  it('el ajedrez (turns) no cambia: aviso de siempre y sin panel', () => {
+    h.mode = 'turns'
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(base({}))
+    h.match!(base({ b: { winner: 'b', reason: 'normal', score: '1-0' } }))
+    expect(host.textContent).toContain(NOTICE)
+    vi.advanceTimersByTime(5000)
+    expect(confirmBtn()).toBeUndefined()
+    expect(h.finish).not.toHaveBeenCalled()
+    stop()
+  })
+})
