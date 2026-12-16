@@ -1,0 +1,178 @@
+import type { MatchSession } from '../../core/contracts'
+import { TICK_HZ } from './config'
+import { createSnapBuffer } from './interp'
+import { clampToHalf, initialWorld, step, type Side, type Vec, type World } from './physics'
+import { parseMsg, type AhMsg } from './protocol'
+
+export type View = { world: World; mySide: Side; waiting: boolean; transport: 'p2p' | 'relay' | 'store' }
+
+export type Clock = { now(): number; every(ms: number, fn: () => void): () => void }
+
+const DT = 1 / TICK_HZ
+const TICK_MS = 1000 / TICK_HZ
+/** Si el bucle se retrasa, como mucho tantos pasos fijos por tick; el resto se descarta. */
+const MAX_STEPS_PER_TICK = 5
+const SILENCE_MS = 3000
+const HELLO_MS = 1000
+/** Ticks entre instantáneas (60 Hz / 3 = 20/s en p2p, 60 Hz / 4 = 15/s en el relé). */
+const SNAP_EVERY = { p2p: 3, relay: 4, store: 4 } as const
+/** Ticks entre entradas del invitado (30/s en p2p, 15/s en el relé). */
+const INPUT_EVERY = { p2p: 2, relay: 4, store: 4 } as const
+/** Instantáneas que manda el anfitrión al acabar, antes de parar. */
+const FINAL_SNAPS = 5
+/** Duración mínima y máxima del suavizado entre dos entradas del invitado. */
+const INPUT_SPAN_MIN_MS = TICK_MS
+const INPUT_SPAN_MAX_MS = 100
+
+const defaultClock: Clock = {
+  now: () => performance.now(),
+  every(ms, fn) {
+    const id = setInterval(fn, ms)
+    return () => clearInterval(id)
+  },
+}
+
+/**
+ * Bucle del air hockey sin dibujo. El anfitrión simula a TICK_HZ con pasos
+ * fijos y manda instantáneas; el invitado manda su objetivo, interpola las
+ * instantáneas y dibuja su propio mazo donde apunta (predicción local).
+ * `opts.world` fija el mundo inicial del anfitrión (tests).
+ */
+export function startAirHockey(
+  session: MatchSession,
+  toWorld: (px: Vec) => Vec,
+  onFrame: (v: View) => void,
+  clock: Clock = defaultClock,
+  opts?: { world?: World },
+): { stop(): void } {
+  const mySide: Side = session.isHost ? 'host' : 'guest'
+  const net = session.net
+  const transport = (): View['transport'] => net.transport?.() ?? 'p2p'
+  const aim = (): Vec => toWorld({ x: session.input.get('aimX'), y: session.input.get('aimY') })
+
+  let stopped = false
+  let finished = false
+  let lastHeard = clock.now()
+  const cancels: (() => void)[] = []
+
+  const waiting = () => clock.now() - lastHeard >= SILENCE_MS
+  const finishOnce = (w: Pick<World, 'over' | 'score'>) => {
+    if (finished || !w.over) return
+    finished = true
+    session.finish({ winner: w.over === mySide ? 'me' : 'opponent', score: `${w.score.host}-${w.score.guest}` })
+  }
+  const send = (data: unknown) => {
+    if (!stopped) net.send(data)
+  }
+
+  const onOpponent = mySide === 'host' ? hostRole() : guestRole()
+
+  cancels.push(
+    net.onMessage((data, from) => {
+      if (stopped || from !== 'opponent') return
+      const msg = parseMsg(data)
+      if (!msg) return
+      lastHeard = clock.now()
+      onOpponent(msg)
+    }),
+  )
+  cancels.push(clock.every(HELLO_MS, () => send({ t: 'hi' })))
+  send({ t: 'hi' })
+
+  function hostRole() {
+    let world = opts?.world ? structuredClone(opts.world) : initialWorld()
+    let acc = 0
+    let last = clock.now()
+    let finalSnaps = 0
+    // Objetivo del invitado: se recorre de `from` a `to` en `span` ms desde `at`,
+    // para que su mazo no avance a saltos cuando las entradas llegan a 30 Hz.
+    let guestMove: { from: Vec; to: Vec; at: number; span: number } | null = null
+
+    const guestTarget = (now: number): Vec => {
+      if (!guestMove) return { x: world.mallets.guest.x, y: world.mallets.guest.y }
+      const { from, to, at, span } = guestMove
+      const f = Math.min(1, Math.max(0, (now - at) / span))
+      return { x: from.x + (to.x - from.x) * f, y: from.y + (to.y - from.y) * f }
+    }
+
+    const snap = () => send({ t: 'snap', ...world })
+
+    const cancelTick = clock.every(TICK_MS, () => {
+      const now = clock.now()
+      const elapsed = now - last
+      last = now
+      if (world.over) {
+        snap()
+        if (++finalSnaps >= FINAL_SNAPS) cancelTick()
+      } else if (waiting()) {
+        // Pausa: no se acumula el tiempo en espera.
+        acc = 0
+      } else {
+        acc += elapsed
+        let n = Math.floor(acc / TICK_MS + 1e-6)
+        if (n > MAX_STEPS_PER_TICK) {
+          n = MAX_STEPS_PER_TICK
+          acc = 0
+        } else acc = Math.max(0, acc - n * TICK_MS)
+        const targets = { host: clampToHalf('host', aim()), guest: guestTarget(now) }
+        const every = SNAP_EVERY[transport()]
+        for (let i = 0; i < n && !world.over; i++) {
+          world = step(world, targets, DT).world
+          if (world.over) {
+            snap()
+            finalSnaps = 1
+            finishOnce(world)
+          } else if (world.tick % every === 0) snap()
+        }
+      }
+      onFrame({ world, mySide, waiting: waiting(), transport: transport() })
+    })
+    cancels.push(cancelTick)
+
+    return (msg: AhMsg) => {
+      if (msg.t !== 'in') return
+      const now = clock.now()
+      const to = clampToHalf('guest', msg)
+      const span = guestMove
+        ? Math.min(INPUT_SPAN_MAX_MS, Math.max(INPUT_SPAN_MIN_MS, now - guestMove.at))
+        : INPUT_SPAN_MIN_MS
+      guestMove = { from: guestMove ? guestTarget(now) : to, to, at: now, span }
+    }
+  }
+
+  function guestRole() {
+    const buffer = createSnapBuffer()
+    let frames = 0
+
+    cancels.push(
+      clock.every(TICK_MS, () => {
+        const target = clampToHalf('guest', aim())
+        if (++frames % INPUT_EVERY[transport()] === 0) send({ t: 'in', x: target.x, y: target.y })
+        const s = buffer.sample(clock.now())
+        const base = s ?? initialWorld()
+        const world: World = {
+          ...base,
+          puck: { ...base.puck },
+          mallets: { host: { ...base.mallets.host }, guest: { ...target, vx: 0, vy: 0 } },
+          score: { ...base.score },
+        }
+        onFrame({ world, mySide, waiting: waiting(), transport: transport() })
+      }),
+    )
+
+    return (msg: AhMsg) => {
+      if (msg.t !== 'snap') return
+      const { t: _t, ...snap } = msg
+      buffer.push(snap, clock.now())
+      finishOnce(snap)
+    }
+  }
+
+  return {
+    stop() {
+      if (stopped) return
+      stopped = true
+      for (const c of cancels.splice(0)) c()
+    },
+  }
+}
