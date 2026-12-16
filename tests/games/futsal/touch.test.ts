@@ -1,0 +1,168 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest'
+import type { InputAction, InputSource } from '../../../src/core/contracts'
+import { createTouchPad, mergeInputs } from '../../../src/games/futsal/touch'
+
+function ptr(type: string, x = 0, y = 0, id = 1): PointerEvent {
+  return new PointerEvent(type, { pointerId: id, clientX: x, clientY: y, bubbles: true })
+}
+const q = (pad: HTMLElement, cls: string) => pad.querySelector<HTMLElement>(cls)!
+
+let pads: { destroy(): void }[] = []
+function mk() {
+  const pad = createTouchPad()
+  pads.push(pad)
+  document.body.appendChild(pad.el)
+  return pad
+}
+afterEach(() => { pads.forEach((p) => p.destroy()); pads = []; document.body.innerHTML = '' })
+
+describe('joystick', () => {
+  it('arrastrar 48 px a la derecha da moveX 1 y moveY 0; soltar vuelve a 0', () => {
+    const pad = mk()
+    const stick = q(pad.el, '.fs-stick')
+    stick.dispatchEvent(ptr('pointerdown', 100, 100))
+    stick.dispatchEvent(ptr('pointermove', 148, 100))
+    expect(pad.get('moveX')).toBe(1)
+    expect(pad.get('moveY')).toBe(0)
+    stick.dispatchEvent(ptr('pointerup', 148, 100))
+    expect(pad.get('moveX')).toBe(0)
+    expect(pad.get('moveY')).toBe(0)
+  })
+
+  it('más allá del radio se acota a 1 y la diagonal queda normalizada', () => {
+    const pad = mk()
+    const stick = q(pad.el, '.fs-stick')
+    stick.dispatchEvent(ptr('pointerdown', 0, 0))
+    stick.dispatchEvent(ptr('pointermove', 200, 0))
+    expect(pad.get('moveX')).toBe(1)
+    stick.dispatchEvent(ptr('pointermove', 100, -100))
+    expect(Math.hypot(pad.get('moveX'), pad.get('moveY'))).toBeCloseTo(1, 5)
+    expect(pad.get('moveY')).toBeLessThan(0)
+  })
+
+  it('dentro de la zona muerta (0,15) da 0', () => {
+    const pad = mk()
+    const stick = q(pad.el, '.fs-stick')
+    stick.dispatchEvent(ptr('pointerdown', 0, 0))
+    stick.dispatchEvent(ptr('pointermove', 5, 0)) // 5/48 ≈ 0,10
+    expect(pad.get('moveX')).toBe(0)
+    stick.dispatchEvent(ptr('pointermove', 12, 0)) // 0,25 → fuera
+    expect(pad.get('moveX')).toBeGreaterThan(0)
+  })
+
+  it('pointercancel suelta el joystick', () => {
+    const pad = mk()
+    const stick = q(pad.el, '.fs-stick')
+    stick.dispatchEvent(ptr('pointerdown', 0, 0))
+    stick.dispatchEvent(ptr('pointermove', 0, 48))
+    expect(pad.get('moveY')).toBe(1)
+    stick.dispatchEvent(ptr('pointercancel', 0, 48))
+    expect(pad.get('moveY')).toBe(0)
+  })
+
+  it('ignora el movimiento de otro puntero', () => {
+    const pad = mk()
+    const stick = q(pad.el, '.fs-stick')
+    stick.dispatchEvent(ptr('pointerdown', 0, 0, 1))
+    stick.dispatchEvent(ptr('pointermove', 48, 0, 2))
+    expect(pad.get('moveX')).toBe(0)
+  })
+})
+
+describe('botones', () => {
+  const cases: [string, InputAction][] = [
+    ['.fs-btn-shoot', 'action1'],
+    ['.fs-btn-dribble', 'dribble'],
+    ['.fs-btn-steal', 'steal'],
+  ]
+  for (const [cls, action] of cases) {
+    it(`${cls}: mantener → ${action} 1 y al soltar 0`, () => {
+      const pad = mk()
+      const b = q(pad.el, cls)
+      expect(pad.get(action)).toBe(0)
+      b.dispatchEvent(ptr('pointerdown'))
+      expect(pad.get(action)).toBe(1)
+      b.dispatchEvent(ptr('pointerup'))
+      expect(pad.get(action)).toBe(0)
+    })
+  }
+
+  it('pointercancel suelta el botón', () => {
+    const pad = mk()
+    const b = q(pad.el, '.fs-btn-shoot')
+    b.dispatchEvent(ptr('pointerdown'))
+    b.dispatchEvent(ptr('pointercancel'))
+    expect(pad.get('action1')).toBe(0)
+  })
+
+  it('tienen aria-label en español, touch-action none y tamaño mínimo', () => {
+    const pad = mk()
+    const labels = [...pad.el.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))
+    expect(labels).toEqual(['Chutar', 'Regate', 'Robar'])
+    for (const b of pad.el.querySelectorAll<HTMLElement>('button')) {
+      expect(b.style.touchAction).toBe('none')
+      expect(parseInt(b.style.minWidth)).toBeGreaterThanOrEqual(44)
+      expect(parseInt(b.style.minHeight)).toBeGreaterThanOrEqual(44)
+    }
+    expect(q(pad.el, '.fs-stick').style.touchAction).toBe('none')
+  })
+
+  it('aim vale 0 y no hay puntero de apuntado', () => {
+    const pad = mk()
+    expect(pad.get('aimX')).toBe(0)
+    expect(pad.get('aimY')).toBe(0)
+    expect(pad.hasPointer?.()).toBe(false)
+  })
+})
+
+describe('destroy', () => {
+  it('quita los listeners y suelta todo', () => {
+    const pad = createTouchPad()
+    document.body.appendChild(pad.el)
+    const stick = q(pad.el, '.fs-stick')
+    const btn = q(pad.el, '.fs-btn-shoot')
+    stick.dispatchEvent(ptr('pointerdown', 0, 0))
+    btn.dispatchEvent(ptr('pointerdown'))
+    pad.destroy()
+    expect(pad.get('action1')).toBe(0)
+    stick.dispatchEvent(ptr('pointerdown', 0, 0))
+    stick.dispatchEvent(ptr('pointermove', 48, 0))
+    btn.dispatchEvent(ptr('pointerdown'))
+    expect(pad.get('moveX')).toBe(0)
+    expect(pad.get('action1')).toBe(0)
+    expect(pad.el.isConnected).toBe(false)
+  })
+})
+
+function fake(vals: Partial<Record<InputAction, number>>, pointer?: boolean): InputSource {
+  return { get: (a) => vals[a] ?? 0, hasPointer: pointer === undefined ? undefined : () => pointer, destroy() {} }
+}
+
+describe('mergeInputs', () => {
+  it('suma ejes acotados a −1..1', () => {
+    const m = mergeInputs(fake({ moveX: 1, moveY: -0.5 }), fake({ moveX: 1, moveY: -0.25 }))
+    expect(m.get('moveX')).toBe(1)
+    expect(m.get('moveY')).toBeCloseTo(-0.75, 5)
+    expect(mergeInputs(fake({ moveX: -1 }), fake({ moveX: -1 })).get('moveX')).toBe(-1)
+  })
+  it('botones con OR', () => {
+    const m = mergeInputs(fake({ action1: 1 }), fake({ steal: 1 }))
+    expect(m.get('action1')).toBe(1)
+    expect(m.get('steal')).toBe(1)
+    expect(m.get('dribble')).toBe(0)
+    expect(m.get('action2')).toBe(0)
+  })
+  it('aim y hasPointer son de a', () => {
+    const m = mergeInputs(fake({ aimX: 7, aimY: 9 }, true), fake({ aimX: 1, aimY: 2 }, false))
+    expect(m.get('aimX')).toBe(7)
+    expect(m.get('aimY')).toBe(9)
+    expect(m.hasPointer?.()).toBe(true)
+  })
+  it('destroy destruye ambas', () => {
+    let n = 0
+    const f = (): InputSource => ({ get: () => 0, destroy: () => { n++ } })
+    mergeInputs(f(), f()).destroy()
+    expect(n).toBe(2)
+  })
+})
