@@ -12,7 +12,7 @@ import {
   TABLE_H,
   TABLE_W,
   WALL_E,
-  WIN_GOALS,
+  winGoals,
 } from './config'
 
 export type Vec = { x: number; y: number }
@@ -276,7 +276,7 @@ export function step(
       next.score[scorer]++
       next.puck = restingPuck(other(scorer), [next.mallets.host, next.mallets.guest])
       next.pauseMs = GOAL_PAUSE_MS
-      if (next.score[scorer] >= WIN_GOALS) next.over = scorer
+      if (next.score[scorer] >= winGoals()) next.over = scorer
       return { world: next, goal: scorer }
     }
   }

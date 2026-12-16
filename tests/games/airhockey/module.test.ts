@@ -62,6 +62,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   document.body.replaceChildren()
+  vi.unstubAllEnvs()
 })
 
 describe('módulo del air hockey', () => {
@@ -99,6 +100,23 @@ describe('módulo del air hockey', () => {
     expect(wait.hidden).toBe(false)
     ctl.onFrame!(view({ waiting: false }))
     expect(wait.hidden).toBe(true)
+  })
+
+  it('en modo emuladores expone el transporte del View en data-transport de .ah-root', () => {
+    vi.stubEnv('VITE_USE_EMULATORS', 'true')
+    const { container } = setup('host')
+    const root = container.querySelector<HTMLElement>('.ah-root')!
+    ctl.onFrame!(view({ transport: 'p2p' }))
+    expect(root.dataset.transport).toBe('p2p')
+    ctl.onFrame!(view({ transport: 'relay' }))
+    expect(root.dataset.transport).toBe('relay')
+  })
+
+  it('fuera de modo emuladores no expone data-transport', () => {
+    vi.stubEnv('VITE_USE_EMULATORS', 'false')
+    const { container } = setup('host')
+    ctl.onFrame!(view({ transport: 'p2p' }))
+    expect(container.querySelector<HTMLElement>('.ah-root')!.hasAttribute('data-transport')).toBe(false)
   })
 
   it('crea la mesa en .ah-stage y le pasa cada frame cuando ya está cargada', async () => {

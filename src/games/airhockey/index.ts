@@ -57,10 +57,14 @@ export function mountAirHockey(container: HTMLElement, session: MatchSession): G
     return mySide === 'guest' ? { x: TABLE_W - x, y: TABLE_H - y } : { x, y }
   }
 
+  // Solo para la e2e: con emuladores, el transporte en uso queda en `data-transport`.
+  const exposeTransport = import.meta.env.VITE_USE_EMULATORS === 'true'
+
   function onFrame(v: View) {
     if (destroyed) return
     setScore(v.world.score[mySide], v.world.score[rival])
     wait.hidden = !v.waiting
+    if (exposeTransport) root.dataset.transport = v.transport
     table?.draw(v)
   }
 
