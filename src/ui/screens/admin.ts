@@ -157,7 +157,9 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
           ? 'Ese archivo no es una imagen.'
           : msg === 'imagen-demasiado-grande'
             ? 'La imagen es demasiado grande incluso comprimida.'
-            : 'No se pudo guardar la foto.'
+            : msg === 'formato-no-soportado'
+              ? 'Tu navegador no puede convertir la foto a JPEG.'
+              : 'No se pudo guardar la foto.'
     } finally {
       photoInput.disabled = false
       photoInput.value = ''

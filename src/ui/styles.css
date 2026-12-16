@@ -902,7 +902,7 @@ body:has(.ticker:not([hidden])) .toasts { bottom: calc(44px + 1rem); }
 .match-player-name { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .match-player-elo { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
 .match-vs { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; }
-.btn-leave { margin-top: 0.2rem; min-height: 30px; padding: 0.15rem 0.7rem; font-size: 0.82rem; color: var(--danger); }
+.btn-leave { margin-top: 0.2rem; min-height: 44px; padding: 0.15rem 0.7rem; font-size: 0.82rem; color: var(--danger); }
 .match-game { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
 .vs { font-family: var(--font-display); font-weight: 900; color: var(--amber); font-size: 1.3rem; }
 .match-notice {
@@ -1632,9 +1632,10 @@ body:has(.ticker:not([hidden])) .toasts { bottom: calc(44px + 1rem); }
   border: 2px solid var(--board-line);
   text-align: center;
 }
-.toast-board .toast-title { font-size: 11px; letter-spacing: 0.14em; color: var(--off); font-weight: 700; }
+.toast-board .toast-title { font-size: 12px; letter-spacing: 0.14em; color: var(--off); font-weight: 700; }
 .toast-vs { display: flex; justify-content: center; align-items: center; gap: 0.75rem; margin: 0.5rem 0; font-family: var(--font-display); font-size: 1.8rem; color: var(--amber); }
 .toast-vs .vs-blink { font-size: 1.8rem; }
+.toast-board .toast-decline { min-height: 44px; }
 .toast-board .toast-actions { display: grid; grid-template-columns: auto 1fr; align-items: center; }
 .toast-board .toast-status { text-align: center; }
 .toast-board .waiting-ring { margin: 0.75rem auto; }

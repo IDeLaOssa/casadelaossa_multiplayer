@@ -11,7 +11,7 @@ export type ToastHandle = { setHidden(hidden: boolean): void; destroy(): void }
 
 type Entry = {
   el: HTMLElement
-    status: HTMLElement
+  status: HTMLElement
   accept: HTMLButtonElement
   challenge: ChallengeWithId
   busy: boolean
