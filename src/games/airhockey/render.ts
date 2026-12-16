@@ -10,12 +10,12 @@ import type { Side, Vec } from './physics'
 
 type PhaserLib = typeof PhaserNS
 
-const C = {
+export const TABLE_COLORS = {
   ice: 0xe3f4fb,
   iceLine: 0xb6dbea,
   rail: 0x17402a,
   railEdge: 0x2bb5c9,
-  center: 0xef4444,
+  center: 0x3b82f6,
   goal: 0x05110a,
   puck: 0x111111,
   puckRing: 0x4b5563,
@@ -24,6 +24,7 @@ const C = {
   rival: 0xef4444,
   rivalDark: 0x991b1b,
 }
+const C = TABLE_COLORS
 const RAIL = 16
 const GOAL_L = (TABLE_W - GOAL_W) / 2
 
