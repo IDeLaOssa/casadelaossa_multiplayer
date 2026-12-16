@@ -115,6 +115,18 @@ describe('admin: foto del menú', () => {
     expect(preview().getAttribute('src')).toBe('data:image/jpeg;base64,AAA')
   })
 
+  it('deshabilita el input mientras guarda y lo reactiva al terminar', async () => {
+    let release!: () => void
+    h.save.mockReturnValue(new Promise<void>((r) => (release = r)))
+    const input = host.querySelector<HTMLInputElement>('#menu-photo-file')!
+    choose()
+    await vi.waitFor(() => expect(h.save).toHaveBeenCalled())
+    expect(input.disabled).toBe(true)
+    release()
+    await vi.waitFor(() => expect(msg()).toBe('Foto guardada.'))
+    expect(input.disabled).toBe(false)
+  })
+
   it('imagen demasiado grande: avisa y no guarda', async () => {
     h.compress.mockRejectedValue(new Error('imagen-demasiado-grande'))
     choose()

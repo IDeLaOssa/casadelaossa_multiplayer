@@ -136,6 +136,7 @@ p { margin: 0 0 0.75rem; }
 .btn-ghost {
   background: transparent;
   border-color: var(--line);
+  color: #fff;
 }
 .btn-ghost:hover:not(:disabled) { background: var(--slate-2); }
 
@@ -500,13 +501,6 @@ h3 { font-family: var(--font-display); font-weight: 800; font-size: 1.05rem; mar
 .btn-danger:hover:not(:disabled) { background: #f4968d; }
 a.btn { text-decoration: none; }
 
-.panel {
-  background: var(--slate);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 1.1rem 1.2rem 1.25rem;
-  min-width: 0;
-}
 .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
 .panel-count { color: var(--muted); font-size: 0.9rem; }
 
@@ -1012,8 +1006,6 @@ body:has(.ticker:not([hidden])) .toasts { bottom: calc(44px + 1rem); }
 .dev-sign-in { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.5rem; padding: 0.6rem; border: 2px dashed var(--line); border-radius: 12px; }
 .dev-sign-in .form-status { flex-basis: 100%; }
 
-@media (max-width: 860px) {
-}
 @media (max-width: 720px) {
   .app-header { gap: 0.5rem; }
   .brand { font-size: 1rem; }
@@ -1040,6 +1032,7 @@ body:has(.ticker:not([hidden])) .toasts { bottom: calc(44px + 1rem); }
   border: 1px solid var(--board-line);
   border-radius: var(--radius);
   padding: 1rem;
+  min-width: 0;
 }
 .board {
   background: var(--board);
@@ -1068,7 +1061,6 @@ body:has(.ticker:not([hidden])) .toasts { bottom: calc(44px + 1rem); }
 }
 .btn-amber:hover:not(:disabled) { background: var(--amber-2); }
 .btn-amber:disabled { opacity: 0.55; cursor: default; }
-.btn-ghost { color: #fff; }
 .tag-soon {
   display: inline-block;
   padding: 0.1rem 0.5rem;
@@ -1575,3 +1567,76 @@ body:has(.ticker:not([hidden])) .toasts { bottom: calc(44px + 1rem); }
   .vs-side { max-width: 100%; }
   .vs-side .avatar-canvas { width: min(160px, 28vh) !important; height: min(160px, 28vh) !important; }
 }
+
+/* ---------- Estadio: resto de pantallas y avisos de reto ---------- */
+.btn-green {
+  display: block;
+  min-height: 44px;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 8px;
+  background: #22c55e;
+  color: var(--panel);
+  font: inherit;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.btn-green:hover:not(:disabled) { background: var(--free); }
+.btn-green:disabled { opacity: 0.55; cursor: default; }
+.vs-blink { color: #ef4444; animation: blink 1s step-end infinite; }
+
+/* Inicio de sesión y avisos: campo de juego con tarjeta/marcador encima */
+.screen-login.pitch,
+.screen-notice.pitch { max-width: none; margin: 0; padding: 1rem; border-radius: var(--radius); }
+.login-card.panel { padding: 1.5rem; }
+.login-title { font-family: var(--font-display); font-weight: 400; text-transform: uppercase; letter-spacing: 0.03em; color: var(--chalk); }
+.login-title .login-sub { letter-spacing: 0.05em; }
+.btn-google { gap: 0.6rem; }
+.notice-card.board { padding: 1.5rem; text-align: left; }
+.notice-card.board h1 { margin-top: 0; color: var(--amber); }
+.notice-card.board .lede,
+.notice-card.board .fine {
+  font-family: var(--font);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--chalk);
+}
+
+/* Editor de avatar y administración: paneles oscuros */
+.avatar-controls.panel { padding: 1.1rem 1.2rem 1.25rem; }
+.confirm-dialog { background: var(--panel); border: 2px solid var(--board-line); }
+.confirm-dialog h2 { font-family: var(--font-display); font-weight: 400; text-transform: uppercase; letter-spacing: 0.04em; color: var(--amber); }
+.admin-layout .panel h2 { font-family: var(--font-display); font-weight: 400; text-transform: uppercase; letter-spacing: 0.04em; color: var(--amber); }
+.dispute { background: var(--board); border: 1px solid var(--board-line); border-left: 4px solid var(--amber); }
+
+/* Partida: dos marcadores y el VS parpadeante */
+.match-head { background: transparent; border: 0; padding: 0; }
+.match-player {
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  background: var(--board);
+  border: 2px solid var(--board-line);
+}
+.match-player-name { font-family: var(--font-display); font-weight: 400; text-transform: uppercase; letter-spacing: 0.04em; color: var(--amber); }
+.vs { font-weight: 400; font-size: 1.6rem; }
+.vs.vs-blink { color: #ef4444; }
+
+/* Avisos de reto: marcador con título, VS y botón verde */
+.toast.toast-board {
+  display: block;
+  padding: 0.9rem 1rem;
+  background: var(--board);
+  border: 2px solid var(--board-line);
+  text-align: center;
+}
+.toast-board .toast-title { font-size: 11px; letter-spacing: 0.14em; color: var(--off); font-weight: 700; }
+.toast-vs { display: flex; justify-content: center; align-items: center; gap: 0.75rem; margin: 0.5rem 0; font-family: var(--font-display); font-size: 1.8rem; color: var(--amber); }
+.toast-vs .vs-blink { font-size: 1.8rem; }
+.toast-board .toast-actions { display: grid; grid-template-columns: auto 1fr; align-items: center; }
+.toast-board .toast-status { text-align: center; }
+.toast-board .waiting-ring { margin: 0.75rem auto; }
+.toast-board .waiting { color: var(--chalk); }
+.toast-board .countdown { color: var(--amber); }

@@ -53,6 +53,14 @@ describe('reto enviado: caducidad y cancelación contra el servidor', () => {
     pendingNow()
   }
 
+  it('la espera usa el estilo marcador (.toast-board) y conserva el texto y el contador', async () => {
+    await startDirect()
+    const board = document.querySelector('.toast-board')!
+    expect(board).not.toBeNull()
+    expect(board.textContent).toContain('Esperando respuesta… (30 s)')
+    expect(board.querySelector('.countdown')!.textContent).toBe('30')
+  })
+
   it('al caducar, si cancelar falla porque ya lo aceptó, va a la partida', async () => {
     h.cancel.mockRejectedValue(Object.assign(new Error('denied'), { code: 'permission-denied' }))
     h.get.mockResolvedValue({ id: 'c1', status: 'accepted', matchId: 'm9' })

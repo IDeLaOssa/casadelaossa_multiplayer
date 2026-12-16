@@ -180,11 +180,11 @@ export function render(container: HTMLElement, params: AvatarEditorParams): Clea
 
   // ---- confirmación ----
   const status = h('p', { class: 'form-status', role: 'status', 'aria-live': 'polite' })
-  const confirmBtn = h('button', { type: 'button', class: 'btn btn-primary' }, 'Crear mi avatar')
+  const confirmBtn = h('button', { type: 'button', class: 'btn-amber' }, 'Crear mi avatar')
 
   const dialogPreview = h('div', { class: 'dialog-preview' })
   const cancelBtn = h('button', { type: 'button', class: 'btn btn-ghost' }, 'Seguir editando')
-  const acceptBtn = h('button', { type: 'button', class: 'btn btn-primary' }, 'Sí, es mi avatar')
+  const acceptBtn = h('button', { type: 'button', class: 'btn-amber' }, 'Sí, es mi avatar')
   const dialog = h(
     'dialog',
     { class: 'confirm-dialog', 'aria-labelledby': 'av-confirm-title' },
@@ -246,7 +246,7 @@ export function render(container: HTMLElement, params: AvatarEditorParams): Clea
         ),
         h(
           'section',
-          { class: 'avatar-controls', 'aria-label': 'Opciones del avatar' },
+          { class: 'avatar-controls panel', 'aria-label': 'Opciones del avatar' },
           form,
           h(
             'div',

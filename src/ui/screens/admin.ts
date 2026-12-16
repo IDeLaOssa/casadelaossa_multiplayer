@@ -140,6 +140,7 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
     const file = photoInput.files?.[0]
     if (!file) return
     photoStatus.textContent = 'Guardando…'
+    photoInput.disabled = true
     try {
       const dataUrl = await compressImage(file)
       if (disposed) return
@@ -158,6 +159,7 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
             ? 'La imagen es demasiado grande incluso comprimida.'
             : 'No se pudo guardar la foto.'
     } finally {
+      photoInput.disabled = false
       photoInput.value = ''
     }
   })

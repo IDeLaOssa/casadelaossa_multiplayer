@@ -4,11 +4,11 @@
   --hl-last: rgba(236, 196, 64, 0.45);
   --hl-sel: rgba(66, 135, 245, 0.55);
   --dot: rgba(20, 30, 20, 0.35);
-  --panel: #262a31;
-  --panel-2: #313640;
+  --panel: #0a1f12;
+  --panel-2: #17402a;
   --ink: #f1f1f1;
-  --muted: #a9b0bb;
-  --accent: #e6b54a;
+  --muted: #b4c4b8;
+  --accent: #ffd23f;
   --danger: #d9534f;
   display: flex;
   flex-wrap: wrap;

@@ -50,9 +50,22 @@ describe('avisos de retos', () => {
     h.incoming!([challenge('old', -1000), challenge('new', 3000)])
     const toasts = host.querySelectorAll('.toast')
     expect(toasts).toHaveLength(1)
-    expect(toasts[0].textContent).toContain('Bea te reta a Ajedrez')
+    expect(toasts[0].querySelector('.toast-title')!.textContent).toBe('RETO DE BEA · AJEDREZ')
     vi.advanceTimersByTime(3500)
     expect(host.querySelectorAll('.toast')).toHaveLength(0)
+    t.destroy()
+  })
+
+  it('tiene estructura de marcador: título, VS y Aceptar con cuenta atrás mm:ss', () => {
+    const t = mountChallengeToasts(host, 'a')
+    h.incoming!([challenge('c1', 24_000)])
+    expect(host.querySelector('.toast-board .toast-title')!.textContent).toBe('RETO DE BEA · AJEDREZ')
+    const vs = host.querySelector('.toast-vs')!.textContent!
+    expect(vs).toContain('BEA')
+    expect(vs).toContain('TÚ')
+    expect(host.querySelector('.toast-accept')!.textContent).toBe('ACEPTAR · 00:24')
+    vi.advanceTimersByTime(1000)
+    expect(host.querySelector('.toast-accept')!.textContent).toBe('ACEPTAR · 00:23')
     t.destroy()
   })
 
@@ -61,7 +74,7 @@ describe('avisos de retos', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const t = mountChallengeToasts(host, 'a')
     h.incoming!([challenge('c1', 20_000)])
-    const accept = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Aceptar')!
+    const accept = host.querySelector<HTMLButtonElement>('.toast-accept')!
     accept.click()
     await vi.waitFor(() => expect(host.querySelector('.toast-status')!.textContent).toBe('Uno de los dos ya está en una partida.'))
     t.destroy()
@@ -70,7 +83,7 @@ describe('avisos de retos', () => {
   it('desactiva Aceptar si el retador se ha desconectado y lo reactiva si vuelve', () => {
     const t = mountChallengeToasts(host, 'a')
     h.incoming!([challenge('c1', 20_000)])
-    const accept = () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Aceptar')!
+    const accept = () => host.querySelector<HTMLButtonElement>('.toast-accept')!
     h.presence!({ a: 'online' }) // b sin conexiones: offline
     expect(accept().disabled).toBe(true)
     expect(host.querySelector('.toast-status')!.textContent).toBe('Tu rival se ha desconectado')
@@ -85,7 +98,7 @@ describe('avisos de retos', () => {
     const t = mountChallengeToasts(host, 'a')
     h.incoming!([challenge('c1', 20_000)])
     h.presence!({ a: 'online', b: 'online' })
-    ;[...host.querySelectorAll('button')].find((b) => b.textContent === 'Aceptar')!.click()
+    ;host.querySelector<HTMLButtonElement>('.toast-accept')!.click()
     await vi.waitFor(() => expect(h.accept).toHaveBeenCalled())
     const [id, fb, opts] = h.accept.mock.calls[0]
     expect(id).toBe('c1')
@@ -102,7 +115,7 @@ describe('avisos de retos', () => {
     const t = mountChallengeToasts(host, 'a')
     h.incoming!([challenge('c1', 20_000)])
     h.presence!({ a: 'online', b: 'online' })
-    ;[...host.querySelectorAll('button')].find((b) => b.textContent === 'Aceptar')!.click()
+    ;host.querySelector<HTMLButtonElement>('.toast-accept')!.click()
     await vi.waitFor(() => expect(host.querySelector('.toast-status')!.textContent).toBe('Tu rival se ha desconectado.'))
     t.destroy()
   })

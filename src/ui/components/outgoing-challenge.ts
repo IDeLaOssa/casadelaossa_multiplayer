@@ -123,9 +123,13 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
       void settle('cancel')
     })
     body.replaceChildren(
-      h('p', { class: 'lede' }, `${gameName(game)} contra ${p.opponent.name}.`),
-      h('div', { class: 'waiting-ring', 'aria-hidden': 'true' }),
-      status,
+      h(
+        'div',
+        { class: 'toast-board' },
+        h('p', { class: 'toast-title' }, `${gameName(game)} contra ${p.opponent.name}`),
+        h('div', { class: 'waiting-ring', 'aria-hidden': 'true' }),
+        status,
+      ),
       h('div', { class: 'row-actions' }, cancel),
     )
     cancel.focus()

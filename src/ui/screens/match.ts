@@ -141,7 +141,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     head.hidden = false
     head.replaceChildren(
       playerCard(me, m, 'me'),
-      h('div', { class: 'match-vs' }, h('span', { class: 'match-game' }, gameName(m.game)), h('span', { class: 'vs' }, 'vs'), leave),
+      h('div', { class: 'match-vs' }, h('span', { class: 'match-game' }, gameName(m.game)), h('span', { class: 'vs vs-blink' }, 'VS'), leave),
       playerCard(opp, m, 'opponent'),
     )
     leave.hidden = false

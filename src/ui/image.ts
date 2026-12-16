@@ -1,4 +1,4 @@
-import { MENU_PHOTO_MAX } from '../core/menu-photo'
+import { MENU_PHOTO_MAX, MENU_PHOTO_PREFIX } from '../core/menu-photo'
 
 type Loaded = CanvasImageSource & { width: number; height: number }
 
@@ -24,15 +24,34 @@ const defaultEncode = (canvas: HTMLCanvasElement, quality: number): string => ca
 export async function compressImage(file: Blob, opts: CompressOptions = {}): Promise<string> {
   const { maxWidth = 1200, maxChars = MENU_PHOTO_MAX, encode = defaultEncode, load = defaultLoad } = opts
   if (!file.type.startsWith('image/')) throw new Error('no-es-imagen')
-  const img = await load(file)
-  const scale = Math.min(1, maxWidth / img.width)
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.round(img.width * scale)
-  canvas.height = Math.round(img.height * scale)
-  canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height)
-  for (const q of QUALITIES) {
-    const out = encode(canvas, q)
-    if (out.length <= maxChars) return out
+  let img: Loaded
+  try {
+    img = await load(file)
+  } catch {
+    // El navegador no sabe decodificarla (p. ej. HEIC): para el usuario, no es una imagen válida.
+    throw new Error('no-es-imagen')
   }
-  throw new Error('imagen-demasiado-grande')
+  try {
+    const scale = Math.min(1, maxWidth / img.width)
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(img.width * scale)
+    canvas.height = Math.round(img.height * scale)
+    const ctx = canvas.getContext('2d')
+    if (ctx) {
+      // Fondo blanco: el JPEG no tiene transparencia y los PNG transparentes saldrían negros.
+      ctx.fillStyle = '#fff'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    }
+    for (const q of QUALITIES) {
+      const out = encode(canvas, q)
+      // Si el navegador no sabe codificar JPEG devuelve PNG: no sirve para las reglas.
+      if (!out.startsWith(MENU_PHOTO_PREFIX)) throw new Error('formato-no-soportado')
+      if (out.length <= maxChars) return out
+    }
+    throw new Error('imagen-demasiado-grande')
+  } finally {
+    // ImageBitmap guarda memoria hasta cerrarse (otras fuentes no tienen close).
+    ;(img as { close?: () => void }).close?.()
+  }
 }

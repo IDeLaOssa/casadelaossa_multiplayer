@@ -16,6 +16,7 @@ export default defineConfig(({ mode }) => ({
   },
   test: {
     environment: 'jsdom',
+    setupFiles: ['tests/setup.ts'],
     exclude: ['tests/rules/**', 'node_modules/**'],
   },
 }));
