@@ -79,7 +79,8 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
     net.dataset.level = rtt === null || rtt < NET_WARN_MS ? 'ok' : rtt < NET_BAD_MS ? 'warn' : 'bad'
   }
 
-  // Solo para la e2e: con emuladores, el transporte en uso queda en `data-transport`.
+  // Solo para la e2e: con emuladores, el transporte en uso queda en `data-transport` y la
+  // última vista (mundo propio) en `window.__fsView`, para que la prueba sepa dónde está el balón.
   const exposeTransport = import.meta.env.VITE_USE_EMULATORS === 'true'
 
   function onFrame(v: FsView) {
@@ -90,7 +91,10 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
     clock.classList.toggle('fs-golden', w.golden)
     wait.hidden = !v.waiting
     showNet(v)
-    if (exposeTransport) root.dataset.transport = v.transport
+    if (exposeTransport) {
+      root.dataset.transport = v.transport
+      ;(window as unknown as { __fsView?: FsView }).__fsView = v
+    }
     pitch?.draw(v)
   }
 
