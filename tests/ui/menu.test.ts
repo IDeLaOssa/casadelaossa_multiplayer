@@ -50,6 +50,7 @@ vi.mock('../../src/core/menu-photo', () => ({
 }))
 vi.mock('../../src/ui/components/outgoing-challenge', () => ({ startChallengeFlow: h.flow }))
 
+import { resetMenuPhotoCache } from '../../src/ui/menu-photo-cache'
 import { render } from '../../src/ui/screens/menu'
 
 const rating = (elo: number): Rating => ({ elo, games: 5, wins: 3, losses: 2, draws: 0 })
@@ -72,7 +73,7 @@ const flush = async (): Promise<void> => {
 }
 
 const people = [
-  u('me', 'Iñigo de la Ossa', 1300),
+  u('me', 'Mario Pérez Soto', 1300),
   u('ana', 'Ana', 1400),
   u('bea', 'Bea'),
   u('luis', 'Luis', 1250),
@@ -86,6 +87,7 @@ describe('menú inicial', () => {
   let stop: () => void
   beforeEach(() => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    resetMenuPhotoCache()
     h.usersCbs.length = 0
     h.presence = h.active = h.photo = null
     h.matchesOf.mockReset().mockResolvedValue([])
@@ -104,7 +106,7 @@ describe('menú inicial', () => {
 
   it('saluda por el nombre de pila', () => {
     mount()
-    expect(q('h1').textContent).toBe('Hola, Iñigo')
+    expect(q('h1').textContent).toBe('Hola, Mario')
   })
 
   it('¡A jugar!! lleva a Juegos y cuenta juegos y amigos libres', () => {
@@ -160,17 +162,17 @@ describe('menú inicial', () => {
     expect(tile.getAttribute('href')).toBe('#/rankings')
     const byPos = (p: number) => tile.querySelector(`[data-pos="${p}"] .mini-podium-name`)?.textContent
     expect(byPos(1)).toBe('Ana')
-    expect(byPos(2)).toBe('Iñigo')
+    expect(byPos(2)).toBe('Mario')
     expect(byPos(3)).toBe('Luis')
     expect(tile.querySelectorAll('[data-pos]')).toHaveLength(3)
   })
 
   it('Clasificación: con menos clasificados, el podio es más corto', () => {
     stop = render(root, { uid: 'me' })
-    emitUsers([u('me', 'Iñigo'), u('ana', 'Ana', 1400)])
+    emitUsers([u('me', 'Mario'), u('ana', 'Ana', 1400)])
     const tile = q('.tile-rank')
     expect(tile.querySelectorAll('[data-pos]')).toHaveLength(1)
-    emitUsers([u('me', 'Iñigo')])
+    emitUsers([u('me', 'Mario')])
     expect(tile.querySelectorAll('[data-pos]')).toHaveLength(0)
   })
 
@@ -187,17 +189,32 @@ describe('menú inicial', () => {
   it('Perfil: sin ELO global muestra «—» y sin racha no hay insignia', async () => {
     h.matchesOf.mockResolvedValue([won(1)])
     stop = render(root, { uid: 'me' })
-    emitUsers([u('me', 'Iñigo')])
+    emitUsers([u('me', 'Mario')])
     await flush()
     const tile = q('.tile-profile')
     expect(tile.querySelector('.mp-elo')!.textContent).toBe('—')
     expect(tile.textContent).not.toContain('Racha')
   })
 
+  it('al volver al menú la foto sale al instante, sin suscribir otra vez', () => {
+    mount()
+    h.photo!('data:image/jpeg;base64,QUJD')
+    stop()
+    const first = h.photo
+    mount()
+    expect(h.photo).toBe(first)
+    expect(q('.tile-play').style.getPropertyValue('--photo')).toContain('QUJD')
+    expect(q('.tile-play').classList.contains('no-photo')).toBe(false)
+  })
+
   it('la limpieza se da de baja de todo', () => {
     mount()
     stop()
-    for (const f of Object.values(h.un)) expect(f).toHaveBeenCalled()
+    for (const [name, f] of Object.entries(h.un)) {
+      // La foto va por una suscripción compartida que sobrevive al menú (no se vuelve a descargar).
+      if (name === 'photo') expect(f).not.toHaveBeenCalled()
+      else if (name !== 'recent') expect(f).toHaveBeenCalled()
+    }
     expect(h.un.users).toHaveBeenCalledTimes(h.usersCbs.length)
   })
 })

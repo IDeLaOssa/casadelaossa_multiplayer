@@ -165,7 +165,9 @@ describe('startApp', () => {
   })
 
   it('los botones de la cabecera (Salir incluido) miden al menos 44 px de alto', async () => {
-    const { readFileSync } = await import('node:fs')
+    // vitest vacía los .css importados: se lee el archivo directamente (sin tipos de node en este proyecto).
+    // @ts-expect-error node:fs no está en los tipos del proyecto
+    const { readFileSync } = (await import('node:fs')) as { readFileSync: (p: string, enc: string) => string }
     const css = readFileSync('src/ui/styles.css', 'utf8')
     const rule = /\.app-header \.btn\b[^{]*\{([^}]*)\}/.exec(css)
     expect(rule, 'falta una regla .app-header .btn').not.toBeNull()

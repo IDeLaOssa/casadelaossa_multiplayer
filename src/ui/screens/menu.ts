@@ -1,6 +1,5 @@
 import { globalRating } from '../../core/elo'
 import { listMatchesOf, watchActiveMatches } from '../../core/matches'
-import { watchMenuPhoto } from '../../core/menu-photo'
 import { watchPresence, type PresenceState } from '../../core/presence'
 import type { UserDoc } from '../../core/types'
 import { rankings, watchUsers } from '../../core/users'
@@ -13,6 +12,7 @@ import { h, type Cleanup } from '../dom'
 import { sortFriends } from '../friends'
 import { routeHash } from '../router'
 import { currentStreak } from '../stats'
+import { subscribeMenuPhoto } from '../menu-photo-cache'
 
 export type MenuParams = { uid: string }
 
@@ -242,7 +242,7 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
     busy = list.length > 0
     paintFriends()
   })
-  const unPhoto = watchMenuPhoto((dataUrl) => {
+  const unPhoto = subscribeMenuPhoto((dataUrl) => {
     if (dataUrl) {
       play.style.setProperty('--photo', `url("${dataUrl}")`)
       play.classList.remove('no-photo')
