@@ -146,6 +146,8 @@ describe('pantalla Juegos', () => {
     expect(names).toEqual(['Ana', 'Bea'])
     dialog.querySelectorAll<HTMLButtonElement>('.jc-friend')[1].click()
     expect(h.flow).toHaveBeenCalledWith({ me: 'me', opponent: expect.objectContaining({ uid: 'bea' }), game: 'chess' })
+    // Un reto normal no es revancha: el título será «Retar a …», no «Revancha».
+    expect(h.flow.mock.calls[0][0].rematch).toBeUndefined()
     expect(document.querySelector('dialog.jc-modal')).toBeNull()
     stop()
   })

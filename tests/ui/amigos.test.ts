@@ -92,6 +92,8 @@ describe('pantalla Amigos', () => {
     expect(card('Bea').querySelector('.am-retar')).toBeNull()
     card('Zoe').querySelector<HTMLButtonElement>('.am-retar')!.click()
     expect(h.flow).toHaveBeenCalledWith({ me: 'me', opponent: expect.objectContaining({ uid: 'zoe' }), game: 'chess' })
+    // Un reto normal no es revancha: el título será «Retar a …», no «Revancha».
+    expect(h.flow.mock.calls[0][0].rematch).toBeUndefined()
   })
 
   it('con una partida mía en curso, retar se desactiva con title', () => {

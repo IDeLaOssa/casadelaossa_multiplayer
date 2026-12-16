@@ -53,6 +53,16 @@ describe('reto enviado: caducidad y cancelación contra el servidor', () => {
     pendingNow()
   }
 
+  it('el título es «Retar a Bea» con juego y «Revancha» solo con rematch', async () => {
+    await startDirect()
+    expect(document.querySelector('dialog h2')!.textContent).toBe('Retar a Bea')
+    for (const close of flows.splice(0)) close()
+    document.body.replaceChildren()
+    flows.push(startChallengeFlow({ me: 'a', opponent: { uid: 'b', name: 'Bea' }, game: 'chess', options: {}, rematch: true }))
+    await flush()
+    expect(document.querySelector('dialog h2')!.textContent).toBe('Revancha')
+  })
+
   it('la espera usa el estilo marcador (.toast-board) y conserva el texto y el contador', async () => {
     await startDirect()
     const board = document.querySelector('.toast-board')!

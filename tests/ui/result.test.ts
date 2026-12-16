@@ -36,8 +36,8 @@ vi.mock('../../src/ui/stats', () => ({ currentStreak: h.streak }))
 import { render } from '../../src/ui/screens/result'
 
 const rating = (elo: number): Rating => ({ elo, games: 5, wins: 3, draws: 1, losses: 1 })
-const user = (uid: string, name: string, elo: number): UserDoc =>
-  ({ uid, name, avatar: null, photoURL: null, ratings: { chess: rating(elo) } }) as unknown as UserDoc
+const user = (uid: string, name: string, elo: number, lastMatchId: string | null = 'm1'): UserDoc =>
+  ({ uid, name, avatar: null, photoURL: null, lastMatchId, ratings: { chess: rating(elo) } }) as unknown as UserDoc
 
 const applied = (winner: string, extra: Partial<MatchDoc> = {}): MatchDoc =>
   ({
@@ -73,7 +73,7 @@ describe('pantalla de resultado', () => {
 
   const mount = (m: MatchDoc | null, me = 1218) => {
     const cleanup = render(c, { id: 'm1', uid: 'me' })
-    h.users!([user('me', 'Iñigo', me), user('ana', 'Ana', 1300)])
+    h.users!([user('me', 'Mario', me), user('ana', 'Ana', 1300)])
     if (m) h.match!(m)
     return cleanup
   }
@@ -156,7 +156,7 @@ describe('pantalla de resultado', () => {
     mount(applied('me'))
     const rematch = [...c.querySelectorAll('button')].find((b) => b.textContent === 'Revancha')!
     rematch.click()
-    expect(h.flow).toHaveBeenCalledWith({ me: 'me', opponent: { uid: 'ana', name: 'Ana' }, game: 'chess', options: undefined })
+    expect(h.flow).toHaveBeenCalledWith({ me: 'me', opponent: { uid: 'ana', name: 'Ana' }, game: 'chess', options: undefined, rematch: true })
     const a = [...c.querySelectorAll('a')].find((x) => x.textContent === 'Ver clasificación')!
     expect(a.getAttribute('href')).toBe('#/rankings/chess')
     expect([...c.querySelectorAll('a')].some((x) => x.textContent === 'Volver')).toBe(false)
@@ -188,7 +188,7 @@ describe('pantalla de resultado', () => {
     vi.advanceTimersByTime(300)
     const before = eloNum().textContent
     h.match!(applied('me'))
-    h.users!([user('me', 'Iñigo', 1218), user('ana', 'Ana', 1301)])
+    h.users!([user('me', 'Mario', 1218), user('ana', 'Ana', 1301)])
     h.match!(applied('me'))
     expect(h.confetti).toHaveBeenCalledTimes(1)
     expect(eloNum().textContent).toBe(before)
@@ -201,11 +201,22 @@ describe('pantalla de resultado', () => {
     render(c, { id: 'm1', uid: 'me' })
     h.match!(applied('me'))
     expect(h.confetti).toHaveBeenCalledTimes(1)
-    h.users!([user('me', 'Iñigo', 1218), user('ana', 'Ana', 1300)])
+    h.users!([user('me', 'Mario', 1218), user('ana', 'Ana', 1300)])
     expect(eloNum().textContent).toBe('1200')
     vi.advanceTimersByTime(2000)
     expect(eloNum().textContent).toBe('1218')
-    h.users!([user('me', 'Iñigo', 1218)])
+    h.users!([user('me', 'Mario', 1218)])
     expect(h.confetti).toHaveBeenCalledTimes(1)
+  })
+
+  it('con el rating viejo y sin lastMatchId no arranca el contador; al llegar el usuario actualizado acaba en el ELO nuevo', () => {
+    render(c, { id: 'm1', uid: 'me' })
+    h.users!([user('me', 'Mario', 1200, null), user('ana', 'Ana', 1300, null)])
+    h.match!(applied('me'))
+    vi.advanceTimersByTime(3000)
+    expect(c.querySelector('.is-me .result-elo')!.hasAttribute('hidden')).toBe(true)
+    h.users!([user('me', 'Mario', 1218), user('ana', 'Ana', 1282)])
+    vi.advanceTimersByTime(3000)
+    expect(eloNum().textContent).toBe('1218')
   })
 })

@@ -75,7 +75,9 @@ export function render(container: HTMLElement, params: ResultParams): Cleanup {
   const paintSide = (side: Side, p: string, m: MatchDoc, isMe: boolean, outcome: 'win' | 'loss' | 'draw' | null): void => {
     const u = users.get(p)
     const d = m.eloDelta?.[p]
-    const after = u ? ratingOf(u, m.game).elo : null
+    // El rating nuevo está aplicado cuando el usuario ya lleva esta partida como
+    // última (applyMatchElo lo escribe en la misma transacción que el rating).
+    const after = u && u.lastMatchId === id ? ratingOf(u, m.game).elo : null
     side.thumb.replaceChildren(u ? avatarThumb(u, 72) : h('span', { class: 'thumb thumb-initial', style: '--s:72px' }, '?'))
     side.name.textContent = name(p)
     side.delta.textContent = d === undefined ? '—' : formatDelta(d)
@@ -140,7 +142,7 @@ export function render(container: HTMLElement, params: ResultParams): Cleanup {
     if (!m) return
     const oppUid = m.players[0] === uid ? m.players[1] : m.players[0]
     closeFlow?.()
-    closeFlow = startChallengeFlow({ me: uid, opponent: { uid: oppUid, name: name(oppUid) }, game: m.game, options: m.options })
+    closeFlow = startChallengeFlow({ me: uid, opponent: { uid: oppUid, name: name(oppUid) }, game: m.game, options: m.options, rematch: true })
   })
 
   const unMatch = watchMatch(id, (m) => {
