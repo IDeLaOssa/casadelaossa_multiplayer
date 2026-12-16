@@ -55,3 +55,8 @@ export function matchMs(): number {
     return MATCH_MS
   }
 }
+
+/** Cuánto se aleja el portero del centro de su línea (cada lado). */
+export const KEEPER_RANGE = GOAL_W / 2 + 10
+/** Entradas del historial de posiciones del balón (para el retraso de reacción del portero). */
+export const BALL_HIST_MAX = 16

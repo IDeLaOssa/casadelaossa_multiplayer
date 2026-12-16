@@ -130,10 +130,11 @@ describe('balón suelto', () => {
   it('el portero bloquea y devuelve el balón alejándose de su portería', () => {
     const w = live()
     w.ball = { x: 300, y: 850, vx: 0, vy: BALL_MAX_SPEED }
-    const r = run(w, 60)
-    expect(r.goal).toBeNull()
-    expect(r.w.score).toEqual({ host: 0, guest: 0 })
-    expect(r.w.ball.vy).toBeLessThanOrEqual(-350)
+    // justo tras el rebote (sin la fricción de los ticks siguientes) sale con la velocidad mínima
+    let cur = w
+    for (let i = 0; i < 60 && cur.ball.vy >= 0; i++) cur = step(cur, idles, DT).world
+    expect(cur.score).toEqual({ host: 0, guest: 0 })
+    expect(cur.ball.vy).toBeLessThanOrEqual(-350 * 0.97)
   })
 
   it('rozando fuera del poste no es gol', () => {

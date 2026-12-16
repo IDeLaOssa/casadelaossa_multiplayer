@@ -1,5 +1,6 @@
 import {
   BALL_FRICTION_PER_S,
+  BALL_HIST_MAX,
   BALL_MAX_SPEED,
   BALL_R,
   CARRY_TURN_RATE,
@@ -32,6 +33,7 @@ import {
   WALL_E,
   matchMs,
 } from './config'
+import { KEEPER_LEVELS, keeperTarget, stepKeeper } from './keeper'
 
 export type Vec = { x: number; y: number }
 export type Body = Vec & { vx: number; vy: number }
@@ -65,6 +67,8 @@ export type World = {
   over: Side | null
   lastPresses: Record<Side, { dribble: number; steal: number }>
   keeperLevel: KeeperLevel
+  /** Últimas posiciones del balón (la más reciente al final), para el retraso del portero. */
+  ballHist: Body[]
 }
 /** Círculo contra el que rebota el balón suelto. `exitVy`: vy mínima (con su signo) tras el choque. */
 export type Obstacle = { x: number; y: number; r: number; vx?: number; vy?: number; exitVy?: number }
@@ -129,6 +133,7 @@ export function initialWorld(level: KeeperLevel = 'normal'): World {
     over: null,
     lastPresses: { host: { dribble: 0, steal: 0 }, guest: { dribble: 0, steal: 0 } },
     keeperLevel: level,
+    ballHist: [],
   }
 }
 
@@ -140,6 +145,7 @@ function cloneWorld(w: World): World {
     players: { host: { ...w.players.host }, guest: { ...w.players.guest } },
     keepers: { host: { ...w.keepers.host }, guest: { ...w.keepers.guest } },
     score: { ...w.score },
+    ballHist: w.ballHist.map((b) => ({ ...b })),
     lastPresses: {
       host: { ...w.lastPresses.host },
       guest: { ...w.lastPresses.guest },
@@ -246,6 +252,44 @@ function pushApart(a: Player, b: Player) {
   b.y += ny * push
   keepInField(a)
   keepInField(b)
+}
+
+/** El portero es un círculo fijo para los jugadores: los saca de él y les quita la velocidad hacia él. */
+function pushOutOfKeepers(w: World) {
+  for (const s of SIDES) {
+    const k = w.keepers[s]
+    const ky = keeperY(s)
+    for (const q of SIDES) {
+      const p = w.players[q]
+      const min = PLAYER_R + KEEPER_R
+      let dx = p.x - k.x
+      let dy = p.y - ky
+      let d = Math.hypot(dx, dy)
+      if (d >= min) continue
+      if (d < 1e-9) {
+        dx = 0
+        dy = s === 'host' ? -1 : 1
+        d = 1
+      }
+      const nx = dx / d
+      const ny = dy / d
+      p.x = k.x + nx * min
+      p.y = ky + ny * min
+      const vn = (p.vx - k.vx) * nx + p.vy * ny
+      if (vn < 0) {
+        p.vx -= vn * nx
+        p.vy -= vn * ny
+      }
+      keepInField(p)
+      // Contra la banda de fondo no hay sitio detrás del portero: se desliza hacia un lado.
+      const ay = Math.abs(p.y - ky)
+      if (Math.hypot(p.x - k.x, p.y - ky) < min - 1e-9 && ay < min) {
+        const side = p.x === k.x ? (k.x < FIELD_W / 2 ? 1 : -1) : Math.sign(p.x - k.x)
+        p.x = clamp(k.x + side * Math.sqrt(min * min - ay * ay), PLAYER_R, FIELD_W - PLAYER_R)
+        if (p.vx * side < 0) p.vx = 0
+      }
+    }
+  }
 }
 
 function limitSpeed(b: Body, max: number) {
@@ -370,6 +414,27 @@ function goalScorer(b: Vec): Side | null {
   return null
 }
 
+/**
+ * Si el balón llevado toca al portero, queda suelto y rebota con la regla del portero
+ * (`KEEPER_E`, salida mínima); el que lo llevaba pierde la posesión. Devuelve si se soltó.
+ */
+function releaseAtKeeper(w: World): boolean {
+  const holder = w.owner
+  if (!holder) return false
+  for (const o of keeperObstacles(w)) {
+    if (Math.hypot(w.ball.x - o.x, w.ball.y - o.y) >= o.r + BALL_R) continue
+    const p = w.players[holder]
+    w.owner = null
+    w.noTouch[holder] = NO_TOUCH_MS
+    p.charging = false
+    p.charge = 0
+    collideCircle(w.ball, o, KEEPER_E)
+    collideWalls(w.ball)
+    return true
+  }
+  return false
+}
+
 function carryBall(w: World, side: Side) {
   const p = w.players[side]
   w.ball.x = p.x + p.fx * CARRY_DIST
@@ -490,6 +555,7 @@ export function step(
     }
   }
   pushApart(next.players.host, next.players.guest)
+  pushOutOfKeepers(next)
 
   if (next.pauseMs > 0) {
     next.pauseMs = Math.max(0, next.pauseMs - dt * 1000)
@@ -499,12 +565,20 @@ export function step(
   for (const s of SIDES) next.noTouch[s] = Math.max(0, next.noTouch[s] - dtMs)
   resolveSteals(next)
 
+  // Porteros: siguen al balón con su retraso de reacción.
+  const lvl = KEEPER_LEVELS[next.keeperLevel]
+  for (const s of SIDES) {
+    next.keepers[s] = stepKeeper(next.keepers[s], keeperTarget(next, s, next.keeperLevel), lvl.speed, dt)
+  }
+  pushOutOfKeepers(next)
+
   let scorer: Side | null = null
   if (next.owner) {
     carryBall(next, next.owner)
     collideWalls(next.ball)
-    scorer = goalScorer(next.ball)
-  } else {
+    if (!releaseAtKeeper(next)) scorer = goalScorer(next.ball)
+  }
+  if (!next.owner && !scorer) {
     const h = dt / SUBSTEPS
     const friction = BALL_FRICTION_PER_S ** h
     const obstacles = keeperObstacles(next)
@@ -529,9 +603,14 @@ export function step(
         next.owner = best
         carryBall(next, best)
         collideWalls(next.ball)
+        releaseAtKeeper(next)
       }
     }
   }
+
+  // Historial para el retraso del portero (se guarda al final del paso).
+  next.ballHist.push({ ...next.ball })
+  if (next.ballHist.length > BALL_HIST_MAX) next.ballHist.shift()
 
   if (scorer) {
     next.score[scorer]++
@@ -542,6 +621,7 @@ export function step(
     next.noTouch = { host: 0, guest: 0 }
     next.players = fresh.players
     next.keepers = fresh.keepers
+    next.ballHist = []
     next.pauseMs = GOAL_PAUSE_MS
     next.kickoff = other(scorer)
     return { world: next, goal: scorer }
