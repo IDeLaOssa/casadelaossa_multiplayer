@@ -62,6 +62,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
   let claiming = false
   let leaving = false
   let vsShown = false
+  let playingMarked = false
   let vs: { cancel: () => void } | null = null
 
   const status = h('p', { class: 'loading' }, 'Cargando la partida…')
@@ -115,6 +116,12 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
       status.textContent = `${gameName(m.game)} aún no está disponible.`
       return
     }
+    // «Jugando» desde que entramos (también durante el VS), para que los demás
+    // no me vean libre en la cuenta atrás.
+    if (!playingMarked) {
+      playingMarked = true
+      void setPlaying(uid, true).catch((err) => console.error('partida: no se pudo marcar "jugando"', err))
+    }
     // Partida recién creada: primero el VS; el juego se monta cuando termina
     // (con la versión más reciente de la partida, por si cambió entretanto).
     if (!vsShown) {
@@ -129,6 +136,8 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
           // Terminó o yo ya reporté durante el VS: al resultado, sin montar el juego.
           // (El reporte del rival no cuenta: su rendición se acepta al montar.)
           if (latest.status !== 'active' || uid in (latest.reports ?? {})) {
+            // No llegó a montarse ninguna sesión que desmarque «jugando».
+            void setPlaying(uid, false).catch((err) => console.error('partida: no se pudo actualizar la presencia', err))
             goResult()
             return
           }
@@ -148,7 +157,6 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
 
     input = createKeyboardMouseInput(stage)
     session = createMatchSession(id, me, opp, m, input, () => goResult())
-    void setPlaying(uid, true).catch((err) => console.error('partida: no se pudo marcar "jugando"', err))
     try {
       game = module.mount(stage, session)
     } catch (err) {

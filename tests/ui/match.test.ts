@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({
   match: null as null | ((m: unknown) => void),
   finish: vi.fn(),
   mount: vi.fn(),
+  setPlaying: vi.fn(async () => {}),
 }))
 vi.mock('../../src/core/matches', () => ({
   watchMatch: (_id: string, cb: (m: unknown) => void) => {
@@ -14,7 +15,7 @@ vi.mock('../../src/core/matches', () => ({
   claimAbandon: vi.fn(async () => {}),
 }))
 vi.mock('../../src/core/presence', () => ({
-  setPlaying: vi.fn(async () => {}),
+  setPlaying: h.setPlaying,
   watchPresence: () => () => {},
 }))
 vi.mock('../../src/core/users', () => ({
@@ -105,6 +106,7 @@ describe('pantalla de partida: pantalla VS', () => {
     host = document.createElement('div')
     document.body.replaceChildren(host)
     h.finish.mockReset()
+    h.setPlaying.mockClear()
     h.mount.mockReset().mockReturnValue({ destroy() {} })
   })
   afterEach(() => {
@@ -127,11 +129,34 @@ describe('pantalla de partida: pantalla VS', () => {
     })
   })
 
+  it('«jugando» se marca al entrar en el VS (no al montar) y una sola vez', async () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(fresh(2000))
+    expect(h.mount).not.toHaveBeenCalled()
+    expect(h.setPlaying).toHaveBeenCalledTimes(1)
+    expect(h.setPlaying).toHaveBeenCalledWith('a', true)
+    await vi.advanceTimersByTimeAsync(3200)
+    expect(h.mount).toHaveBeenCalledTimes(1)
+    expect(h.setPlaying).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('si la partida termina durante el VS, se desmarca «jugando»', async () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(fresh(2000))
+    h.match!({ ...fresh(2000), status: 'finished' } as unknown as MatchDoc)
+    await vi.advanceTimersByTimeAsync(3200)
+    expect(h.setPlaying).toHaveBeenLastCalledWith('a', false)
+    stop()
+  })
+
   it('partida reanudada (60 s): se monta sin VS', () => {
     const stop = render(host, { id: 'm1', uid: 'a' })
     h.match!(fresh(60_000))
     expect(host.querySelector('.vs-screen')).toBeNull()
     expect(h.mount).toHaveBeenCalledTimes(1)
+    expect(h.setPlaying).toHaveBeenCalledTimes(1)
+    expect(h.setPlaying).toHaveBeenCalledWith('a', true)
     stop()
   })
 
