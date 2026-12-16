@@ -10,6 +10,7 @@ import {
   START_PAUSE_MS,
   SUBSTEPS,
   TABLE_H,
+  TICK_HZ,
   TABLE_W,
   WALL_E,
   winGoals,
@@ -206,6 +207,32 @@ function restingPuck(side: Side, mallets: Body[]): Body {
     }
   }
   return body(TABLE_W / 2, cy)
+}
+
+/**
+ * Avanza el disco `dt` s solo con bandas, postes y fricción: sin mazos ni goles.
+ * Sirve para estimar dónde está un disco que simula el otro lado; si llega a
+ * una portería se queda en la boca (el gol lo decide quien lo simula).
+ */
+export function drift(b: Body, dt: number): Body {
+  const p = { ...b }
+  let left = dt
+  while (left > 1e-9) {
+    const d = Math.min(left, 1 / TICK_HZ)
+    left -= d
+    const h = d / SUBSTEPS
+    const friction = FRICTION_PER_S ** h
+    limitSpeed(p, PUCK_MAX_SPEED)
+    for (let i = 0; i < SUBSTEPS; i++) {
+      p.x += p.vx * h
+      p.y += p.vy * h
+      p.vx *= friction
+      p.vy *= friction
+      resolvePuck(p, [])
+    }
+  }
+  p.y = clamp(p.y, -PUCK_R, TABLE_H + PUCK_R)
+  return p
 }
 
 function cloneWorld(w: World): World {

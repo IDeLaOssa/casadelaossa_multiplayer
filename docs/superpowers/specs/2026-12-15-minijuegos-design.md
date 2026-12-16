@@ -101,7 +101,7 @@ Los juegos no leen el teclado directamente; leen acciones abstractas (`moveX`, `
 
 ### 5.3 Red durante las partidas
 
-- **Juegos de acción (fútbol, baloncesto, carreras, air hockey):** modelo de anfitrión autoritativo. El anfitrión (retador) simula todo; el invitado envía sus entradas ~30 veces/s; el anfitrión envía instantáneas del estado ~20–30 veces/s y el invitado interpola. Predicción local del propio jugador en el invitado para que su movimiento se sienta inmediato.
+- **Juegos de acción (fútbol, baloncesto, carreras, air hockey):** modelo de anfitrión autoritativo. El anfitrión (retador) simula todo; el invitado envía sus entradas ~30 veces/s; el anfitrión envía instantáneas del estado ~20–30 veces/s y el invitado interpola. Predicción local del propio jugador en el invitado para que su movimiento se sienta inmediato. Excepción: en el air hockey cada lado es autoritativo sobre el disco en su mitad (ver §9.5).
 - **Transporte:** WebRTC DataChannel (servidores STUN públicos). Señalización por Realtime Database. Si la conexión directa falla en 10 s, se usa la Realtime Database como relé a ~15 actualizaciones/s.
 - **Fútbol de cartas:** simulación determinista en ambos clientes (lockstep). Solo se envían las cartas jugadas (carta, posición, tic de simulación) con un retraso de ejecución de unos 150 ms; el anfitrión envía cada pocos segundos un resumen del estado para detectar desincronizaciones.
 - **Juegos por turnos (ajedrez, billar):** cada jugada se escribe en Firestore (ajedrez) o se envía como tiro (ángulo, fuerza, efecto) y ambos clientes simulan; el anfitrión manda el estado final de la mesa como referencia para corregir desvíos.
@@ -159,7 +159,10 @@ Todas las duraciones y valores son iniciales y se ajustan probando.
 ### 9.5 Air hockey
 - Mesa vista desde arriba; cada uno controla su mazo con el ratón dentro de su mitad.
 - Gana el primero en llegar a 7 goles.
-- Física propia determinista (subpasos contra el efecto túnel) con rebotes en bandas; Phaser solo dibuja. El anfitrión es autoritativo sobre el disco. (Cambio respecto a «Física Arcade»: hacía falta control fino de colisiones y subpasos.)
+- Física propia determinista (subpasos contra el efecto túnel) con rebotes en bandas; Phaser solo dibuja. (Cambio respecto a «Física Arcade»: hacía falta control fino de colisiones y subpasos.)
+- **Cada lado es autoritativo sobre el disco en su mitad** (antes lo era el anfitrión en toda la mesa: el mazo del invitado le llegaba con 200–300 ms de retraso y el disco lo atravesaba). Los dos simulan a 60 Hz y mueven su mazo en local; el disco lo simula el lado en cuya mitad está. Al cruzar el centro, el dueño cede el disco con su estado completo (contador de traspasos `hseq`, repetido hasta que el otro lo confirma) y el que lo recibe lo adelanta según la latencia medida con `hi`/`ho`. El otro lado estima el disco sin mazos y corrige poco a poco. Así los choques con un mazo los calcula siempre el navegador de quien golpea.
+- El anfitrión sigue siendo la autoridad del marcador, del final y de la reanudación tras recargar: los goles en la portería de arriba los ve el invitado y se los avisa al anfitrión, que los suma una sola vez.
+- Velocidad máxima del disco: 1150 u/s.
 
 ### 9.6 Billar (bola 8)
 - Reglas de bola 8 simplificadas: lisas / rayadas, falta por meter la blanca, la 8 al final.

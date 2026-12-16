@@ -15,6 +15,7 @@ import {
 } from '../../../src/games/airhockey/config'
 import {
   clampToHalf,
+  drift,
   initialWorld,
   step,
   type Side,
@@ -271,5 +272,34 @@ describe('robustez', () => {
     }
     // La simulación se ha movido de verdad: hubo goles.
     expect(goals).toBeGreaterThan(0)
+  })
+})
+
+describe('drift', () => {
+  it('sin bandas cerca, avanza con fricción como step sin mazos en el camino', () => {
+    const w = live({ x: 250, y: 450, vx: 300, vy: -200 }, { host: { x: 60, y: 850 }, guest: { x: 60, y: 50 } })
+    const viaStep = run(w, 6).world.puck
+    const p = drift({ x: 250, y: 450, vx: 300, vy: -200 }, 6 * DT)
+    expect(p.x).toBeCloseTo(viaStep.x, 6)
+    expect(p.y).toBeCloseTo(viaStep.y, 6)
+    expect(p.vx).toBeCloseTo(viaStep.vx, 6)
+    expect(p.vy).toBeCloseTo(viaStep.vy, 6)
+  })
+
+  it('rebota en las bandas y no mira los mazos', () => {
+    const p = drift({ x: TABLE_W - PUCK_R - 2, y: 450, vx: 600, vy: 0 }, 0.1)
+    expect(p.vx).toBeLessThan(0)
+    expect(p.x).toBeLessThanOrEqual(TABLE_W - PUCK_R)
+  })
+
+  it('no sale de la boca de la portería: el gol lo decide quien simula', () => {
+    const p = drift({ x: TABLE_W / 2, y: 30, vx: 0, vy: -1000 }, 0.5)
+    expect(p.y).toBeGreaterThanOrEqual(-PUCK_R)
+  })
+
+  it('no modifica el disco que recibe', () => {
+    const b = { x: 250, y: 450, vx: 300, vy: 0 }
+    drift(b, 0.2)
+    expect(b).toEqual({ x: 250, y: 450, vx: 300, vy: 0 })
   })
 })

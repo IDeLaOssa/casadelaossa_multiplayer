@@ -1,57 +1,42 @@
-import type { Body, World } from './physics'
+import type { Vec } from './physics'
 
-/** Retraso con el que el invitado dibuja las instantáneas del anfitrión. */
-export const INTERP_DELAY_MS = 100
+/** Retraso con el que se dibuja el mazo rival: menos en p2p, donde llegan más a menudo. */
+export const RIVAL_DELAY_MS = { p2p: 50, relay: 100, store: 100 } as const
 
-/** Una instantánea tiene la misma forma que el mundo del anfitrión. */
-export type Snap = World
-
-const MAX_SNAPS = 32
+const MAX_SAMPLES = 32
 
 const lerp = (a: number, b: number, f: number) => a + (b - a) * f
-const lerpBody = (a: Body, b: Body, f: number): Body => ({
-  x: lerp(a.x, b.x, f),
-  y: lerp(a.y, b.y, f),
-  vx: lerp(a.vx, b.vx, f),
-  vy: lerp(a.vy, b.vy, f),
-})
 
-export function createSnapBuffer() {
-  const buf: { s: Snap; at: number }[] = []
+/** Posiciones recibidas de un punto (el mazo rival) para dibujarlo con retraso e interpolado. */
+export function createTrack() {
+  const buf: { v: Vec; at: number }[] = []
 
   return {
-    /** Guarda una instantánea recibida en `atMs`. Descarta un tick igual o anterior al último. */
-    push(s: Snap, atMs: number): void {
+    /** Guarda una posición recibida en `atMs`. Si llega otra en el mismo instante, la sustituye. */
+    push(v: Vec, atMs: number): void {
       const last = buf[buf.length - 1]
-      if (last && s.tick <= last.s.tick) return
-      buf.push({ s, at: atMs })
-      if (buf.length > MAX_SNAPS) buf.shift()
+      if (last && atMs <= last.at) buf.pop()
+      buf.push({ v: { x: v.x, y: v.y }, at: atMs })
+      if (buf.length > MAX_SAMPLES) buf.shift()
     },
 
     /**
-     * Mundo en `nowMs − INTERP_DELAY_MS`: interpola disco y mazos entre las dos
-     * instantáneas que lo rodean. Sin posterior, la última; antes de todas, la primera.
+     * Posición en `nowMs − delayMs`, interpolada entre las dos muestras que lo
+     * rodean. Sin posterior, la última; antes de todas, la primera; sin ninguna, null.
      */
-    sample(nowMs: number): Snap | null {
+    sample(nowMs: number, delayMs: number): Vec | null {
       if (buf.length === 0) return null
-      const at = nowMs - INTERP_DELAY_MS
+      const at = nowMs - delayMs
       let i = buf.length - 1
       while (i >= 0 && buf[i].at > at) i--
-      if (i === buf.length - 1) return buf[i].s
-      if (i < 0) return buf[0].s
+      if (i === buf.length - 1) return { ...buf[i].v }
+      if (i < 0) return { ...buf[0].v }
       // Las anteriores a la de la izquierda ya no harán falta.
       buf.splice(0, i)
       const a = buf[0]
       const b = buf[1]
-      // Tras un gol el disco se recoloca de golpe: no se interpola a través de él.
-      if (a.s.score.host !== b.s.score.host || a.s.score.guest !== b.s.score.guest) return b.s
-      const f = b.at > a.at ? (at - a.at) / (b.at - a.at) : 1
-      return {
-        ...a.s,
-        puck: lerpBody(a.s.puck, b.s.puck, f),
-        mallets: { host: lerpBody(a.s.mallets.host, b.s.mallets.host, f), guest: lerpBody(a.s.mallets.guest, b.s.mallets.guest, f) },
-        score: { ...a.s.score },
-      }
+      const f = (at - a.at) / (b.at - a.at)
+      return { x: lerp(a.v.x, b.v.x, f), y: lerp(a.v.y, b.v.y, f) }
     },
   }
 }
