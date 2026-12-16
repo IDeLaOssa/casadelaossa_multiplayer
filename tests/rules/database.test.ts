@@ -118,6 +118,65 @@ describe('Realtime Database: status', () => {
   });
 });
 
+describe('Realtime Database: rtc', () => {
+  it('cada usuario escribe bajo su propio uid', async () => {
+    await assertSucceeds(set(ref(rtdb('alice'), 'rtc/m1/alice/relay/k1'), { d: '{}' }));
+    await assertSucceeds(set(ref(rtdb('alice'), 'rtc/m1/alice/offer'), 'sdp'));
+    await assertSucceeds(set(ref(rtdb('alice'), 'rtc/m1/alice/answer'), 'sdp'));
+    await assertSucceeds(set(ref(rtdb('alice'), 'rtc/m1/alice/ice/k'), 'x'));
+    await assertSucceeds(remove(ref(rtdb('alice'), 'rtc/m1/alice')));
+  });
+  it('no escribe bajo el uid del rival', async () => {
+    await assertFails(set(ref(rtdb('alice'), 'rtc/m1/bob/relay/k1'), { d: '{}' }));
+    await assertFails(set(ref(rtdb('alice'), 'rtc/m1/bob/offer'), 'x'));
+  });
+  it('fuera de la lista blanca no lee ni escribe', async () => {
+    await assertFails(set(ref(rtdb('mallory'), 'rtc/m1/mallory/relay/k1'), { d: '{}' }));
+    await assertFails(get(ref(rtdb('mallory'), 'rtc/m1/alice')));
+    await assertFails(get(ref(rtdb(null), 'rtc/m1/alice')));
+  });
+  it('un miembro lee el nodo del rival', async () => {
+    await assertSucceeds(set(ref(rtdb('alice'), 'rtc/m1/alice/relay/k1'), { d: '{}' }));
+    await assertSucceeds(get(ref(rtdb('bob'), 'rtc/m1/alice')));
+  });
+  it('valida tamaños y forma', async () => {
+    await assertSucceeds(set(ref(rtdb('alice'), 'rtc/m1/alice/relay/k1'), { d: 'a'.repeat(4000) }));
+    await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice/relay/k2'), { d: 'a'.repeat(4001) }));
+    await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice/relay/k3'), { d: 1 }));
+    await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice/otro'), 'x'));
+    await assertSucceeds(set(ref(rtdb('alice'), 'rtc/m1/alice/offer'), 'a'.repeat(20000)));
+    await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice/offer'), 'a'.repeat(20001)));
+    await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice/ice/k'), 'a'.repeat(2001)));
+  });
+  it('rechaza hojas y formas incompletas que se saltan los límites', async () => {
+    await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice'), 'x'.repeat(1000)));
+    await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice/relay'), 'x'));
+    await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice/ice'), 'x'));
+    await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice/relay/k'), { d: 'x', z: 1 }));
+    await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice/relay/k'), { z: 1 }));
+  });
+  it('borra relay e ice (onDisconnect, poda agrupada) sin tocar offer ni answer', async () => {
+    const db = rtdb('alice');
+    await assertSucceeds(set(ref(db, 'rtc/m1/alice/offer'), 'sdp'));
+    await assertSucceeds(set(ref(db, 'rtc/m1/alice/answer'), 'sdp'));
+    await assertSucceeds(set(ref(db, 'rtc/m1/alice/relay/k1'), { d: '1' }));
+    await assertSucceeds(set(ref(db, 'rtc/m1/alice/relay/k2'), { d: '2' }));
+    await assertSucceeds(set(ref(db, 'rtc/m1/alice/relay/k3'), { d: '3' }));
+    await assertSucceeds(set(ref(db, 'rtc/m1/alice/ice/k'), 'x'));
+    // Poda: un solo update con nulls, dejando entradas y vaciando el relé.
+    await assertSucceeds(update(ref(db, 'rtc/m1/alice/relay'), { k1: null, k2: null }));
+    await assertSucceeds(update(ref(db, 'rtc/m1/alice/relay'), { k3: null }));
+    await assertSucceeds(remove(ref(db, 'rtc/m1/alice/relay')));
+    await assertSucceeds(remove(ref(db, 'rtc/m1/alice/ice')));
+    await assertSucceeds(get(ref(db, 'rtc/m1/alice/offer')));
+    await assertFails(update(ref(rtdb('bob'), 'rtc/m1/alice/relay'), { k1: null }));
+  });
+  it('limita la longitud del id de partida', async () => {
+    await assertSucceeds(set(ref(rtdb('alice'), `rtc/${'m'.repeat(40)}/alice/offer`), 'x'));
+    await assertFails(set(ref(rtdb('alice'), `rtc/${'m'.repeat(41)}/alice/offer`), 'x'));
+  });
+});
+
 describe('Realtime Database: espejo de la lista blanca', () => {
   it('los miembros leen allowlist y admins; los de fuera no', async () => {
     await assertSucceeds(get(ref(rtdb('bob'), 'allowlist')));

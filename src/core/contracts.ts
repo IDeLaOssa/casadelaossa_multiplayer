@@ -7,6 +7,8 @@ export type InputAction = 'moveX' | 'moveY' | 'aimX' | 'aimY' | 'action1' | 'act
 export interface InputSource {
   /** -1..1 o 0/1; aimX/aimY en px del contenedor */
   get(a: InputAction): number
+  /** false mientras no ha llegado ningún puntero (aimX/aimY aún no significan nada). Sin el método, se supone que sí. */
+  hasPointer?(): boolean
   destroy(): void
 }
 
@@ -14,6 +16,8 @@ export interface NetChannel {
   send(data: unknown): void
   onMessage(cb: (data: unknown, from: 'me' | 'opponent') => void): () => void
   history(): Promise<unknown[]>
+  /** Transporte en uso (solo informativo; los canales de acción lo exponen). */
+  transport?(): 'p2p' | 'relay' | 'store'
   close(): void
 }
 
@@ -47,5 +51,7 @@ export interface GameModule {
   name: string
   mode: 'realtime' | 'turns'
   options?: GameOption[]
+  /** Precarga opcional de lo que el juego carga de forma diferida (se llama al entrar en la partida, antes del VS). */
+  preload?(): Promise<unknown>
   mount(container: HTMLElement, session: MatchSession): GameInstance
 }

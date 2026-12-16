@@ -5,6 +5,8 @@ const h = vi.hoisted(() => ({
   match: null as null | ((m: unknown) => void),
   finish: vi.fn(),
   mount: vi.fn(),
+  preload: vi.fn(async () => ({})),
+  mode: 'turns' as 'turns' | 'realtime',
   setPlaying: vi.fn(async () => {}),
 }))
 vi.mock('../../src/core/matches', () => ({
@@ -32,7 +34,10 @@ vi.mock('../../src/core/session', () => ({
   createMatchSession: () => ({ finish: h.finish, net: { close() {} } }),
 }))
 vi.mock('../../src/games/registry', () => ({
-  getGame: () => ({ id: 'chess', name: 'Ajedrez', mode: 'turns', mount: h.mount }),
+  getGame: () =>
+    h.mode === 'turns'
+      ? { id: 'chess', name: 'Ajedrez', mode: 'turns', mount: h.mount }
+      : { id: 'airhockey', name: 'Air hockey', mode: 'realtime', mount: h.mount, preload: h.preload },
 }))
 vi.mock('../../src/input/keyboard-mouse', () => ({
   createKeyboardMouseInput: () => ({ get: () => 0, destroy() {} }),
@@ -218,6 +223,21 @@ describe('pantalla de partida: pantalla VS', () => {
     stop()
   })
 
+  it('un juego con preload se precarga al entrar, antes de que termine el VS', () => {
+    h.mode = 'realtime'
+    h.preload.mockClear()
+    try {
+      const stop = render(host, { id: 'm1', uid: 'a' })
+      h.match!(fresh(2000))
+      expect(host.querySelector('.vs-screen')).not.toBeNull()
+      expect(h.mount).not.toHaveBeenCalled()
+      expect(h.preload).toHaveBeenCalledTimes(1)
+      stop()
+    } finally {
+      h.mode = 'turns'
+    }
+  })
+
   it('una rendición del rival durante el VS se acepta al montar', async () => {
     const stop = render(host, { id: 'm1', uid: 'a' })
     h.match!(fresh(2000))
@@ -226,6 +246,141 @@ describe('pantalla de partida: pantalla VS', () => {
     await vi.advanceTimersByTimeAsync(3200)
     expect(h.mount).toHaveBeenCalledTimes(1)
     expect(h.finish).toHaveBeenCalledWith({ winner: 'me', reason: 'resign' })
+    stop()
+  })
+})
+
+describe('pantalla de partida: el rival registró el final (juegos en tiempo real)', () => {
+  let host: HTMLElement
+  const NOTICE = 'Tu rival ha dado la partida por terminada'
+  const ahBase = (reports: MatchDoc['reports']): MatchDoc => ({ ...base(reports), game: 'airhockey' }) as MatchDoc
+  const panel = () => host.querySelector<HTMLElement>('.match-confirm')
+  /** El botón «Confirmar», solo si se ve (dentro de un panel no oculto). */
+  const confirmBtn = () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Confirmar' && !b.closest('[hidden]'))
+  beforeEach(() => {
+    vi.useFakeTimers()
+    h.mode = 'realtime'
+    host = document.createElement('div')
+    document.body.replaceChildren(host)
+    h.finish.mockReset()
+    h.mount.mockReset().mockReturnValue({ destroy() {} })
+  })
+  afterEach(() => {
+    h.mode = 'turns'
+    vi.useRealTimers()
+    document.body.replaceChildren()
+  })
+
+  it('a los 4 s ofrece confirmar el marcador del rival; Confirmar reporta el ganador complementario', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(ahBase({}))
+    h.match!(ahBase({ b: { winner: 'b', reason: 'normal', score: '3-7' } }))
+    expect(host.textContent).not.toContain(NOTICE)
+    vi.advanceTimersByTime(3900)
+    expect(panel()?.hidden ?? true).toBe(true)
+    expect(confirmBtn()).toBeUndefined()
+    vi.advanceTimersByTime(200)
+    expect(panel()!.hidden).toBe(false)
+    expect(panel()!.textContent).toContain('Bea dice que ha ganado 3-7. ¿Confirmar el resultado?')
+    expect(host.textContent).not.toContain(NOTICE)
+    confirmBtn()!.click()
+    expect(h.finish).toHaveBeenCalledTimes(1)
+    expect(h.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '3-7' })
+    stop()
+  })
+
+  it('si el rival me da por ganador, Confirmar reporta mi victoria con el mismo marcador', () => {
+    const stop = render(host, { id: 'm1', uid: 'b' })
+    h.match!(ahBase({ a: { winner: 'b', reason: 'normal', score: '2-7' } }))
+    vi.advanceTimersByTime(4000)
+    expect(panel()!.textContent).toContain('Ana dice que has ganado 2-7. ¿Confirmar el resultado?')
+    confirmBtn()!.click()
+    expect(h.finish).toHaveBeenCalledWith({ winner: 'me', score: '2-7' })
+    stop()
+  })
+
+  it('si mi partida termina en esos 4 s (llega la instantánea final), no sale el panel', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(ahBase({}))
+    h.match!(ahBase({ b: { winner: 'b', reason: 'normal', score: '3-7' } }))
+    vi.advanceTimersByTime(2000)
+    h.match!(ahBase({ b: { winner: 'b', reason: 'normal', score: '3-7' }, a: { winner: 'b', reason: 'normal', score: '3-7' } }))
+    vi.advanceTimersByTime(5000)
+    expect(confirmBtn()).toBeUndefined()
+    expect(h.finish).not.toHaveBeenCalled()
+    stop()
+  })
+
+  it.each([
+    ['el marcador no cuadra con el ganador', { winner: 'b', reason: 'normal', score: '7-3' }],
+    ['el formato no es «n-n»', { winner: 'b', reason: 'normal', score: '3-7-1' }],
+    ['demasiadas cifras', { winner: 'b', reason: 'normal', score: '3-700' }],
+  ] as const)('sin panel y con el aviso de disputa si %s', (_n, report) => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(ahBase({}))
+    h.match!(ahBase({ b: report }))
+    vi.advanceTimersByTime(5000)
+    expect(confirmBtn()).toBeUndefined()
+    expect(host.textContent).toContain(NOTICE)
+    stop()
+  })
+
+  it('sin panel si el ganador no es ninguno de los dos', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(ahBase({}))
+    h.match!(ahBase({ b: { winner: 'zz', reason: 'normal', score: '3-7' } }))
+    vi.advanceTimersByTime(5000)
+    expect(confirmBtn()).toBeUndefined()
+    stop()
+  })
+
+  it('cuando llega mi propio reporte se oculta el panel', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(ahBase({}))
+    h.match!(ahBase({ b: { winner: 'b', reason: 'normal', score: '3-7' } }))
+    vi.advanceTimersByTime(4100)
+    expect(confirmBtn()).toBeDefined()
+    h.match!(ahBase({ b: { winner: 'b', reason: 'normal', score: '3-7' }, a: { winner: 'b', reason: 'normal', score: '3-7' } }))
+    expect(confirmBtn()).toBeUndefined()
+    stop()
+  })
+
+  it('mi reporte dentro de los 4 s cancela el temporizador', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(ahBase({}))
+    h.match!(ahBase({ b: { winner: 'b', reason: 'normal', score: '3-7' } }))
+    h.match!(ahBase({ b: { winner: 'b', reason: 'normal', score: '3-7' }, a: { winner: 'b', reason: 'normal', score: '3-7' } }))
+    expect(vi.getTimerCount()).toBe(0)
+    stop()
+  })
+
+  it('salir antes de los 4 s no deja temporizadores', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(ahBase({}))
+    h.match!(ahBase({ b: { winner: 'b', reason: 'normal', score: '3-7' } }))
+    stop()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('un reporte sin marcador sigue mostrando el aviso de antes', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(ahBase({}))
+    h.match!(ahBase({ b: { winner: 'b', reason: 'abandon' } }))
+    vi.advanceTimersByTime(5000)
+    expect(host.textContent).toContain(NOTICE)
+    expect(confirmBtn()).toBeUndefined()
+    stop()
+  })
+
+  it('el ajedrez (turns) no cambia: aviso de siempre y sin panel', () => {
+    h.mode = 'turns'
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(base({}))
+    h.match!(base({ b: { winner: 'b', reason: 'normal', score: '1-0' } }))
+    expect(host.textContent).toContain(NOTICE)
+    vi.advanceTimersByTime(5000)
+    expect(confirmBtn()).toBeUndefined()
+    expect(h.finish).not.toHaveBeenCalled()
     stop()
   })
 })

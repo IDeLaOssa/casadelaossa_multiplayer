@@ -918,6 +918,14 @@ body:has(.ticker:not([hidden])) .toasts { bottom: calc(44px + 1rem); }
   font-weight: 600;
 }
 
+.match-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+}
+.match-confirm-text { margin: 0; }
+
 /* ---------- resultado ---------- */
 .screen-result { display: grid; place-items: center; min-height: calc(100vh - 10rem); }
 .result-card {

@@ -1,0 +1,284 @@
+import {
+  FRICTION_PER_S,
+  GOAL_PAUSE_MS,
+  GOAL_W,
+  MALLET_E,
+  MALLET_MAX_SPEED,
+  MALLET_R,
+  PUCK_MAX_SPEED,
+  PUCK_R,
+  START_PAUSE_MS,
+  SUBSTEPS,
+  TABLE_H,
+  TABLE_W,
+  WALL_E,
+  winGoals,
+} from './config'
+
+export type Vec = { x: number; y: number }
+export type Body = Vec & { vx: number; vy: number }
+/** El anfitrión defiende la portería de abajo (y = TABLE_H) y el invitado la de arriba (y = 0). */
+export type Side = 'host' | 'guest'
+export type World = {
+  puck: Body
+  mallets: Record<Side, Body>
+  score: Record<Side, number>
+  pauseMs: number
+  tick: number
+  over: Side | null
+}
+
+const GOAL_L = (TABLE_W - GOAL_W) / 2
+const GOAL_R = GOAL_L + GOAL_W
+const POSTS: Vec[] = [
+  { x: GOAL_L, y: 0 },
+  { x: GOAL_R, y: 0 },
+  { x: GOAL_L, y: TABLE_H },
+  { x: GOAL_R, y: TABLE_H },
+]
+const SUM_R = PUCK_R + MALLET_R
+const SIDES: Side[] = ['host', 'guest']
+
+const other = (s: Side): Side => (s === 'host' ? 'guest' : 'host')
+const body = (x: number, y: number): Body => ({ x, y, vx: 0, vy: 0 })
+
+export function initialWorld(): World {
+  return {
+    puck: body(TABLE_W / 2, TABLE_H / 2),
+    mallets: {
+      host: body(TABLE_W / 2, TABLE_H - 0.15 * TABLE_H),
+      guest: body(TABLE_W / 2, 0.15 * TABLE_H),
+    },
+    score: { host: 0, guest: 0 },
+    pauseMs: START_PAUSE_MS,
+    tick: 0,
+    over: null,
+  }
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+
+export function clampToHalf(side: Side, target: Vec): Vec {
+  const x = clamp(target.x, MALLET_R, TABLE_W - MALLET_R)
+  const mid = TABLE_H / 2
+  const y =
+    side === 'host'
+      ? clamp(target.y, mid + MALLET_R, TABLE_H - MALLET_R)
+      : clamp(target.y, MALLET_R, mid - MALLET_R)
+  return { x, y }
+}
+
+function limitSpeed(b: Body, max: number) {
+  const s = Math.hypot(b.vx, b.vy)
+  if (s > max) {
+    b.vx = (b.vx / s) * max
+    b.vy = (b.vy / s) * max
+  }
+}
+
+/** Empuja el disco fuera de un círculo de radio `r` centrado en `c` y refleja su velocidad relativa. */
+function collideCircle(p: Body, c: Vec, cv: Vec, r: number, e: number) {
+  let dx = p.x - c.x
+  let dy = p.y - c.y
+  let d = Math.hypot(dx, dy)
+  if (d >= r) return
+  if (d < 1e-9) {
+    // Centros coincidentes: se usa la dirección de la velocidad relativa o, si no hay, hacia el centro de la mesa.
+    const rx = p.vx - cv.x
+    const ry = p.vy - cv.y
+    const rl = Math.hypot(rx, ry)
+    if (rl > 1e-9) {
+      dx = rx / rl
+      dy = ry / rl
+    } else {
+      dx = 0
+      dy = p.y < TABLE_H / 2 ? 1 : -1
+    }
+    d = 1
+  }
+  const nx = dx / d
+  const ny = dy / d
+  p.x = c.x + nx * r
+  p.y = c.y + ny * r
+  const vn = (p.vx - cv.x) * nx + (p.vy - cv.y) * ny
+  if (vn < 0) {
+    p.vx -= (1 + e) * vn * nx
+    p.vy -= (1 + e) * vn * ny
+  }
+}
+
+function collideWalls(p: Body) {
+  if (p.x < PUCK_R) {
+    p.x = PUCK_R
+    if (p.vx < 0) p.vx = -p.vx * WALL_E
+  } else if (p.x > TABLE_W - PUCK_R) {
+    p.x = TABLE_W - PUCK_R
+    if (p.vx > 0) p.vx = -p.vx * WALL_E
+  }
+  // Las bandas de fondo solo existen fuera del hueco de la portería.
+  if (p.x < GOAL_L || p.x > GOAL_R) {
+    if (p.y < PUCK_R) {
+      p.y = PUCK_R
+      if (p.vy < 0) p.vy = -p.vy * WALL_E
+    } else if (p.y > TABLE_H - PUCK_R) {
+      p.y = TABLE_H - PUCK_R
+      if (p.vy > 0) p.vy = -p.vy * WALL_E
+    }
+  }
+}
+
+const inTable = (v: Vec) =>
+  v.x >= PUCK_R && v.x <= TABLE_W - PUCK_R && v.y >= PUCK_R && v.y <= TABLE_H - PUCK_R
+
+/**
+ * Si el disco sigue dentro de un mazo tras resolver contra las bandas (mazo contra banda)
+ * o entre los dos mazos, salta al punto libre más cercano (a lo largo de una banda o
+ * en la intersección de los dos mazos).
+ */
+function unsqueeze(p: Body, mallets: Body[]) {
+  for (const m of mallets) {
+    if (Math.hypot(p.x - m.x, p.y - m.y) >= SUM_R - 1e-6) continue
+    const cands: Vec[] = []
+    for (const x of [PUCK_R, TABLE_W - PUCK_R]) {
+      const h2 = SUM_R * SUM_R - (m.x - x) ** 2
+      if (h2 >= 0) for (const s of [-1, 1]) cands.push({ x, y: m.y + s * Math.sqrt(h2) })
+    }
+    for (const y of [PUCK_R, TABLE_H - PUCK_R]) {
+      const h2 = SUM_R * SUM_R - (m.y - y) ** 2
+      if (h2 >= 0) for (const s of [-1, 1]) cands.push({ x: m.x + s * Math.sqrt(h2), y })
+    }
+    // Disco apretado entre los dos mazos: puntos a SUM_R de ambos.
+    for (const o of mallets) {
+      if (o === m) continue
+      const dx = o.x - m.x
+      const dy = o.y - m.y
+      const d = Math.hypot(dx, dy)
+      if (d < 1e-9 || d > 2 * SUM_R) continue
+      const hh = Math.sqrt(Math.max(0, SUM_R * SUM_R - (d / 2) ** 2))
+      const mx = m.x + dx / 2
+      const my = m.y + dy / 2
+      for (const sg of [-1, 1]) cands.push({ x: mx - (sg * hh * dy) / d, y: my + (sg * hh * dx) / d })
+    }
+    let best: Vec | null = null
+    let bestD = Infinity
+    for (const c of cands) {
+      if (!inTable(c)) continue
+      if (mallets.some((o) => Math.hypot(c.x - o.x, c.y - o.y) < SUM_R - 1e-6)) continue
+      const d = Math.hypot(c.x - p.x, c.y - p.y)
+      if (d < bestD) {
+        bestD = d
+        best = c
+      }
+    }
+    if (!best) continue
+    p.x = best.x
+    p.y = best.y
+    // La velocidad no puede seguir yendo hacia el mazo.
+    const nx = (p.x - m.x) / SUM_R
+    const ny = (p.y - m.y) / SUM_R
+    const vn = (p.vx - m.vx) * nx + (p.vy - m.vy) * ny
+    if (vn < 0) {
+      p.vx -= (1 + MALLET_E) * vn * nx
+      p.vy -= (1 + MALLET_E) * vn * ny
+    }
+  }
+}
+
+function resolvePuck(p: Body, mallets: Body[]) {
+  for (let i = 0; i < 3; i++) {
+    for (const m of mallets) collideCircle(p, m, { x: m.vx, y: m.vy }, SUM_R, MALLET_E)
+    for (const post of POSTS) collideCircle(p, post, { x: 0, y: 0 }, PUCK_R, WALL_E)
+    collideWalls(p)
+  }
+  unsqueeze(p, mallets)
+  limitSpeed(p, PUCK_MAX_SPEED)
+}
+
+/** Centro de la mitad de `side`; si un mazo ocupa ese sitio, el punto libre más cercano en la mitad. */
+function restingPuck(side: Side, mallets: Body[]): Body {
+  const cy = side === 'host' ? 0.75 * TABLE_H : 0.25 * TABLE_H
+  const free = (v: Vec) => mallets.every((m) => Math.hypot(v.x - m.x, v.y - m.y) >= SUM_R)
+  for (let r = 0; r <= 200; r += 4) {
+    for (let a = 0; a < (r === 0 ? 1 : 16); a++) {
+      const ang = (a / 16) * 2 * Math.PI
+      const v = { x: TABLE_W / 2 + r * Math.cos(ang), y: cy + r * Math.sin(ang) }
+      if (inTable(v) && free(v)) return body(v.x, v.y)
+    }
+  }
+  return body(TABLE_W / 2, cy)
+}
+
+function cloneWorld(w: World): World {
+  return {
+    puck: { ...w.puck },
+    mallets: { host: { ...w.mallets.host }, guest: { ...w.mallets.guest } },
+    score: { ...w.score },
+    pauseMs: w.pauseMs,
+    tick: w.tick,
+    over: w.over,
+  }
+}
+
+export function step(
+  w: World,
+  targets: Record<Side, Vec>,
+  dt: number,
+): { world: World; goal: Side | null } {
+  const next = cloneWorld(w)
+  if (next.over || !(dt > 0)) return { world: next, goal: null }
+  next.tick++
+
+  // Los mazos se acercan a su objetivo con la velocidad limitada.
+  const from: Record<Side, Vec> = { host: { ...w.mallets.host }, guest: { ...w.mallets.guest } }
+  for (const side of SIDES) {
+    const m = next.mallets[side]
+    const t = targets[side]
+    const goalPos = Number.isFinite(t.x) && Number.isFinite(t.y) ? clampToHalf(side, t) : clampToHalf(side, m)
+    let dx = goalPos.x - m.x
+    let dy = goalPos.y - m.y
+    const len = Math.hypot(dx, dy)
+    const maxLen = MALLET_MAX_SPEED * dt
+    if (len > maxLen) {
+      dx = (dx / len) * maxLen
+      dy = (dy / len) * maxLen
+    }
+    m.x += dx
+    m.y += dy
+    m.vx = dx / dt
+    m.vy = dy / dt
+  }
+
+  if (next.pauseMs > 0) {
+    next.pauseMs = Math.max(0, next.pauseMs - dt * 1000)
+    return { world: next, goal: null }
+  }
+
+  const h = dt / SUBSTEPS
+  const friction = FRICTION_PER_S ** h
+  const p = next.puck
+  limitSpeed(p, PUCK_MAX_SPEED)
+  const sub: Body[] = [{ ...next.mallets.host }, { ...next.mallets.guest }]
+  for (let i = 1; i <= SUBSTEPS; i++) {
+    const f = i / SUBSTEPS
+    SIDES.forEach((side, k) => {
+      const a = from[side]
+      const b = next.mallets[side]
+      sub[k] = { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, vx: b.vx, vy: b.vy }
+    })
+    p.x += p.vx * h
+    p.y += p.vy * h
+    p.vx *= friction
+    p.vy *= friction
+    resolvePuck(p, sub)
+
+    const scorer: Side | null = p.y < -PUCK_R ? 'host' : p.y > TABLE_H + PUCK_R ? 'guest' : null
+    if (scorer) {
+      next.score[scorer]++
+      next.puck = restingPuck(other(scorer), [next.mallets.host, next.mallets.guest])
+      next.pauseMs = GOAL_PAUSE_MS
+      if (next.score[scorer] >= winGoals()) next.over = scorer
+      return { world: next, goal: scorer }
+    }
+  }
+  return { world: next, goal: null }
+}

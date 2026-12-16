@@ -140,7 +140,7 @@ describe('MatchSession', () => {
   it('construye PlayerInfo/isHost y finish es idempotente', async () => {
     const [ua, ub, m] = [await userOf(alice), await userOf(bob), await matchOf()]
     const done: MatchResult[] = []
-    const s = createMatchSession(mid, ua, ub, m, input, (r) => done.push(r), alice.fb)
+    const s = createMatchSession(mid, ua, ub, m, 'turns', input, (r) => done.push(r), alice.fb)
     expect(s.isHost).toBe(true)
     expect(s.me).toMatchObject({ uid: alice.uid, name: 'Alice', elo: 1200 })
     expect(s.opponent.uid).toBe(bob.uid)
@@ -158,8 +158,8 @@ describe('MatchSession', () => {
   it('los reportes coherentes de ambos aplican el ELO una vez', async () => {
     const [ua, ub, m] = [await userOf(alice), await userOf(bob), await matchOf()]
     const da: MatchResult[] = [], db: MatchResult[] = []
-    const sa = createMatchSession(mid, ua, ub, m, input, (r) => da.push(r), alice.fb)
-    const sb = createMatchSession(mid, ub, ua, m, input, (r) => db.push(r), bob.fb)
+    const sa = createMatchSession(mid, ua, ub, m, 'turns', input, (r) => da.push(r), alice.fb)
+    const sb = createMatchSession(mid, ub, ua, m, 'turns', input, (r) => db.push(r), bob.fb)
     expect(sb.isHost).toBe(false)
     sa.finish({ winner: 'me' })
     sb.finish({ winner: 'opponent' })
@@ -176,7 +176,7 @@ describe('MatchSession', () => {
     const [ua, ub, m] = [await userOf(alice), await userOf(bob), await matchOf()]
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const done: MatchResult[] = []
-    const s = createMatchSession('no-existe', ua, ub, m, input, (r) => done.push(r), alice.fb)
+    const s = createMatchSession('no-existe', ua, ub, m, 'turns', input, (r) => done.push(r), alice.fb)
     s.finish({ winner: 'draw' })
     await until(() => done.length, (n) => n === 1)
     expect(spy).toHaveBeenCalled()

@@ -16,6 +16,13 @@ import { navigate, routeHash } from '../router'
 /** Tiempo que el rival puede estar desconectado antes de reclamar la victoria. */
 export const ABANDON_MS = 30_000
 
+/**
+ * Juegos en tiempo real: margen desde que llega el final registrado por el rival
+ * hasta ofrecer confirmarlo, por si mi propia partida termina sola (la
+ * instantánea final aún viaja por la red).
+ */
+export const CONFIRM_DELAY_MS = 4000
+
 export type MatchParams = { id: string; uid: string }
 
 /**
@@ -64,13 +71,20 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
   let vsShown = false
   let playingMarked = false
   let vs: { cancel: () => void } | null = null
+  let preloaded = false
+  let gameMode: 'realtime' | 'turns' | null = null
+  let confirmTimer: ReturnType<typeof setTimeout> | null = null
+  let oppName = 'Tu rival'
 
   const status = h('p', { class: 'loading' }, 'Cargando la partida…')
   const head = h('div', { class: 'match-head', hidden: true })
   const notice = h('p', { class: 'match-notice', role: 'status', 'aria-live': 'polite', hidden: true })
+  const confirmText = h('p', { class: 'match-confirm-text' })
+  const confirmBtn = h('button', { class: 'btn btn-small', type: 'button' }, 'Confirmar')
+  const confirmBox = h('div', { class: 'match-notice match-confirm', role: 'group', 'aria-label': 'Resultado del rival', hidden: true }, confirmText, confirmBtn)
   const stage = h('div', { class: 'match-stage' })
   const leave = h('button', { class: 'btn btn-ghost btn-small btn-leave', type: 'button', hidden: true }, 'Abandonar')
-  container.replaceChildren(h('main', { class: 'screen screen-match' }, head, notice, status, stage))
+  container.replaceChildren(h('main', { class: 'screen screen-match' }, head, notice, confirmBox, status, stage))
 
   const goResult = (): void => {
     if (leaving || disposed) return
@@ -85,11 +99,59 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     notice.hidden = true
   }
 
+  /**
+   * Final normal registrado por el rival y aún sin reporte mío (juegos en tiempo real).
+   * El marcador es «goles del anfitrión-goles del invitado» (anfitrión = players[0]) y
+   * tiene que cuadrar con el ganador que dice; si no, no se ofrece confirmarlo.
+   */
+  const confirmableReport = (m: MatchDoc): { winner: 'me' | 'opponent'; score: string } | null => {
+    if (gameMode !== 'realtime' || m.status !== 'active' || uid in (m.reports ?? {})) return null
+    const [hostUid, guestUid] = m.players
+    const oppUid = hostUid === uid ? guestUid : hostUid
+    const theirs = m.reports?.[oppUid]
+    if (!theirs || theirs.reason !== 'normal' || typeof theirs.score !== 'string') return null
+    const sm = /^(\d{1,2})-(\d{1,2})$/.exec(theirs.score)
+    if (!sm) return null
+    const hostGoals = Number(sm[1])
+    const guestGoals = Number(sm[2])
+    const fits = theirs.winner === hostUid ? hostGoals > guestGoals : theirs.winner === guestUid ? guestGoals > hostGoals : false
+    if (!fits) return null
+    return { winner: theirs.winner === uid ? 'me' : 'opponent', score: theirs.score }
+  }
+
+  const hideConfirm = (): void => {
+    if (confirmTimer) clearTimeout(confirmTimer)
+    confirmTimer = null
+    confirmBox.hidden = true
+  }
+
+  const showConfirm = (): void => {
+    confirmTimer = null
+    const r = match && confirmableReport(match)
+    if (!r || disposed || leaving || claiming || !session) return
+    confirmText.textContent =
+      r.winner === 'me'
+        ? `${oppName} dice que has ganado ${r.score}. ¿Confirmar el resultado?`
+        : `${oppName} dice que ha ganado ${r.score}. ¿Confirmar el resultado?`
+    confirmBox.hidden = false
+    confirmBtn.onclick = () => {
+      confirmBtn.disabled = true
+      session?.finish({ winner: r.winner, score: r.score })
+    }
+  }
+
   const acceptOpponentReport = (m: MatchDoc): void => {
     if (!session) return
     const result = opponentReportToAccept(m, uid)
     if (result) {
       session.finish(result)
+      return
+    }
+    // Ya he reportado yo: no hay nada que confirmar.
+    if (uid in (m.reports ?? {})) hideConfirm()
+    if (confirmableReport(m)) {
+      // Puede que mi partida termine sola en unos segundos: entonces no hace falta preguntar.
+      if (confirmTimer === null && confirmBox.hidden) confirmTimer = setTimeout(showConfirm, CONFIRM_DELAY_MS)
       return
     }
     const oppUid = m.players[0] === uid ? m.players[1] : m.players[0]
@@ -115,6 +177,11 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     if (!module) {
       status.textContent = `${gameName(m.game)} aún no está disponible.`
       return
+    }
+    // Lo que el juego carga de forma diferida (Phaser) se pide ya, durante el VS.
+    if (!preloaded && module.preload) {
+      preloaded = true
+      module.preload().catch((err) => console.error('partida: no se pudo precargar el juego', err))
     }
     // «Jugando» desde que entramos (también durante el VS), para que los demás
     // no me vean libre en la cuenta atrás.
@@ -155,8 +222,10 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     )
     leave.hidden = false
 
+    gameMode = module.mode
+    oppName = opp.name
     input = createKeyboardMouseInput(stage)
-    session = createMatchSession(id, me, opp, m, input, () => goResult())
+    session = createMatchSession(id, me, opp, m, module.mode, input, () => goResult())
     try {
       game = module.mount(stage, session)
     } catch (err) {
@@ -245,6 +314,8 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
 
   return () => {
     disposed = true
+    if (confirmTimer) clearTimeout(confirmTimer)
+    confirmTimer = null
     vs?.cancel()
     unMatch()
     unUsers()

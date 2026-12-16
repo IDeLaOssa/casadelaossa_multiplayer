@@ -5,6 +5,7 @@ import { setPlaying } from './presence'
 import type { MatchDoc, Report, UserDoc } from './types'
 import { ratingOf } from './users'
 import { createFirestoreChannel } from '../net/firestore-channel'
+import { createRealtimeChannel } from '../net/realtime-channel'
 
 /** Construye la MatchSession que recibe el módulo de juego. */
 export function createMatchSession(
@@ -12,19 +13,24 @@ export function createMatchSession(
   me: UserDoc,
   opponent: UserDoc,
   match: MatchDoc,
+  mode: 'realtime' | 'turns',
   input: InputSource,
   onFinished: (r: MatchResult) => void,
   fb: FirebaseHandles = getDefaultFirebase(),
 ): MatchSession {
   const info = (u: UserDoc) => ({ uid: u.uid, name: u.name, avatar: u.avatar, elo: ratingOf(u, match.game).elo })
-  const net = createFirestoreChannel(matchId, me.uid, fb)
+  const isHost = match.players[0] === me.uid
+  const net =
+    mode === 'realtime'
+      ? createRealtimeChannel({ matchId, myUid: me.uid, oppUid: opponent.uid, isHost, fb })
+      : createFirestoreChannel(matchId, me.uid, fb)
   let finished = false
 
   return {
     matchId,
     me: info(me),
     opponent: info(opponent),
-    isHost: match.players[0] === me.uid,
+    isHost,
     options: match.options,
     net,
     input,

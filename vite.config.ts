@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
 
-// Las páginas de dev/ (banco de pruebas del ajedrez) solo se sirven con
+// Las páginas de dev/ (bancos de pruebas del ajedrez y del air hockey) solo se sirven con
 // `npm run dev`; el build de producción (dist/) lleva únicamente index.html,
 // salvo con `vite build --mode development`.
 export default defineConfig(({ mode }) => ({
@@ -10,7 +10,12 @@ export default defineConfig(({ mode }) => ({
     rollupOptions: {
       input: {
         main: resolve(import.meta.dirname, 'index.html'),
-        ...(mode === 'development' ? { chess: resolve(import.meta.dirname, 'dev/chess.html') } : {}),
+        ...(mode === 'development'
+          ? {
+              chess: resolve(import.meta.dirname, 'dev/chess.html'),
+              airhockey: resolve(import.meta.dirname, 'dev/airhockey.html'),
+            }
+          : {}),
       },
     },
   },

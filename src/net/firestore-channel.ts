@@ -98,6 +98,7 @@ export function createFirestoreChannel(
       listeners.add(cb)
       return () => listeners.delete(cb)
     },
+    transport: () => 'store' as const,
     async history() {
       await ready
       return log.map((m) => m.data)
