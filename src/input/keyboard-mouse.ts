@@ -20,25 +20,34 @@ export function createKeyboardMouseInput(container: HTMLElement): InputSource {
   const buttons = new Set<number>()
   let aimX = 0
   let aimY = 0
+  let hasPointer = false
 
   const onKeyDown = (e: KeyboardEvent) => { down.add(e.code) }
   const onKeyUp = (e: KeyboardEvent) => { down.delete(e.code) }
-  const onMouseMove = (e: MouseEvent) => {
+  // Pointer events: ratón, dedo y lápiz por el mismo camino.
+  const aimAt = (e: PointerEvent) => {
     const r = container.getBoundingClientRect()
     aimX = e.clientX - r.left
     aimY = e.clientY - r.top
+    hasPointer = true
   }
-  const onMouseDown = (e: MouseEvent) => { buttons.add(e.button) }
-  const onMouseUp = (e: MouseEvent) => { buttons.delete(e.button) }
+  const onPointerMove = (e: PointerEvent) => aimAt(e)
+  const onPointerDown = (e: PointerEvent) => {
+    // Con el dedo no hay movimiento previo: tocar ya apunta.
+    aimAt(e)
+    buttons.add(e.button)
+  }
+  const onPointerUp = (e: PointerEvent) => { buttons.delete(e.button) }
   const onContextMenu = (e: Event) => e.preventDefault()
   const onBlur = () => { down.clear(); buttons.clear() }
 
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('keyup', onKeyUp)
   window.addEventListener('blur', onBlur)
-  container.addEventListener('mousemove', onMouseMove)
-  container.addEventListener('mousedown', onMouseDown)
-  window.addEventListener('mouseup', onMouseUp)
+  container.addEventListener('pointermove', onPointerMove)
+  container.addEventListener('pointerdown', onPointerDown)
+  window.addEventListener('pointerup', onPointerUp)
+  window.addEventListener('pointercancel', onPointerUp)
   container.addEventListener('contextmenu', onContextMenu)
 
   const axis = (a: InputAction): number => {
@@ -64,15 +73,17 @@ export function createKeyboardMouseInput(container: HTMLElement): InputSource {
         default: return pressed(a)
       }
     },
+    hasPointer: () => hasPointer,
     destroy() {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
-      container.removeEventListener('mousemove', onMouseMove)
-      container.removeEventListener('mousedown', onMouseDown)
-      window.removeEventListener('mouseup', onMouseUp)
+      container.removeEventListener('pointermove', onPointerMove)
+      container.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', onPointerUp)
       container.removeEventListener('contextmenu', onContextMenu)
-      down.clear(); buttons.clear(); aimX = 0; aimY = 0
+      down.clear(); buttons.clear(); aimX = 0; aimY = 0; hasPointer = false
     },
   }
 }

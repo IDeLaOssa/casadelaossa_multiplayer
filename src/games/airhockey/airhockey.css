@@ -70,6 +70,10 @@
 
 .ah-root .ah-table {
   position: relative;
+  /* El dedo mueve el mazo: sin desplazar ni hacer zoom en la página (pointer events). */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   width: min(100%, 500px, calc((100dvh - var(--ah-reserve)) * 5 / 9));
   min-width: 180px;
 }

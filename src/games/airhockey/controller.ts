@@ -58,7 +58,9 @@ export function startAirHockey(
   const mySide: Side = session.isHost ? 'host' : 'guest'
   const net = session.net
   const transport = (): View['transport'] => net.transport?.() ?? 'p2p'
-  const aim = (): Vec => toWorld({ x: session.input.get('aimX'), y: session.input.get('aimY') })
+  /** Objetivo del puntero en el mundo; null antes del primer movimiento (el mazo se queda donde está). */
+  const aim = (): Vec | null =>
+    session.input.hasPointer?.() === false ? null : toWorld({ x: session.input.get('aimX'), y: session.input.get('aimY') })
 
   let stopped = false
   let finished = false
@@ -166,7 +168,11 @@ export function startAirHockey(
           n = MAX_STEPS_PER_TICK
           acc = 0
         } else acc = Math.max(0, acc - n * TICK_MS)
-        const targets = { host: clampToHalf('host', aim()), guest: guestTarget(now) }
+        const hostAim = aim()
+        const targets = {
+          host: hostAim ? clampToHalf('host', hostAim) : { x: world.mallets.host.x, y: world.mallets.host.y },
+          guest: guestTarget(now),
+        }
         const every = SNAP_EVERY[transport()]
         for (let i = 0; i < n && !world.over; i++) {
           const r = step(world, targets, DT)
@@ -208,6 +214,7 @@ export function startAirHockey(
   }
 
   function guestRole() {
+    const home = initialWorld().mallets.guest
     let buffer = createSnapBuffer()
     let frames = 0
     /** Epoch del anfitrión en curso y los ya sustituidos (una instantánea tardía de uno viejo se ignora). */
@@ -229,7 +236,8 @@ export function startAirHockey(
 
     cancels.push(
       clock.every(TICK_MS, () => {
-        const target = clampToHalf('guest', aim())
+        const guestAim = aim()
+        const target = guestAim ? clampToHalf('guest', guestAim) : { x: home.x, y: home.y }
         if (active() && ++frames % INPUT_EVERY[transport()] === 0) send({ t: 'in', x: target.x, y: target.y, seq: ++seq })
         const now = clock.now()
         const s = buffer.sample(now)

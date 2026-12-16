@@ -45,6 +45,8 @@ type Clock = ReturnType<typeof fakeClock>
 type SideSetup = {
   session: MatchSession
   aim: Vec
+  /** false: aún no ha llegado ningún puntero (InputSource.hasPointer). */
+  pointer: boolean
   sent: unknown[]
   views: View[]
   finish: ReturnType<typeof vi.fn<(r: MatchResult) => void>>
@@ -58,12 +60,13 @@ function setup(transport: 'p2p' | 'relay' = 'p2p') {
   const wrap = (base: MatchSession): SideSetup => {
     const s = {} as SideSetup
     s.aim = { x: 0, y: 0 }
+    s.pointer = true
     s.sent = []
     s.views = []
     s.finish = vi.fn(base.finish)
     s.session = {
       ...base,
-      input: { get: (a: InputAction) => (a === 'aimX' ? s.aim.x : a === 'aimY' ? s.aim.y : 0), destroy() {} },
+      input: { get: (a: InputAction) => (a === 'aimX' ? s.aim.x : a === 'aimY' ? s.aim.y : 0), hasPointer: () => s.pointer, destroy() {} },
       net: {
         ...base.net,
         send: (d: unknown) => {
@@ -297,6 +300,28 @@ describe('startAirHockey: arranque cuando los dos están listos', () => {
     expect(host.last().world.pauseMs).toBeGreaterThan(0)
     clock.advance(200)
     expect(host.last().world.pauseMs).toBe(0)
+  })
+})
+
+describe('startAirHockey: antes del primer movimiento del puntero', () => {
+  it('los dos mazos se quedan en su posición inicial y no en la esquina', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    host.pointer = false
+    guest.pointer = false
+    start(host, clock)
+    start(guest, clock)
+    clock.advance(1000)
+    const home = initialWorld().mallets
+    expect(host.last().world.mallets.host).toMatchObject({ x: home.host.x, y: home.host.y })
+    expect(host.last().world.mallets.guest.x).toBeCloseTo(home.guest.x)
+    expect(host.last().world.mallets.guest.y).toBeCloseTo(home.guest.y)
+    expect(guest.last().world.mallets.guest).toMatchObject({ x: home.guest.x, y: home.guest.y })
+    // Con el primer movimiento ya sigue al puntero.
+    host.pointer = true
+    host.aim = { x: 100, y: 800 }
+    clock.advance(500)
+    expect(host.last().world.mallets.host.x).toBeCloseTo(100)
   })
 })
 

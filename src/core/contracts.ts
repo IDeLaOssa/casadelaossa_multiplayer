@@ -7,6 +7,8 @@ export type InputAction = 'moveX' | 'moveY' | 'aimX' | 'aimY' | 'action1' | 'act
 export interface InputSource {
   /** -1..1 o 0/1; aimX/aimY en px del contenedor */
   get(a: InputAction): number
+  /** false mientras no ha llegado ningún puntero (aimX/aimY aún no significan nada). Sin el método, se supone que sí. */
+  hasPointer?(): boolean
   destroy(): void
 }
 
