@@ -2,6 +2,8 @@ import { onChildAdded, onValue, push, ref, remove, set } from 'firebase/database
 import { getDefaultFirebase, type FirebaseHandles } from '../core/firebase'
 import { RTC_ROOT } from './rtdb-relay'
 
+const MAX_OPP_ICE = 200
+
 export const STUN_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }]
 
 export type PeerLink = {
@@ -9,6 +11,8 @@ export type PeerLink = {
   onOpen(cb: () => void): () => void
   send(data: unknown): void
   onMessage(cb: (data: unknown) => void): () => void
+  /** Se dispara si un canal que estuvo abierto se cae (no por nuestro propio close()). */
+  onClose(cb: () => void): () => void
   close(): void
 }
 
@@ -42,17 +46,18 @@ export function createWebRtc(p: WebRtcParams): PeerLink {
   const opp = (k: string) => ref(fb.rtdb, `${base}/${p.oppUid}/${k}`)
 
   const openCbs = new Set<() => void>()
+  const closeCbs = new Set<() => void>()
   const msgCbs = new Set<(data: unknown) => void>()
   const unsubs: (() => void)[] = []
   let closed = false
   let open = false
+  let wasOpen = false // el peer vigente llegó a abrirse
 
   // Estado de la negociación vigente.
   let pc: RTCPeerConnection | null = null
   let channel: RTCDataChannel | null = null
   let sid: string | null = null
   let remoteSet = false
-  let pendingIce: RTCIceCandidateInit[] = []
   let gen = 0 // se incrementa en cada peer nuevo; los callbacks de peers viejos se ignoran
   // Candidatos del rival ya recibidos, por si llegan antes que su oferta.
   const oppIce: { sid: string; c: RTCIceCandidateInit }[] = []
@@ -80,6 +85,7 @@ export function createWebRtc(p: WebRtcParams): PeerLink {
     if (pc) {
       pc.onicecandidate = null
       pc.ondatachannel = null
+      pc.onconnectionstatechange = null
       try {
         pc.close()
       } catch {
@@ -90,7 +96,7 @@ export function createWebRtc(p: WebRtcParams): PeerLink {
     pc = null
     open = false
     remoteSet = false
-    pendingIce = []
+    wasOpen = false
   }
 
   const newPeer = (newSid: string): RTCPeerConnection => {
@@ -104,7 +110,27 @@ export function createWebRtc(p: WebRtcParams): PeerLink {
       const c = typeof ev.candidate.toJSON === 'function' ? ev.candidate.toJSON() : ev.candidate
       void Promise.resolve(push(my('ice'), JSON.stringify({ sid: newSid, c }))).catch(warn('no se pudo publicar ICE'))
     }
+    conn.onconnectionstatechange = () => {
+      if (conn.connectionState === 'failed' || conn.connectionState === 'closed') notifyClose(mine)
+    }
     return conn
+  }
+
+  const fire = (cbs: Set<() => void>, what: string): void => {
+    for (const cb of [...cbs]) {
+      try {
+        cb()
+      } catch (e) {
+        console.error(`webrtc: error en un oyente de ${what}`, e)
+      }
+    }
+  }
+
+  const notifyClose = (mine: number): void => {
+    if (closed || mine !== gen || !wasOpen) return
+    wasOpen = false
+    open = false
+    fire(closeCbs, 'cierre')
   }
 
   const attachChannel = (dc: RTCDataChannel): void => {
@@ -113,17 +139,10 @@ export function createWebRtc(p: WebRtcParams): PeerLink {
     dc.onopen = () => {
       if (closed || mine !== gen) return
       open = true
-      for (const cb of [...openCbs]) {
-        try {
-          cb()
-        } catch (e) {
-          console.error('webrtc: error en un oyente de apertura', e)
-        }
-      }
+      wasOpen = true
+      fire(openCbs, 'apertura')
     }
-    dc.onclose = () => {
-      if (mine === gen) open = false
-    }
+    dc.onclose = () => notifyClose(mine)
     dc.onmessage = (ev) => {
       if (closed || mine !== gen) return
       let data: unknown
@@ -141,6 +160,7 @@ export function createWebRtc(p: WebRtcParams): PeerLink {
         }
       }
     }
+    if (dc.readyState === 'open') dc.onopen(new Event('open'))
   }
 
   const flushIce = async (): Promise<void> => {
@@ -148,12 +168,10 @@ export function createWebRtc(p: WebRtcParams): PeerLink {
     if (!conn || !remoteSet) return
     const mine = gen
     // Se consumen los de la negociación vigente; los de otro sid se conservan por si su oferta aún no llegó.
+    const batch = oppIce.filter((i) => i.sid === sid).map((i) => i.c)
     const rest = oppIce.filter((i) => i.sid !== sid)
-    pendingIce.push(...oppIce.filter((i) => i.sid === sid).map((i) => i.c))
     oppIce.length = 0
     oppIce.push(...rest)
-    const batch = pendingIce
-    pendingIce = []
     for (const c of batch) {
       try {
         await conn.addIceCandidate(c)
@@ -163,12 +181,13 @@ export function createWebRtc(p: WebRtcParams): PeerLink {
     }
   }
 
-  // Candidatos del rival: se descartan los de otro sid y se encolan hasta tener descripción remota.
+  // Candidatos del rival: se guardan todos (pueden llegar antes que su oferta) y solo
+  // se aplican los del sid vigente cuando hay descripción remota (flushIce).
   const onOppIce = (raw: unknown): void => {
     if (closed) return
     const v = parse(raw)
     if (!v || typeof v.sid !== 'string' || !v.c) return
-    if (sid !== null && v.sid !== sid) return
+    if (oppIce.length >= MAX_OPP_ICE) oppIce.shift()
     oppIce.push({ sid: v.sid, c: v.c as RTCIceCandidateInit })
     void flushIce()
   }
@@ -186,29 +205,44 @@ export function createWebRtc(p: WebRtcParams): PeerLink {
   )
 
   if (p.isHost) {
-    const mySid = Math.random().toString(36).slice(2) + Date.now().toString(36)
-    const conn = newPeer(mySid)
-    const mine = gen
     let answered = false
-    attachChannel(conn.createDataChannel('game', { ordered: true }))
-    void (async () => {
-      try {
-        const offer = await conn.createOffer()
-        await conn.setLocalDescription(offer)
-        if (closed || mine !== gen) return
-        await set(my('offer'), JSON.stringify({ sid: mySid, sdp: offer }))
-      } catch (e) {
-        if (!closed) console.error('webrtc: no se pudo publicar la oferta', e)
-      }
-    })()
+    const negotiate = (): void => {
+      const mySid = Math.random().toString(36).slice(2) + Date.now().toString(36)
+      const conn = newPeer(mySid)
+      const mine = gen
+      answered = false
+      attachChannel(conn.createDataChannel('game', { ordered: true }))
+      void (async () => {
+        try {
+          const offer = await conn.createOffer()
+          await conn.setLocalDescription(offer)
+          if (closed || mine !== gen) return
+          await set(my('offer'), JSON.stringify({ sid: mySid, sdp: offer }))
+        } catch (e) {
+          if (!closed && mine === gen) console.error('webrtc: no se pudo publicar la oferta', e)
+        }
+      })()
+    }
+    negotiate()
     unsubs.push(
       onValue(
         opp('answer'),
         (snap) => {
-          if (closed || answered || mine !== gen || !snap.exists()) return
+          if (closed) return
+          if (!snap.exists()) {
+            // El invitado recargó (borró su answer): oferta nueva con otro sid.
+            if (answered) {
+              void remove(my('ice')).catch(warn('no se pudo limpiar ice'))
+              negotiate()
+            }
+            return
+          }
+          if (answered) return
           const v = parse(snap.val())
-          if (!v || v.sid !== mySid || !v.sdp) return // respuesta de otra negociación
+          if (!v || v.sid !== sid || !v.sdp) return // respuesta de otra negociación
           answered = true
+          const conn = pc!
+          const mine = gen
           void (async () => {
             try {
               await conn.setRemoteDescription(v.sdp as RTCSessionDescriptionInit)
@@ -269,6 +303,10 @@ export function createWebRtc(p: WebRtcParams): PeerLink {
       if (closed || !open || !channel || channel.readyState !== 'open') return
       channel.send(JSON.stringify(data))
     },
+    onClose(cb) {
+      closeCbs.add(cb)
+      return () => closeCbs.delete(cb)
+    },
     onMessage(cb) {
       msgCbs.add(cb)
       return () => msgCbs.delete(cb)
@@ -280,6 +318,7 @@ export function createWebRtc(p: WebRtcParams): PeerLink {
       unsubs.length = 0
       teardownPeer()
       openCbs.clear()
+      closeCbs.clear()
       msgCbs.clear()
       oppIce.length = 0
     },

@@ -49,6 +49,8 @@ class FakePeer {
   channel = new FakeChannel()
   calls: string[] = []
   onicecandidate: ((e: { candidate: unknown }) => void) | null = null
+  onconnectionstatechange: (() => void) | null = null
+  connectionState = 'new'
   ondatachannel: ((e: { channel: FakeChannel }) => void) | null = null
   close = vi.fn()
   createDataChannel = vi.fn(() => this.channel)
@@ -202,6 +204,31 @@ describe('createWebRtc: invitado', () => {
     expect(FakePeer.all).toHaveLength(2)
   })
 
+  it('un ICE de la oferta nueva que llega antes que la propia oferta se aplica (sid residual distinto)', async () => {
+    mk(false)
+    emitValue('rtc/m1/op/offer', offerStr('a'))
+    await flush()
+    emitIce(JSON.stringify({ sid: 'b', c: { candidate: 'adelantado' } }))
+    await flush()
+    expect(FakePeer.all[0].addIceCandidate).not.toHaveBeenCalled()
+    emitValue('rtc/m1/op/offer', offerStr('b'))
+    await flush()
+    expect(FakePeer.all[1].addIceCandidate).toHaveBeenCalledWith({ candidate: 'adelantado' })
+  })
+
+  it('el canal que llega ya abierto marca abierto y dispara onOpen', async () => {
+    const link = mk(false)
+    const open = vi.fn()
+    link.onOpen(open)
+    emitValue('rtc/m1/op/offer', offerStr('a'))
+    await flush()
+    const pc = FakePeer.all[0]
+    pc.channel.readyState = 'open'
+    pc.ondatachannel!({ channel: pc.channel })
+    expect(link.isOpen()).toBe(true)
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+
   it('el nuevo canal abierto vuelve a disparar onOpen', async () => {
     const link = mk(false)
     const open = vi.fn()
@@ -215,6 +242,88 @@ describe('createWebRtc: invitado', () => {
     FakePeer.all[1].ondatachannel!({ channel: FakePeer.all[1].channel })
     FakePeer.all[1].channel.open()
     expect(open).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('createWebRtc: recarga del invitado', () => {
+  it('si la answer pasa a null tras negociar, el anfitrión publica una oferta con otro sid', async () => {
+    mk(true)
+    await flush()
+    const sid1 = hostSid()
+    emitValue('rtc/m1/op/answer', JSON.stringify({ sid: sid1, sdp: { type: 'answer', sdp: 'A' } }))
+    await flush()
+    h.sets.length = 0
+    emitValue('rtc/m1/op/answer', null)
+    await flush()
+    expect(FakePeer.all).toHaveLength(2)
+    expect(FakePeer.all[0].close).toHaveBeenCalled()
+    const sid2 = hostSid()
+    expect(sid2).not.toBe(sid1)
+    // y acepta la respuesta de la nueva negociación
+    emitValue('rtc/m1/op/answer', JSON.stringify({ sid: sid2, sdp: { type: 'answer', sdp: 'B' } }))
+    await flush()
+    expect(FakePeer.all[1].setRemoteDescription).toHaveBeenCalledWith({ type: 'answer', sdp: 'B' })
+  })
+
+  it('una answer null sin haber negociado no reinicia nada', async () => {
+    mk(true)
+    await flush()
+    emitValue('rtc/m1/op/answer', null)
+    await flush()
+    expect(FakePeer.all).toHaveLength(1)
+  })
+})
+
+describe('createWebRtc: onClose', () => {
+  it('se dispara al cerrarse el canal tras haber estado abierto, una sola vez', async () => {
+    const link = mk(true)
+    await flush()
+    const cb = vi.fn()
+    link.onClose(cb)
+    const ch = FakePeer.all[0].channel
+    ch.open()
+    ch.onclose!()
+    expect(cb).toHaveBeenCalledTimes(1)
+    expect(link.isOpen()).toBe(false)
+    FakePeer.all[0].connectionState = 'failed'
+    FakePeer.all[0].onconnectionstatechange!()
+    expect(cb).toHaveBeenCalledTimes(1)
+  })
+
+  it('se dispara si el peer pasa a failed tras haber estado abierto', async () => {
+    const link = mk(true)
+    await flush()
+    const cb = vi.fn()
+    link.onClose(cb)
+    FakePeer.all[0].channel.open()
+    FakePeer.all[0].connectionState = 'failed'
+    FakePeer.all[0].onconnectionstatechange!()
+    expect(cb).toHaveBeenCalledTimes(1)
+  })
+
+  it('no se dispara si nunca llegó a abrirse', async () => {
+    const link = mk(true)
+    await flush()
+    const cb = vi.fn()
+    link.onClose(cb)
+    FakePeer.all[0].channel.onclose!()
+    FakePeer.all[0].connectionState = 'failed'
+    FakePeer.all[0].onconnectionstatechange!()
+    expect(cb).not.toHaveBeenCalled()
+  })
+
+  it('no se dispara por nuestro propio close() ni por renegociar', async () => {
+    const link = mk(false)
+    const cb = vi.fn()
+    link.onClose(cb)
+    emitValue('rtc/m1/op/offer', offerStr('a'))
+    await flush()
+    FakePeer.all[0].ondatachannel!({ channel: FakePeer.all[0].channel })
+    FakePeer.all[0].channel.open()
+    emitValue('rtc/m1/op/offer', offerStr('b'))
+    await flush()
+    link.close()
+    expect(cb).not.toHaveBeenCalled()
   })
 })
 
