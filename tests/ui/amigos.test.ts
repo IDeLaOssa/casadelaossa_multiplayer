@@ -96,6 +96,22 @@ describe('pantalla Amigos', () => {
     expect(h.flow.mock.calls[0][0].rematch).toBeUndefined()
   })
 
+  it('los botones Retar llevan aria-label con el nombre del amigo y el juego', () => {
+    expect(card('Zoe').querySelector('.am-retar')!.getAttribute('aria-label')).toBe('Retar a Zoe a Ajedrez')
+    expect(card('Ana').querySelector('.am-retar')!.getAttribute('aria-label')).toBe('Retar a Ana a Ajedrez')
+  })
+
+  it('la animación de entrada solo vale hasta animationend: reordenar no la reinicia', () => {
+    const ana = card('Ana')
+    expect(ana.classList.contains('is-new')).toBe(true)
+    ana.dispatchEvent(new Event('animationend'))
+    expect(ana.classList.contains('is-new')).toBe(false)
+    // Zoe pasa a jugando: Ana sube o baja de sitio y se repinta; la clase no vuelve.
+    h.presence!({ ...presence, ana: 'offline' })
+    expect(card('Ana').classList.contains('is-new')).toBe(false)
+    expect(card('Zoe').classList.contains('is-new')).toBe(true)
+  })
+
   it('con una partida mía en curso, retar se desactiva con title', () => {
     h.active!([{ id: 'm1' }])
     const b = card('Ana').querySelector<HTMLButtonElement>('.am-retar')!

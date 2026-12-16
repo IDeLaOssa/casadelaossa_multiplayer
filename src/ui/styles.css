@@ -1297,9 +1297,10 @@ body:has(.ticker:not([hidden])) .toasts { bottom: calc(44px + 1rem); }
   border-radius: 18px;
   background: #0a1f12ee;
   text-align: center;
-  animation: am-rise 0.45s ease-out both;
   transition: transform 0.2s;
 }
+/* Solo al crear la tarjeta; se quita en animationend para que reordenar no la reinicie. */
+.am-card.is-new { animation: am-rise 0.45s ease-out both; }
 .am-card:hover { transform: translateY(-4px); }
 .am-card.is-off { border-color: #ffffff1a; background: #0a1f12aa; opacity: 0.7; }
 .am-pic { position: relative; width: 70px; height: 70px; }

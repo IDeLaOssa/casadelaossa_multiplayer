@@ -24,6 +24,8 @@ type CardRef = {
   elo: HTMLElement
   action: HTMLElement
   btn: HTMLButtonElement | null
+  /** Aún lleva la animación de entrada (se quita en animationend para que reordenar no la reinicie). */
+  fresh: boolean
 }
 
 /** Pantalla Amigos: rejilla de tarjetas con reto directo al juego elegido en los chips. */
@@ -76,7 +78,13 @@ export function render(container: HTMLElement, params: AmigosParams): Cleanup {
     const elo = h('div', { class: 'am-elo' })
     const action = h('div', { class: 'am-action' })
     const el = h('div', { class: 'am-card' }, pic, name, state, elo, action)
-    return { el, avatarKey: '', pic, name, state, elo, action, btn: null }
+    const ref: CardRef = { el, avatarKey: '', pic, name, state, elo, action, btn: null, fresh: true }
+    el.addEventListener('animationend', (e) => {
+      if (e.target !== el) return
+      ref.fresh = false
+      el.classList.remove('is-new')
+    })
+    return ref
   }
 
   /** Pinta una tarjeta en sitio: solo toca lo que cambia, para no perder el foco del botón. */
@@ -87,7 +95,7 @@ export function render(container: HTMLElement, params: AmigosParams): Cleanup {
       ref.avatarKey = key
       ref.pic.replaceChildren(avatarThumb(user, 70), h('span', { class: `am-dot dot-${state}`, 'aria-hidden': 'true' }))
     }
-    ref.el.className = `am-card is-${state}${state === 'offline' ? ' is-off' : ''}`
+    ref.el.className = `am-card is-${state}${state === 'offline' ? ' is-off' : ''}${ref.fresh ? ' is-new' : ''}`
     setText(ref.name, user.name)
     setText(ref.state, state === 'online' ? `${STATE_LABEL.online} · libre` : STATE_LABEL[state])
     ref.state.dataset.state = state
@@ -112,6 +120,7 @@ export function render(container: HTMLElement, params: AmigosParams): Cleanup {
       ref.action.append(btn)
     }
     setText(ref.btn, `Retar a ${gameName()}`)
+    ref.btn.setAttribute('aria-label', `Retar a ${user.name} a ${gameName()}`)
     ref.btn.disabled = busy
     if (busy) ref.btn.title = BUSY_TITLE
     else ref.btn.removeAttribute('title')
