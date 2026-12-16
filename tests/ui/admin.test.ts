@@ -3,6 +3,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   stuck: null as null | ((l: unknown[]) => void),
   annul: vi.fn(async () => {}),
+  compress: vi.fn(async (_f: Blob) => 'data:image/jpeg;base64,AAA'),
+  save: vi.fn(async (_d: string) => {}),
+  clear: vi.fn(async () => {}),
+  photo: null as null | ((u: string | null) => void),
+}))
+vi.mock('../../src/ui/image', () => ({ compressImage: h.compress }))
+vi.mock('../../src/core/menu-photo', () => ({
+  saveMenuPhoto: h.save,
+  clearMenuPhoto: h.clear,
+  watchMenuPhoto: (cb: (u: string | null) => void) => {
+    h.photo = cb
+    return () => {}
+  },
 }))
 vi.mock('../../src/core/admin', async () => {
   const real = await vi.importActual<typeof import('../../src/core/admin')>('../../src/core/admin')
@@ -65,5 +78,69 @@ describe('admin: partidas atascadas', () => {
     h.stuck!([match('nueva', 'active', 60_000)])
     expect(host.querySelector('.stuck')!.textContent).toBe('No hay partidas atascadas.')
     stop()
+  })
+})
+
+describe('admin: foto del menú', () => {
+  let host: HTMLElement
+  let stop: () => void
+  beforeEach(() => {
+    host = document.createElement('div')
+    document.body.replaceChildren(host)
+    h.compress.mockReset().mockResolvedValue('data:image/jpeg;base64,AAA')
+    h.save.mockReset().mockResolvedValue(undefined)
+    h.clear.mockReset().mockResolvedValue(undefined)
+    stop = render(host, { isAdmin: true })
+  })
+  afterEach(() => {
+    stop()
+    document.body.replaceChildren()
+  })
+  const choose = (type = 'image/png') => {
+    const input = host.querySelector<HTMLInputElement>('#menu-photo-file')!
+    const file = new File(['x'], 'f', { type })
+    Object.defineProperty(input, 'files', { value: [file], configurable: true })
+    input.dispatchEvent(new Event('change'))
+    return file
+  }
+  const msg = () => host.querySelector('#adm-photo')!.parentElement!.querySelector('[role="status"]')!.textContent
+  const preview = () => host.querySelector<HTMLImageElement>('.menu-photo-preview')!
+
+  it('elegir un archivo guarda el resultado y muestra la vista previa', async () => {
+    const file = choose()
+    await vi.waitFor(() => expect(h.save).toHaveBeenCalledWith('data:image/jpeg;base64,AAA'))
+    expect(h.compress).toHaveBeenCalledWith(file)
+    await vi.waitFor(() => expect(msg()).toBe('Foto guardada.'))
+    expect(preview().hidden).toBe(false)
+    expect(preview().getAttribute('src')).toBe('data:image/jpeg;base64,AAA')
+  })
+
+  it('imagen demasiado grande: avisa y no guarda', async () => {
+    h.compress.mockRejectedValue(new Error('imagen-demasiado-grande'))
+    choose()
+    await vi.waitFor(() => expect(msg()).toBe('La imagen es demasiado grande incluso comprimida.'))
+    expect(h.save).not.toHaveBeenCalled()
+  })
+
+  it('archivo que no es imagen: avisa y no guarda', async () => {
+    h.compress.mockRejectedValue(new Error('no-es-imagen'))
+    choose('text/plain')
+    await vi.waitFor(() => expect(msg()).toBe('Ese archivo no es una imagen.'))
+    expect(h.save).not.toHaveBeenCalled()
+  })
+
+  it('si saveMenuPhoto falla, avisa y no muestra la vista previa', async () => {
+    h.save.mockRejectedValue(new Error('boom'))
+    choose()
+    await vi.waitFor(() => expect(msg()).toBe('No se pudo guardar la foto.'))
+    expect(preview().hidden).toBe(true)
+  })
+
+  it('Quitar foto llama a clearMenuPhoto', async () => {
+    h.photo!('data:image/jpeg;base64,BBB')
+    const btn = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Quitar foto')!
+    expect(btn.disabled).toBe(false)
+    btn.click()
+    await vi.waitFor(() => expect(h.clear).toHaveBeenCalled())
   })
 })
