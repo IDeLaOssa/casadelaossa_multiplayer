@@ -48,9 +48,10 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
   const clock = el('span', 'fs-clock', formatClock(matchMs()))
   const middle = el('span', 'fs-middle')
   middle.append(goals, clock)
-  score.append(el('span', 'fs-name fs-me', session.me.name), middle, el('span', 'fs-name fs-rival', session.opponent.name))
-  // Sin aria-live: cambia a menudo y no debe interrumpir al lector de pantalla.
+  // Línea de conexión bajo los nombres, dentro del marcador. Sin aria-live: cambia a menudo
+  // y no debe interrumpir al lector de pantalla.
   const net = el('p', 'fs-net', '— ms')
+  score.append(el('span', 'fs-name fs-me', session.me.name), middle, el('span', 'fs-name fs-rival', session.opponent.name), net)
   const wait = el('p', 'fs-wait', 'Esperando al rival…')
   wait.setAttribute('role', 'status')
   wait.hidden = true
@@ -59,7 +60,7 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
   const pitchBox = el('div', 'fs-pitch')
   pitchBox.append(stage, wait)
   const pad = createTouchPad()
-  root.append(score, net, pitchBox, pad.el)
+  root.append(score, pitchBox, pad.el)
   container.append(root)
 
   const setScore = (mine: number, theirs: number) => {
@@ -135,8 +136,9 @@ export const futsalModule: GameModule = {
       key: 'keeper',
       label: 'Porteros',
       choices: [
-        { value: 'facil', label: 'Fáciles' },
+        // La primera es la que el reto preselecciona: por defecto, Normales.
         { value: 'normal', label: 'Normales' },
+        { value: 'facil', label: 'Fáciles' },
         { value: 'dificil', label: 'Difíciles' },
       ],
     },

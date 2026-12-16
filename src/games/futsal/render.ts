@@ -35,9 +35,10 @@ export const PITCH_COLORS = {
 }
 const C = PITCH_COLORS
 
-/** Margen alrededor del campo (u): ahí caben las porterías, por detrás de la línea de gol. */
-export const PITCH_MARGIN = 34
-const M = PITCH_MARGIN
+/** Margen alrededor del campo (u): a los lados, y arriba y abajo para las porterías (por detrás de la línea de gol). */
+export const PITCH_MARGIN = { x: 34, y: 28 }
+const MX = PITCH_MARGIN.x
+const MY = PITCH_MARGIN.y
 const GOAL_DEPTH = 26
 const GOAL_L = (FIELD_W - GOAL_W) / 2
 const AREA_R = GOAL_W / 2 + 60
@@ -58,7 +59,7 @@ export function createPitchRenderer(Phaser: PhaserLib, parent: HTMLElement, mySi
   const trails: Record<Side, Vec[]> = { host: [], guest: [] }
 
   function drawPitch(t: G) {
-    t.fillStyle(C.surround).fillRect(-M, -M, FIELD_W + 2 * M, FIELD_H + 2 * M)
+    t.fillStyle(C.surround).fillRect(-MX, -MY, FIELD_W + 2 * MX, FIELD_H + 2 * MY)
     // Parqué: tablas horizontales alternas.
     t.fillStyle(C.court).fillRect(0, 0, FIELD_W, FIELD_H)
     t.fillStyle(C.plank)
@@ -181,8 +182,8 @@ export function createPitchRenderer(Phaser: PhaserLib, parent: HTMLElement, mySi
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent,
-    width: FIELD_W + 2 * M,
-    height: FIELD_H + 2 * M,
+    width: FIELD_W + 2 * MX,
+    height: FIELD_H + 2 * MY,
     backgroundColor: '#14532d',
     banner: false,
     audio: { noAudio: true },
@@ -193,7 +194,7 @@ export function createPitchRenderer(Phaser: PhaserLib, parent: HTMLElement, mySi
       create(this: PhaserNS.Scene) {
         g = this.add.graphics()
         // Mundo (0,0) en la esquina del campo, con el margen alrededor.
-        g.setPosition(M, M)
+        g.setPosition(MX, MY)
         if (pending) paint(pending)
         else drawPitch(g)
         onReady?.()

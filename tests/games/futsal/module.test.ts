@@ -82,12 +82,17 @@ describe('módulo del fútbol sala', () => {
         key: 'keeper',
         label: 'Porteros',
         choices: [
-          { value: 'facil', label: 'Fáciles' },
           { value: 'normal', label: 'Normales' },
+          { value: 'facil', label: 'Fáciles' },
           { value: 'dificil', label: 'Difíciles' },
         ],
       },
     ])
+  })
+
+  it('la primera opción de «Porteros» (la preseleccionada en el reto) es «Normales»', () => {
+    expect(futsalModule.options![0]!.choices[0]!.value).toBe('normal')
+    expect(createLocalSession(futsalModule).host.options.keeper).toBe('normal')
   })
 
   it('pinta el marcador «0 – 0» con los nombres, yo primero', () => {

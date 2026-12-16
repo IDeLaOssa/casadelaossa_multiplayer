@@ -50,12 +50,13 @@ export function createTouchPad(): TouchPad {
   let mx = 0
   let my = 0
   const setKnob = (dx: number, dy: number) => { knob.style.transform = `translate(${dx}px, ${dy}px)` }
-  const releaseStick = () => { stickId = null; mx = 0; my = 0; setKnob(0, 0) }
+  const releaseStick = () => { stickId = null; mx = 0; my = 0; setKnob(0, 0); stick.classList.remove('fs-pressed') }
 
   const onStickDown = (e: PointerEvent) => {
     if (stickId !== null) return
     e.preventDefault()
     stickId = e.pointerId
+    stick.classList.add('fs-pressed')
     ox = e.clientX
     oy = e.clientY
     capture(stick, e.pointerId)
@@ -93,9 +94,14 @@ export function createTouchPad(): TouchPad {
     const down = (e: PointerEvent) => {
       e.preventDefault()
       held.set(action, e.pointerId)
+      b.classList.add('fs-pressed')
       capture(b, e.pointerId)
     }
-    const up = (e: PointerEvent) => { if (held.get(action) === e.pointerId) held.delete(action) }
+    const up = (e: PointerEvent) => {
+      if (held.get(action) !== e.pointerId) return
+      held.delete(action)
+      b.classList.remove('fs-pressed')
+    }
     const noMenu = (e: Event) => e.preventDefault()
     b.addEventListener('pointerdown', down)
     b.addEventListener('pointerup', up)
@@ -132,6 +138,7 @@ export function createTouchPad(): TouchPad {
       own.clear()
       cleanups.forEach((c) => c())
       held.clear()
+      actions.querySelectorAll('.fs-pressed').forEach((b) => b.classList.remove('fs-pressed'))
       releaseStick()
       el.remove()
     },

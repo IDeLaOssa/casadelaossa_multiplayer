@@ -195,3 +195,20 @@ describe('el pad no se mezcla con el ratón del contenedor', () => {
     expect(seen).toEqual(['pointerup'])
   })
 })
+
+describe('marca de pulsado', () => {
+  it('el joystick y cada botón llevan fs-pressed solo mientras se pulsan', () => {
+    const pad = mk()
+    const stick = q(pad.el, '.fs-stick')
+    const btn = q(pad.el, '.fs-btn-steal')
+    stick.dispatchEvent(ptr('pointerdown', 0, 0, 1))
+    btn.dispatchEvent(ptr('pointerdown', 0, 0, 2))
+    expect(stick.classList.contains('fs-pressed')).toBe(true)
+    expect(btn.classList.contains('fs-pressed')).toBe(true)
+    expect(q(pad.el, '.fs-btn-shoot').classList.contains('fs-pressed')).toBe(false)
+    stick.dispatchEvent(ptr('pointerup', 0, 0, 1))
+    btn.dispatchEvent(ptr('pointercancel', 0, 0, 2))
+    expect(stick.classList.contains('fs-pressed')).toBe(false)
+    expect(btn.classList.contains('fs-pressed')).toBe(false)
+  })
+})
