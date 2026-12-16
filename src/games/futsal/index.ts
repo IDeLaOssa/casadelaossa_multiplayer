@@ -38,6 +38,7 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
 
   // ---- DOM ----
   const root = el('div', 'fs-root')
+  root.setAttribute('role', 'group')
   root.setAttribute('aria-label', 'Partido de fútbol sala')
   const score = el('div', 'fs-score')
   const myGoals = el('span', 'fs-goals')
@@ -59,6 +60,12 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
   stage.append(el('p', 'fs-loading', 'Cargando el campo…'))
   const pitchBox = el('div', 'fs-pitch')
   pitchBox.append(stage, wait)
+  // Un dedo en el campo (que se escapa del joystick, un segundo dedo) no es un clic: sin esto
+  // la entrada de ratón lo tomaría por el botón 0 y cargaría el chute. El ratón sí chuta.
+  const onPitchDown = (e: PointerEvent) => {
+    if (e.pointerType === 'touch') e.stopPropagation()
+  }
+  pitchBox.addEventListener('pointerdown', onPitchDown)
   const pad = createTouchPad()
   root.append(score, pitchBox, pad.el)
   container.append(root)
@@ -126,6 +133,8 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
       pad.destroy()
       pitch?.destroy()
       pitch = null
+      pitchBox.removeEventListener('pointerdown', onPitchDown)
+      if (exposeTransport) delete (window as unknown as { __fsView?: FsView }).__fsView
       root.remove()
     },
   }

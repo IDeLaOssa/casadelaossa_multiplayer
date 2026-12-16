@@ -19,7 +19,8 @@
       /* En la app hay un solo pad, fijo abajo. Aquí: el del campo oculto no se ve y, con dos
          campos, cada pad va bajo el suyo. */
       .dev-hidden .fs-touchpad { display: none !important; }
-      .dev-boards .fs-touchpad { position: static; padding: 0.5rem 0 0; }
+      .dev-boards .fs-touchpad { position: relative; inset: auto; height: 240px; }
+      .dev-boards .fs-touchpad .fs-stick { width: 50%; height: 100%; }
       #log { font-family: ui-monospace, monospace; font-size: 0.85rem; }
     </style>
   </head>

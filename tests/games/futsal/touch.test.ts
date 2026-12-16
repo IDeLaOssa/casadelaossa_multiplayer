@@ -196,6 +196,28 @@ describe('el pad no se mezcla con el ratón del contenedor', () => {
   })
 })
 
+describe('joystick flotante', () => {
+  it('la base aparece donde toca el dedo y vuelve a su sitio al soltar', () => {
+    const pad = mk()
+    const stick = q(pad.el, '.fs-stick')
+    const base = q(pad.el, '.fs-stick-base')
+    expect(base.style.left).toBe('')
+    stick.dispatchEvent(ptr('pointerdown', 80, 130))
+    expect(base.style.left).toBe('80px')
+    expect(base.style.top).toBe('130px')
+    stick.dispatchEvent(ptr('pointermove', 80 + 48, 130))
+    expect(pad.get('moveX')).toBe(1)
+    stick.dispatchEvent(ptr('pointerup', 80 + 48, 130))
+    expect(base.style.left).toBe('')
+    expect(base.style.top).toBe('')
+  })
+
+  it('la zona del joystick está oculta al lector de pantalla (el teclado es la alternativa)', () => {
+    const pad = mk()
+    expect(q(pad.el, '.fs-stick').getAttribute('aria-hidden')).toBe('true')
+  })
+})
+
 describe('marca de pulsado', () => {
   it('el joystick y cada botón llevan fs-pressed solo mientras se pulsan', () => {
     const pad = mk()

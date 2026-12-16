@@ -16,17 +16,27 @@ function capture(el: HTMLElement, id: number): void {
   try { el.setPointerCapture?.(id) } catch { /* puntero ya inactivo: no pasa nada */ }
 }
 
-/** Joystick a la izquierda; botones «Chutar» (mantener para cargar), «Regate» y «Robar» a la derecha. */
+/**
+ * Joystick flotante a la izquierda (una zona: la base aparece donde toca el dedo) y botones
+ * «Chutar» (mantener para cargar), «Regate» y «Robar» a la derecha. La colocación (fuera del
+ * campo) la decide futsal.css.
+ */
 export function createTouchPad(): TouchPad {
   const el = document.createElement('div')
   el.className = 'fs-touchpad'
 
+  // Zona del joystick; la base (con el pomo) se coloca bajo el dedo. Sin nombre accesible: con
+  // lector de pantalla se juega con el teclado.
   const stick = document.createElement('div')
   stick.className = 'fs-stick'
   stick.style.touchAction = 'none'
+  stick.setAttribute('aria-hidden', 'true')
+  const base = document.createElement('div')
+  base.className = 'fs-stick-base'
   const knob = document.createElement('div')
   knob.className = 'fs-stick-knob'
-  stick.appendChild(knob)
+  base.appendChild(knob)
+  stick.appendChild(base)
   el.appendChild(stick)
 
   const actions = document.createElement('div')
@@ -50,7 +60,11 @@ export function createTouchPad(): TouchPad {
   let mx = 0
   let my = 0
   const setKnob = (dx: number, dy: number) => { knob.style.transform = `translate(${dx}px, ${dy}px)` }
-  const releaseStick = () => { stickId = null; mx = 0; my = 0; setKnob(0, 0); stick.classList.remove('fs-pressed') }
+  const releaseStick = () => {
+    stickId = null; mx = 0; my = 0; setKnob(0, 0); stick.classList.remove('fs-pressed')
+    base.style.left = ''
+    base.style.top = ''
+  }
 
   const onStickDown = (e: PointerEvent) => {
     if (stickId !== null) return
@@ -59,6 +73,9 @@ export function createTouchPad(): TouchPad {
     stick.classList.add('fs-pressed')
     ox = e.clientX
     oy = e.clientY
+    const r = stick.getBoundingClientRect()
+    base.style.left = `${ox - r.left}px`
+    base.style.top = `${oy - r.top}px`
     capture(stick, e.pointerId)
   }
   const onStickMove = (e: PointerEvent) => {

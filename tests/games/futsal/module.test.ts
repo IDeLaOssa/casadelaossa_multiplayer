@@ -227,6 +227,31 @@ describe('módulo del fútbol sala', () => {
     expect(mouse!.get('action1')).toBe(1)
   })
 
+  it('un toque con el dedo en el campo no cuenta como clic (no carga el chute); el ratón sí', () => {
+    const { container, mouse } = setup('host', true)
+    const stage = container.querySelector<HTMLElement>('.fs-stage')!
+    stage.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 8, button: 0, pointerType: 'touch', bubbles: true }))
+    expect(mouse!.get('action1')).toBe(0)
+    stage.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 9, button: 0, pointerType: 'mouse', bubbles: true }))
+    expect(mouse!.get('action1')).toBe(1)
+  })
+
+  it('la raíz es un grupo con nombre para el lector de pantalla', () => {
+    const { container } = setup('host')
+    const root = container.querySelector('.fs-root')!
+    expect(root.getAttribute('role')).toBe('group')
+    expect(root.getAttribute('aria-label')).toBe('Partido de fútbol sala')
+  })
+
+  it('en modo emuladores, destroy() borra window.__fsView', () => {
+    vi.stubEnv('VITE_USE_EMULATORS', 'true')
+    const { game } = setup('host')
+    ctl.onFrame!(view())
+    expect((window as unknown as { __fsView?: FsView }).__fsView).toBeDefined()
+    game.destroy()
+    expect('__fsView' in window).toBe(false)
+  })
+
   it('crea el campo en .fs-stage y le pasa cada frame cuando ya está cargado', async () => {
     const { container } = setup('guest')
     await flush()
