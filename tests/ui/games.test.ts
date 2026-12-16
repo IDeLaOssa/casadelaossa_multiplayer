@@ -44,7 +44,7 @@ const u = (uid: string, name: string, ratings: Record<string, Rating> = {}): Use
   ({ uid, name, avatar: null, ratings }) as unknown as UserDoc
 
 const people = [
-  u('me', 'Iñigo', { chess: rating(1300, 9) }),
+  u('me', 'Mario', { chess: rating(1300, 9) }),
   u('ana', 'Ana'),
   u('bea', 'Bea'),
   u('luis', 'Luis'),
@@ -69,8 +69,8 @@ describe('pantalla Juegos', () => {
   }
   const q = <T extends Element = HTMLElement>(sel: string): T => root.querySelector<T>(sel) as T
   const pos = (): string => q('.jc-pos').textContent ?? ''
-  const key = (k: string): void => {
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: k }))
+  const key = (k: string, init: KeyboardEventInit = {}): void => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: k, cancelable: true, ...init }))
   }
   const swipe = (from: number, to: number): void => {
     const stage = q('.jc-stage')
@@ -116,6 +116,68 @@ describe('pantalla Juegos', () => {
     expect(q('.jc-thumb.is-sel').getAttribute('aria-label')).toBe('Carreras')
     expect(q('[aria-live]').textContent).toBe('Carreras')
     expect(h.navigate).toHaveBeenLastCalledWith('#/juegos/racing', { replace: true })
+    stop()
+  })
+
+  it('las flechas no mueven el carrusel con Alt, Ctrl o Meta, ni con el evento ya cancelado', () => {
+    mount()
+    key('ArrowRight', { altKey: true })
+    key('ArrowRight', { ctrlKey: true })
+    key('ArrowLeft', { metaKey: true })
+    const prevented = new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true })
+    prevented.preventDefault()
+    document.dispatchEvent(prevented)
+    expect(pos()).toBe('JUEGO 1 DE 7')
+    expect(h.navigate).not.toHaveBeenCalled()
+    stop()
+  })
+
+  it('con el selector abierto las flechas no mueven el carrusel; con un dialog[open] ajeno tampoco', () => {
+    mount()
+    q('.jc-play').click()
+    expect(document.querySelector('dialog[open]')).not.toBeNull()
+    key('ArrowRight')
+    expect(pos()).toBe('JUEGO 1 DE 7')
+    document.querySelector('dialog')!.remove()
+    const other = document.createElement('dialog')
+    other.setAttribute('open', '')
+    document.body.append(other)
+    key('ArrowRight')
+    expect(pos()).toBe('JUEGO 1 DE 7')
+    stop()
+  })
+
+  it('cambiar de juego (miniatura o flecha) cierra el selector abierto', () => {
+    mount()
+    q('.jc-play').click()
+    expect(document.querySelector('dialog.jc-modal')).not.toBeNull()
+    q('button[aria-label="Juego siguiente"]').click()
+    expect(document.querySelector('dialog.jc-modal')).toBeNull()
+    expect(pos()).toBe('JUEGO 2 DE 7')
+    stop()
+  })
+
+  it('presencia, usuarios y partidas actualizan en sitio: misma tarjeta y mismo botón JUGAR', () => {
+    mount()
+    const card = q('.jc-card')
+    const play = q('.jc-play')
+    h.presence!({ ...presence, luis: 'online' })
+    expect(q('.jc-card')).toBe(card)
+    expect(q('.jc-play')).toBe(play)
+    expect([...root.querySelectorAll('.jc-fig')].map((f) => f.textContent)).toEqual(['1300TU ELO', '9PARTIDAS', '3RIVALES LIBRES'])
+    h.users!([u('me', 'Mario', { chess: rating(1350, 10) }), u('ana', 'Ana')])
+    expect(q('.jc-card')).toBe(card)
+    expect([...root.querySelectorAll('.jc-fig')].map((f) => f.textContent)).toEqual(['1350TU ELO', '10PARTIDAS', '1RIVALES LIBRES'])
+    h.active!([{ id: 'm1' }])
+    expect(q('.jc-play')).toBe(play)
+    expect((play as HTMLButtonElement).disabled).toBe(true)
+    expect(play.title).toContain('partida en curso')
+    h.active!([])
+    expect((play as HTMLButtonElement).disabled).toBe(false)
+    expect(play.title).toBe('')
+    // El cambio de juego sí reconstruye la tarjeta.
+    q('button[aria-label="Juego siguiente"]').click()
+    expect(q('.jc-card')).not.toBe(card)
     stop()
   })
 

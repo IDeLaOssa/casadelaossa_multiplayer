@@ -102,29 +102,35 @@ export function render(container: HTMLElement, params: GamesParams): Cleanup {
     m.body.append(h('div', { class: 'row-actions' }, cancel))
   }
 
-  const paintCard = (animate = false): void => {
+  /** Partes de la tarjeta que cambian con presencia, usuarios o partidas (se actualizan en sitio). */
+  let stats: { elo: HTMLElement; games: HTMLElement; free: HTMLElement; btn: HTMLButtonElement; ready: boolean } | null = null
+
+  /** Actualiza solo cifras y estado de JUGAR: sin reconstruir, el foco y las animaciones se conservan. */
+  const updateCard = (): void => {
+    const l = stats
+    if (!l) return
     const g = GAME_CATALOG[sel]
     const me = users.find((u) => u.uid === params.uid)
     const r = me ? ratingOf(me, g.id) : null
+    l.elo.textContent = r && r.games > 0 ? String(r.elo) : '—'
+    l.games.textContent = String(r?.games ?? 0)
+    l.free.textContent = String(freeFriends().length)
+    l.btn.disabled = !l.ready || busy
+    if (l.ready && busy) l.btn.title = BUSY_TITLE
+    else l.btn.removeAttribute('title')
+  }
+
+  /** Reconstruye la tarjeta entera (solo al cambiar de juego). */
+  const paintCard = (animate = false): void => {
+    const g = GAME_CATALOG[sel]
     const ready = getGame(g.id) !== undefined
-    const btn = h(
-      'button',
-      {
-        class: `jc-play${ready ? '' : ' is-soon'}`,
-        type: 'button',
-        disabled: !ready || busy,
-        title: ready && busy ? BUSY_TITLE : null,
-      },
-      ready ? 'JUGAR' : 'PRÓXIMAMENTE',
-    )
+    const btn = h('button', { class: `jc-play${ready ? '' : ' is-soon'}`, type: 'button' }, ready ? 'JUGAR' : 'PRÓXIMAMENTE')
     if (ready) btn.addEventListener('click', () => openPicker(g.id))
-    const fig = (value: string, label: string, amber = false) =>
-      h(
-        'div',
-        { class: 'jc-fig' },
-        h('div', { class: `jc-fig-val${amber ? ' is-amber' : ''}` }, value),
-        h('div', { class: 'jc-fig-label' }, label),
-      )
+    const figVal = (amber = false) => h('div', { class: `jc-fig-val${amber ? ' is-amber' : ''}` })
+    const elo = figVal(true)
+    const games = figVal()
+    const free = figVal()
+    const fig = (val: HTMLElement, label: string) => h('div', { class: 'jc-fig' }, val, h('div', { class: 'jc-fig-label' }, label))
     const card = h(
       'section',
       { class: `jc-card${animate ? ' is-entering' : ''}`, style: `--c:${g.color}`, 'aria-label': g.name },
@@ -135,17 +141,13 @@ export function render(container: HTMLElement, params: GamesParams): Cleanup {
         h('div', { class: 'jc-pos' }, `JUEGO ${sel + 1} DE ${n}`),
         h('h2', { class: 'jc-name' }, g.name),
         h('div', { class: 'jc-blurb' }, g.blurb),
-        h(
-          'div',
-          { class: 'jc-figs' },
-          fig(r && r.games > 0 ? String(r.elo) : '—', 'TU ELO', true),
-          fig(String(r?.games ?? 0), 'PARTIDAS'),
-          fig(String(freeFriends().length), 'RIVALES LIBRES'),
-        ),
+        h('div', { class: 'jc-figs' }, fig(elo, 'TU ELO'), fig(games, 'PARTIDAS'), fig(free, 'RIVALES LIBRES')),
         btn,
       ),
       h('div', { class: 'jc-art', 'aria-hidden': 'true' }, gameIcon(g.id, 220)),
     )
+    stats = { elo, games, free, btn, ready }
+    updateCard()
     stage.replaceChildren(card)
   }
 
@@ -160,6 +162,7 @@ export function render(container: HTMLElement, params: GamesParams): Cleanup {
   }
 
   function go(i: number): void {
+    closeModal()
     sel = wrapIndex(i, n)
     live.textContent = GAME_CATALOG[sel].name
     paintCard(true)
@@ -172,6 +175,8 @@ export function render(container: HTMLElement, params: GamesParams): Cleanup {
   next.addEventListener('click', () => go(sel + 1))
 
   const onKey = (e: KeyboardEvent): void => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return
+    if (modal || document.querySelector('dialog[open]')) return
     if (e.key === 'ArrowRight') go(sel + 1)
     else if (e.key === 'ArrowLeft') go(sel - 1)
   }
@@ -210,15 +215,15 @@ export function render(container: HTMLElement, params: GamesParams): Cleanup {
 
   const unUsers = watchUsers((list) => {
     users = list
-    paintCard()
+    updateCard()
   })
   const unPresence = watchPresence((m) => {
     presence = m
-    paintCard()
+    updateCard()
   })
   const unActive = watchActiveMatches(params.uid, (list) => {
     busy = list.length > 0
-    paintCard()
+    updateCard()
   })
 
   return () => {
