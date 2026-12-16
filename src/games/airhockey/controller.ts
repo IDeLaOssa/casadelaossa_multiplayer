@@ -25,8 +25,43 @@ const OVER_SHOW_MAX_MS = 1000
 /** Duración mínima y máxima del suavizado entre dos entradas del invitado. */
 const INPUT_SPAN_MIN_MS = TICK_MS
 const INPUT_SPAN_MAX_MS = 100
-/** Un anfitrión recién arrancado adopta el marcador del invitado ('resume') solo durante este tiempo. */
+/** Diferencia de `seq` a partir de la cual una entrada «antigua» se toma por un reinicio del invitado. */
+const SEQ_RESTART_GAP = 1_000_000
+/** Un anfitrión recién arrancado adopta el marcador del invitado ('resume') solo durante este tiempo desde ready(). */
 const RESUME_WINDOW_MS = 15_000
+
+// sessionStorage puede no existir o fallar (modo privado): entonces se sigue sin él.
+function storageGet(k: string): string | null {
+  try {
+    return sessionStorage.getItem(k)
+  } catch {
+    return null
+  }
+}
+function storageSet(k: string, v: string): void {
+  try {
+    sessionStorage.setItem(k, v)
+  } catch {
+    /* sin almacenamiento */
+  }
+}
+function storageRemove(k: string): void {
+  try {
+    sessionStorage.removeItem(k)
+  } catch {
+    /* sin almacenamiento */
+  }
+}
+function loadScore(k: string): World['score'] | null {
+  try {
+    const v = JSON.parse(storageGet(k) ?? 'null') as unknown
+    const ok = (n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) < winGoals()
+    const o = v as World['score'] | null
+    return o && typeof o === 'object' && ok(o.host) && ok(o.guest) ? { host: o.host, guest: o.guest } : null
+  } catch {
+    return null
+  }
+}
 
 const newEpoch = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36)
 
@@ -66,6 +101,7 @@ export function startAirHockey(
   let finished = false
   /** La mesa propia ya está dibujada: hasta entonces no se manda "hi" ni entradas. */
   let isReady = false
+  let readyAt: number | null = null
   /** Último mensaje del rival; null mientras no ha llegado ninguno (el rival no está listo). */
   let lastHeard: number | null = null
   const cancels: (() => void)[] = []
@@ -118,7 +154,15 @@ export function startAirHockey(
     // Recarga a mitad de partida: este arranque lleva su propio epoch. El invitado
     // lo nota, vacía su buffer y manda el marcador que veía ('resume').
     const epoch = newEpoch()
-    const startedAt = clock.now()
+    // Marcador propio guardado en cada gol (de confianza) y marca de partida en curso.
+    // El 'resume' del invitado solo se acepta si hubo partida (marca) pero se perdió
+    // el marcador; en una partida nueva se ignora, para que no pueda inflarlo.
+    const scoreKey = `ah-score:${session.matchId}`
+    const liveKey = `ah-live:${session.matchId}`
+    const saved = loadScore(scoreKey)
+    if (saved) world = { ...world, score: saved }
+    const resumeAllowed = !saved && storageGet(liveKey) !== null
+    storageSet(liveKey, '1')
     let scoredSinceStart = false
     let resumed = false
     let acc = 0
@@ -141,7 +185,7 @@ export function startAirHockey(
 
     /** Adopta el marcador del invitado si este mundo es recién nacido y el marcador es posible. */
     const resume = (score: World['score']) => {
-      if (resumed || scoredSinceStart || clock.now() - startedAt >= RESUME_WINDOW_MS) return
+      if (!resumeAllowed || resumed || scoredSinceStart || readyAt === null || clock.now() - readyAt >= RESUME_WINDOW_MS) return
       const max = winGoals() - 1
       const ok = (n: number) => Number.isInteger(n) && n >= 0 && n <= max
       if (!ok(score.host) || !ok(score.guest)) return
@@ -177,8 +221,13 @@ export function startAirHockey(
         for (let i = 0; i < n && !world.over; i++) {
           const r = step(world, targets, DT)
           world = r.world
-          if (r.goal) scoredSinceStart = true
+          if (r.goal) {
+            scoredSinceStart = true
+            storageSet(scoreKey, JSON.stringify(world.score))
+          }
           if (world.over) {
+            storageRemove(scoreKey)
+            storageRemove(liveKey)
             snap()
             finalSnaps = 1
             finishOnce(world)
@@ -201,7 +250,8 @@ export function startAirHockey(
           return
         }
         if (msg.t === 'resume') return resume(msg.score)
-        if (msg.t !== 'in' || msg.seq <= lastSeq) return
+        // Un seq mucho menor que el último es un invitado reiniciado (otro reloj), no uno atrasado.
+        if (msg.t !== 'in' || (msg.seq <= lastSeq && lastSeq - msg.seq <= SEQ_RESTART_GAP)) return
         lastSeq = msg.seq
         const now = clock.now()
         const to = clampToHalf('guest', msg)
@@ -292,6 +342,7 @@ export function startAirHockey(
     ready() {
       if (isReady || stopped) return
       isReady = true
+      readyAt = clock.now()
       if (!hidden) send({ t: 'hi' })
     },
     stop() {

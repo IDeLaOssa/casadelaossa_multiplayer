@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GameModule, InputAction, MatchResult, MatchSession } from '../../../src/core/contracts'
 import { MALLET_R, START_PAUSE_MS, TABLE_H, TABLE_W, TICK_HZ } from '../../../src/games/airhockey/config'
 import { startAirHockey, type View } from '../../../src/games/airhockey/controller'
@@ -92,6 +92,12 @@ function start(s: SideSetup, clock: Clock, world?: World, { ready = true } = {})
   return c
 }
 
+beforeEach(() => sessionStorage.clear())
+
+/** Claves de sessionStorage del anfitrión (matchId de la sesión local). */
+const SCORE_KEY = 'ah-score:local-airhockey'
+const LIVE_KEY = 'ah-live:local-airhockey'
+
 const ofType = (msgs: unknown[], t: string) => msgs.filter((m) => (m as { t: string }).t === t) as Record<string, unknown>[]
 
 describe('startAirHockey: anfitrión', () => {
@@ -145,6 +151,20 @@ describe('startAirHockey: anfitrión', () => {
     clock.advance(500)
     expect(host.last().world.mallets.guest.x).toBeCloseTo(100)
     pair.inject('guest', { t: 'in', x: 400, y: 300, seq: 11 })
+    clock.advance(500)
+    expect(host.last().world.mallets.guest.x).toBeCloseTo(400)
+  })
+
+  it('un seq muy por debajo del último (más de 1 000 000) es un reinicio del invitado y se acepta', () => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    start(host, clock)
+    pair.inject('guest', { t: 'in', x: 100, y: 200, seq: 5_000_000 })
+    clock.advance(500)
+    pair.inject('guest', { t: 'in', x: 400, y: 300, seq: 10 })
+    clock.advance(500)
+    expect(host.last().world.mallets.guest.x).toBeCloseTo(400)
+    pair.inject('guest', { t: 'in', x: 100, y: 300, seq: 9 })
     clock.advance(500)
     expect(host.last().world.mallets.guest.x).toBeCloseTo(400)
   })
@@ -534,6 +554,7 @@ describe('startAirHockey: recarga del anfitrión', () => {
   })
 
   it('al adoptar el marcador coloca el disco en el centro con la pausa de salida', () => {
+    sessionStorage.setItem(LIVE_KEY, '1')
     const clock = fakeClock()
     const { pair, host } = setup()
     const w = initialWorld()
@@ -555,6 +576,7 @@ describe('startAirHockey: recarga del anfitrión', () => {
     ['no enteros', { host: 1.5, guest: 0 }],
     ['negativos', { host: -1, guest: 0 }],
   ])('ignora un resume inválido (%s)', (_n, score) => {
+    sessionStorage.setItem(LIVE_KEY, '1')
     const clock = fakeClock()
     const { pair, host } = setup()
     start(host, clock)
@@ -565,7 +587,8 @@ describe('startAirHockey: recarga del anfitrión', () => {
     expect(host.last().world.score).toEqual({ host: 0, guest: 0 })
   })
 
-  it('ignora un resume que llega pasados 15 s', () => {
+  it('ignora un resume que llega pasados 15 s desde ready()', () => {
+    sessionStorage.setItem(LIVE_KEY, '1')
     const clock = fakeClock()
     const { pair, host } = setup()
     start(host, clock)
@@ -575,7 +598,74 @@ describe('startAirHockey: recarga del anfitrión', () => {
     expect(host.last().world.score).toEqual({ host: 0, guest: 0 })
   })
 
+  it('los 15 s cuentan desde ready(), no desde la construcción', () => {
+    sessionStorage.setItem(LIVE_KEY, '1')
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    const h = start(host, clock, undefined, { ready: false })
+    clock.advance(20_000)
+    h.ready()
+    clock.advance(1000)
+    pair.inject('guest', { t: 'resume', score: { host: 2, guest: 1 } })
+    clock.advance(100)
+    expect(host.last().world.score).toEqual({ host: 2, guest: 1 })
+  })
+
+  it('una partida nueva (sin marca ah-live) ignora un resume 0-6', () => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    start(host, clock)
+    pair.inject('guest', { t: 'hi' })
+    clock.advance(100)
+    pair.inject('guest', { t: 'resume', score: { host: 0, guest: 6 } })
+    clock.advance(100)
+    expect(host.last().world.score).toEqual({ host: 0, guest: 0 })
+    expect(sessionStorage.getItem(LIVE_KEY)).not.toBeNull()
+  })
+
+  it('una recarga con marcador guardado arranca con ese marcador e ignora el resume', () => {
+    sessionStorage.setItem(LIVE_KEY, '1')
+    sessionStorage.setItem(SCORE_KEY, JSON.stringify({ host: 3, guest: 2 }))
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    start(host, clock)
+    pair.inject('guest', { t: 'hi' })
+    clock.advance(100)
+    expect(host.last().world.score).toEqual({ host: 3, guest: 2 })
+    pair.inject('guest', { t: 'resume', score: { host: 0, guest: 6 } })
+    clock.advance(100)
+    expect(host.last().world.score).toEqual({ host: 3, guest: 2 })
+  })
+
+  it('guarda el marcador en cada gol y borra las dos claves al terminar', () => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    const w = initialWorld()
+    w.pauseMs = 0
+    w.score = { host: 5, guest: 2 }
+    w.puck = { x: TABLE_W / 2, y: 40, vx: 0, vy: -1200 }
+    w.mallets.guest = { x: MALLET_R, y: MALLET_R, vx: 0, vy: 0 }
+    start(host, clock, w)
+    pair.inject('guest', { t: 'hi' })
+    clock.advance(500)
+    expect(JSON.parse(sessionStorage.getItem(SCORE_KEY)!)).toEqual({ host: 6, guest: 2 })
+    const w2 = initialWorld()
+    w2.pauseMs = 0
+    w2.score = { host: 6, guest: 2 }
+    w2.puck = { x: TABLE_W / 2, y: 40, vx: 0, vy: -1200 }
+    w2.mallets.guest = { x: MALLET_R, y: MALLET_R, vx: 0, vy: 0 }
+    sessionStorage.removeItem(SCORE_KEY)
+    const { pair: p2, host: h2 } = setup()
+    start(h2, clock, w2)
+    p2.inject('guest', { t: 'hi' })
+    clock.advance(500)
+    expect(h2.last().world.over).toBe('host')
+    expect(sessionStorage.getItem(SCORE_KEY)).toBeNull()
+    expect(sessionStorage.getItem(LIVE_KEY)).toBeNull()
+  })
+
   it('ignora un resume si ya ha habido goles desde que arrancó', () => {
+    sessionStorage.setItem(LIVE_KEY, '1')
     const clock = fakeClock()
     const { pair, host } = setup()
     const w = initialWorld()

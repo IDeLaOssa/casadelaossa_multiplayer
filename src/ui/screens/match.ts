@@ -74,6 +74,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
   let preloaded = false
   let gameMode: 'realtime' | 'turns' | null = null
   let confirmTimer: ReturnType<typeof setTimeout> | null = null
+  let oppName = 'Tu rival'
 
   const status = h('p', { class: 'loading' }, 'Cargando la partida…')
   const head = h('div', { class: 'match-head', hidden: true })
@@ -98,21 +99,40 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     notice.hidden = true
   }
 
-  /** Final normal con marcador registrado por el rival y aún sin reporte mío (juegos en tiempo real). */
-  const confirmableReport = (m: MatchDoc): { winner: MatchResult['winner']; score: string } | null => {
+  /**
+   * Final normal registrado por el rival y aún sin reporte mío (juegos en tiempo real).
+   * El marcador es «goles del anfitrión-goles del invitado» (anfitrión = players[0]) y
+   * tiene que cuadrar con el ganador que dice; si no, no se ofrece confirmarlo.
+   */
+  const confirmableReport = (m: MatchDoc): { winner: 'me' | 'opponent'; score: string } | null => {
     if (gameMode !== 'realtime' || m.status !== 'active' || uid in (m.reports ?? {})) return null
-    const oppUid = m.players[0] === uid ? m.players[1] : m.players[0]
+    const [hostUid, guestUid] = m.players
+    const oppUid = hostUid === uid ? guestUid : hostUid
     const theirs = m.reports?.[oppUid]
     if (!theirs || theirs.reason !== 'normal' || typeof theirs.score !== 'string') return null
-    const winner = theirs.winner === uid ? 'me' : theirs.winner === oppUid ? 'opponent' : 'draw'
-    return { winner, score: theirs.score }
+    const sm = /^(\d{1,2})-(\d{1,2})$/.exec(theirs.score)
+    if (!sm) return null
+    const hostGoals = Number(sm[1])
+    const guestGoals = Number(sm[2])
+    const fits = theirs.winner === hostUid ? hostGoals > guestGoals : theirs.winner === guestUid ? guestGoals > hostGoals : false
+    if (!fits) return null
+    return { winner: theirs.winner === uid ? 'me' : 'opponent', score: theirs.score }
+  }
+
+  const hideConfirm = (): void => {
+    if (confirmTimer) clearTimeout(confirmTimer)
+    confirmTimer = null
+    confirmBox.hidden = true
   }
 
   const showConfirm = (): void => {
     confirmTimer = null
     const r = match && confirmableReport(match)
     if (!r || disposed || leaving || claiming || !session) return
-    confirmText.textContent = `Tu rival registró ${r.score}. ¿Confirmar el resultado?`
+    confirmText.textContent =
+      r.winner === 'me'
+        ? `${oppName} dice que has ganado ${r.score}. ¿Confirmar el resultado?`
+        : `${oppName} dice que ha ganado ${r.score}. ¿Confirmar el resultado?`
     confirmBox.hidden = false
     confirmBtn.onclick = () => {
       confirmBtn.disabled = true
@@ -127,6 +147,8 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
       session.finish(result)
       return
     }
+    // Ya he reportado yo: no hay nada que confirmar.
+    if (uid in (m.reports ?? {})) hideConfirm()
     if (confirmableReport(m)) {
       // Puede que mi partida termine sola en unos segundos: entonces no hace falta preguntar.
       if (confirmTimer === null && confirmBox.hidden) confirmTimer = setTimeout(showConfirm, CONFIRM_DELAY_MS)
@@ -201,6 +223,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     leave.hidden = false
 
     gameMode = module.mode
+    oppName = opp.name
     input = createKeyboardMouseInput(stage)
     session = createMatchSession(id, me, opp, m, module.mode, input, () => goResult())
     try {

@@ -281,7 +281,7 @@ describe('pantalla de partida: el rival registró el final (juegos en tiempo rea
     expect(confirmBtn()).toBeUndefined()
     vi.advanceTimersByTime(200)
     expect(panel()!.hidden).toBe(false)
-    expect(panel()!.textContent).toContain('Tu rival registró 3-7. ¿Confirmar el resultado?')
+    expect(panel()!.textContent).toContain('Bea dice que ha ganado 3-7. ¿Confirmar el resultado?')
     expect(host.textContent).not.toContain(NOTICE)
     confirmBtn()!.click()
     expect(h.finish).toHaveBeenCalledTimes(1)
@@ -293,6 +293,7 @@ describe('pantalla de partida: el rival registró el final (juegos en tiempo rea
     const stop = render(host, { id: 'm1', uid: 'b' })
     h.match!(ahBase({ a: { winner: 'b', reason: 'normal', score: '2-7' } }))
     vi.advanceTimersByTime(4000)
+    expect(panel()!.textContent).toContain('Ana dice que has ganado 2-7. ¿Confirmar el resultado?')
     confirmBtn()!.click()
     expect(h.finish).toHaveBeenCalledWith({ winner: 'me', score: '2-7' })
     stop()
@@ -307,6 +308,49 @@ describe('pantalla de partida: el rival registró el final (juegos en tiempo rea
     vi.advanceTimersByTime(5000)
     expect(confirmBtn()).toBeUndefined()
     expect(h.finish).not.toHaveBeenCalled()
+    stop()
+  })
+
+  it.each([
+    ['el marcador no cuadra con el ganador', { winner: 'b', reason: 'normal', score: '7-3' }],
+    ['el formato no es «n-n»', { winner: 'b', reason: 'normal', score: '3-7-1' }],
+    ['demasiadas cifras', { winner: 'b', reason: 'normal', score: '3-700' }],
+  ] as const)('sin panel y con el aviso de disputa si %s', (_n, report) => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(ahBase({}))
+    h.match!(ahBase({ b: report }))
+    vi.advanceTimersByTime(5000)
+    expect(confirmBtn()).toBeUndefined()
+    expect(host.textContent).toContain(NOTICE)
+    stop()
+  })
+
+  it('sin panel si el ganador no es ninguno de los dos', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(ahBase({}))
+    h.match!(ahBase({ b: { winner: 'zz', reason: 'normal', score: '3-7' } }))
+    vi.advanceTimersByTime(5000)
+    expect(confirmBtn()).toBeUndefined()
+    stop()
+  })
+
+  it('cuando llega mi propio reporte se oculta el panel', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(ahBase({}))
+    h.match!(ahBase({ b: { winner: 'b', reason: 'normal', score: '3-7' } }))
+    vi.advanceTimersByTime(4100)
+    expect(confirmBtn()).toBeDefined()
+    h.match!(ahBase({ b: { winner: 'b', reason: 'normal', score: '3-7' }, a: { winner: 'b', reason: 'normal', score: '3-7' } }))
+    expect(confirmBtn()).toBeUndefined()
+    stop()
+  })
+
+  it('mi reporte dentro de los 4 s cancela el temporizador', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(ahBase({}))
+    h.match!(ahBase({ b: { winner: 'b', reason: 'normal', score: '3-7' } }))
+    h.match!(ahBase({ b: { winner: 'b', reason: 'normal', score: '3-7' }, a: { winner: 'b', reason: 'normal', score: '3-7' } }))
+    expect(vi.getTimerCount()).toBe(0)
     stop()
   })
 
