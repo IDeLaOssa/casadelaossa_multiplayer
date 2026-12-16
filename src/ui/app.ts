@@ -15,6 +15,7 @@ import * as avatarEditor from './screens/avatar-editor'
 import * as denied from './screens/denied'
 import * as loading from './screens/loading'
 import * as login from './screens/login'
+import * as games from './screens/games'
 import * as match from './screens/match'
 import * as menu from './screens/menu'
 import * as profile from './screens/profile'
@@ -54,7 +55,10 @@ export function startApp(root: HTMLElement): void {
   root.replaceChildren(header, outlet)
 
   let cleanup: Cleanup = () => {}
-  const show = (mount: (c: HTMLElement) => Cleanup): void => {
+  /** Pantalla con ruta que hay montada (para no rehacer Juegos al cambiar de juego). */
+  let lastRoute: Route['name'] | null = null
+  const show = (mount: (c: HTMLElement) => Cleanup, name: Route['name'] | null = null): void => {
+    lastRoute = name
     try {
       cleanup()
     } catch (err) {
@@ -130,10 +134,14 @@ export function startApp(root: HTMLElement): void {
       case 'avatar':
         navigate('#/menu', { replace: true })
         return
-      case 'menu':
       case 'juegos':
+        // El carrusel cambia de juego con navigate(replace): no hay que rehacer la pantalla.
+        if (lastRoute === 'juegos') return
+        show((c) => games.render(c, { uid: s.uid, game: r.params.game }), 'juegos')
+        return
+      case 'menu':
       case 'amigos':
-        // Provisional: Juegos y Amigos tienen pantalla propia en tareas posteriores.
+        // Provisional: Amigos tiene pantalla propia en una tarea posterior.
         show((c) => menu.render(c, { uid: s.uid }))
         return
       case 'match':
