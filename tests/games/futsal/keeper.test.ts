@@ -59,6 +59,35 @@ function shotAt(level: KeeperLevel, aimX: number, keeperX: number) {
   return run(w, 240)
 }
 
+/**
+ * Tiro desde (CX, y0) a `speed` u/s hacia la portería del anfitrión (portero en el centro),
+ * apuntando a `aimX` en la línea de gol; el balón estaba parado antes del tiro.
+ */
+function lineShot(level: KeeperLevel, y0: number, speed: number, aimX: number) {
+  const w = live(level)
+  const t = (FIELD_H - y0) / speed
+  w.ball = { x: CX, y: y0, vx: (aimX - CX) / t, vy: speed }
+  w.ballHist = Array.from({ length: 16 }, () => ({ x: CX, y: y0, vx: 0, vy: 0 }))
+  return run(w, 300).goal
+}
+
+describe('los niveles se distinguen', () => {
+  it('normal para un tiro cruzado que fácil encaja', () => {
+    expect(lineShot('facil', 700, 800, 368)).toBe('guest')
+    expect(lineShot('normal', 700, 800, 368)).toBeNull()
+    expect(lineShot('dificil', 700, 800, 368)).toBeNull()
+  })
+
+  it('difícil para un tiro cruzado y potente que normal encaja', () => {
+    expect(lineShot('normal', 700, 1100, 376)).toBe('guest')
+    expect(lineShot('dificil', 700, 1100, 376)).toBeNull()
+  })
+
+  it('un tiro potente, colocado y de cerca todavía entra en difícil', () => {
+    expect(lineShot('dificil', 800, 1100, 376)).toBe('guest')
+  })
+})
+
 describe('niveles', () => {
   it('valores de los tres niveles', () => {
     expect(KEEPER_LEVELS.facil).toEqual({ speed: 170, reactMs: 220, errPx: 28 })
@@ -107,6 +136,16 @@ describe('keeperTarget', () => {
     const proj = CX - 80 + (160 * (ky - 500)) / 800
     const t = keeperTarget(w, 'host', 'dificil')
     expect(Math.abs(t - proj)).toBeLessThanOrEqual(KEEPER_LEVELS.dificil.errPx + 1e-9)
+  })
+
+  it('el error es continuo al cruzar el centro', () => {
+    const w = live('facil')
+    w.ballHist = []
+    w.ball = { x: CX - 0.01, y: 300, vx: 0, vy: 0 }
+    const a = keeperTarget(w, 'host', 'facil')
+    w.ball = { x: CX + 0.01, y: 300, vx: 0, vy: 0 }
+    const b = keeperTarget(w, 'host', 'facil')
+    expect(Math.abs(a - b)).toBeLessThan(0.1)
   })
 
   it('es determinista y está acotado al rango', () => {

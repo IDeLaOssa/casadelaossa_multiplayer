@@ -1,4 +1,6 @@
 // Constantes del fútbol sala, en unidades del mundo (eje y hacia abajo).
+import type { Side } from './types'
+
 export const FIELD_W = 600
 export const FIELD_H = 1000
 export const GOAL_W = 180
@@ -60,3 +62,8 @@ export function matchMs(): number {
 export const KEEPER_RANGE = GOAL_W / 2 + 10
 /** Entradas del historial de posiciones del balón (para el retraso de reacción del portero). */
 export const BALL_HIST_MAX = 16
+
+/** Y del centro del portero de `side` (sobre su línea de gol). */
+export function keeperY(side: Side): number {
+  return side === 'host' ? FIELD_H - KEEPER_INSET : KEEPER_INSET
+}

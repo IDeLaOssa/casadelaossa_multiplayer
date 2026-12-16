@@ -1,5 +1,5 @@
-import { BALL_R, FIELD_W, KEEPER_RANGE, TICK_HZ } from './config'
-import { keeperY, type Keeper, type KeeperLevel, type Side, type World } from './physics'
+import { BALL_R, FIELD_W, KEEPER_RANGE, TICK_HZ, keeperY } from './config'
+import type { Keeper, KeeperLevel, Side, World } from './types'
 
 export { KEEPER_RANGE }
 
@@ -24,7 +24,7 @@ function foldX(x: number): number {
 /**
  * X objetivo del portero de `side`: la proyección del balón sobre su línea si va hacia su
  * portería, o la x del balón si no. Usa el balón tal como estaba hace `reactMs` (historial de
- * posiciones) y suma el error fijo `errPx` hacia el centro, sin aleatoriedad.
+ * posiciones) y suma el error fijo `errPx` hacia el centro (continuo en x = CX), sin aleatoriedad.
  */
 export function keeperTarget(w: World, side: Side, level: KeeperLevel): number {
   const { reactMs, errPx } = KEEPER_LEVELS[level]
@@ -37,7 +37,7 @@ export function keeperTarget(w: World, side: Side, level: KeeperLevel): number {
     const t = (keeperY(side) - b.y) / b.vy
     if (t > 0) x = foldX(b.x + b.vx * t)
   }
-  x += x > CX ? -errPx : errPx
+  x += clamp(CX - x, -errPx, errPx) // continuo: se anula en el centro
   return clamp(x, CX - KEEPER_RANGE, CX + KEEPER_RANGE)
 }
 

@@ -13,7 +13,6 @@ import {
   GOAL_PAUSE_MS,
   GOAL_W,
   KEEPER_E,
-  KEEPER_INSET,
   KEEPER_MIN_EXIT,
   KEEPER_R,
   NO_TOUCH_MS,
@@ -31,47 +30,24 @@ import {
   SUBSTEPS,
   TICK_HZ,
   WALL_E,
+  keeperY,
   matchMs,
 } from './config'
 import { KEEPER_LEVELS, keeperTarget, stepKeeper } from './keeper'
+import type { Body, KeeperLevel, Obstacle, Player, PlayerInput, Side, Vec, World } from './types'
 
-export type Vec = { x: number; y: number }
-export type Body = Vec & { vx: number; vy: number }
-/** El anfitrión defiende la portería de abajo (y = FIELD_H) y el invitado la de arriba (y = 0). */
-export type Side = 'host' | 'guest'
-export type KeeperLevel = 'facil' | 'normal' | 'dificil'
-export type Player = Body & {
-  fx: number
-  fy: number
-  state: 'free' | 'dribble' | 'steal' | 'stunned'
-  stateMs: number
-  dribbleCd: number
-  stealCd: number
-  charge: number
-  charging: boolean
-}
-export type Keeper = { x: number; vx: number }
-export type PlayerInput = { mx: number; my: number; shoot: boolean; dribble: number; steal: number }
-export type World = {
-  tick: number
-  ball: Body
-  owner: Side | null
-  noTouch: Record<Side, number>
-  players: Record<Side, Player>
-  keepers: Record<Side, Keeper>
-  score: Record<Side, number>
-  clockMs: number
-  golden: boolean
-  pauseMs: number
-  kickoff: Side
-  over: Side | null
-  lastPresses: Record<Side, { dribble: number; steal: number }>
-  keeperLevel: KeeperLevel
-  /** Últimas posiciones del balón (la más reciente al final), para el retraso del portero. */
-  ballHist: Body[]
-}
-/** Círculo contra el que rebota el balón suelto. `exitVy`: vy mínima (con su signo) tras el choque. */
-export type Obstacle = { x: number; y: number; r: number; vx?: number; vy?: number; exitVy?: number }
+export type {
+  Body,
+  Keeper,
+  KeeperLevel,
+  Obstacle,
+  Player,
+  PlayerInput,
+  Side,
+  Vec,
+  World,
+} from './types'
+export { keeperY } from './config'
 
 const GOAL_L = (FIELD_W - GOAL_W) / 2
 const GOAL_R = GOAL_L + GOAL_W
@@ -87,11 +63,6 @@ const CARRY_DIST = PLAYER_R + BALL_R + 2
 const other = (s: Side): Side => (s === 'host' ? 'guest' : 'host')
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 const fin = (v: number) => (Number.isFinite(v) ? v : 0)
-
-/** Y del centro del portero de `side` (sobre su línea de gol). */
-export function keeperY(side: Side): number {
-  return side === 'host' ? FIELD_H - KEEPER_INSET : KEEPER_INSET
-}
 
 function newPlayer(side: Side): Player {
   return {
