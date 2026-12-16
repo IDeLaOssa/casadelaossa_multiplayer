@@ -29,7 +29,8 @@ const GOAL_L = (TABLE_W - GOAL_W) / 2
 
 export type TableRenderer = { draw(v: View): void; destroy(): void }
 
-export function createTableRenderer(Phaser: PhaserLib, parent: HTMLElement, mySide: Side): TableRenderer {
+/** `onReady` se llama una vez, cuando la escena ya ha creado su lienzo y la mesa se puede dibujar. */
+export function createTableRenderer(Phaser: PhaserLib, parent: HTMLElement, mySide: Side, onReady?: () => void): TableRenderer {
   // El invitado ve la mesa girada 180°: su portería queda abajo.
   const flip = (p: Vec): Vec => (mySide === 'guest' ? { x: TABLE_W - p.x, y: TABLE_H - p.y } : p)
   let g: PhaserNS.GameObjects.Graphics | null = null
@@ -86,6 +87,8 @@ export function createTableRenderer(Phaser: PhaserLib, parent: HTMLElement, mySi
       create(this: PhaserNS.Scene) {
         g = this.add.graphics()
         if (pending) paint(pending)
+        else drawTable(g)
+        onReady?.()
       },
     },
   })

@@ -64,6 +64,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
   let vsShown = false
   let playingMarked = false
   let vs: { cancel: () => void } | null = null
+  let preloaded = false
 
   const status = h('p', { class: 'loading' }, 'Cargando la partida…')
   const head = h('div', { class: 'match-head', hidden: true })
@@ -115,6 +116,11 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     if (!module) {
       status.textContent = `${gameName(m.game)} aún no está disponible.`
       return
+    }
+    // Lo que el juego carga de forma diferida (Phaser) se pide ya, durante el VS.
+    if (!preloaded && module.preload) {
+      preloaded = true
+      module.preload().catch((err) => console.error('partida: no se pudo precargar el juego', err))
     }
     // «Jugando» desde que entramos (también durante el VS), para que los demás
     // no me vean libre en la cuenta atrás.

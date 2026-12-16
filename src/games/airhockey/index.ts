@@ -5,6 +5,9 @@ import { initialWorld, type Side, type Vec } from './physics'
 import type { TableRenderer } from './render'
 import './airhockey.css'
 
+/** Carga Phaser cuanto antes; el navegador reutiliza la misma promesa del módulo. */
+const loadPhaser = () => import('phaser')
+
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag)
   e.className = cls
@@ -13,6 +16,8 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
 }
 
 export function mountAirHockey(container: HTMLElement, session: MatchSession): GameInstance {
+  // Lo primero: pedir Phaser y la capa de dibujo, en paralelo con el montaje del DOM.
+  const loading = Promise.all([loadPhaser(), import('./render')])
   const mySide: Side = session.isHost ? 'host' : 'guest'
   const rival: Side = mySide === 'host' ? 'guest' : 'host'
   let destroyed = false
@@ -71,11 +76,14 @@ export function mountAirHockey(container: HTMLElement, session: MatchSession): G
   const controller = startAirHockey(session, toWorld, onFrame)
 
   // ---- Phaser, de forma diferida ----
-  Promise.all([import('phaser'), import('./render')])
+  // Con la mesa dibujada, el controlador empieza a saludar al rival (y a contar la pausa de salida).
+  loading
     .then(([Phaser, { createTableRenderer }]) => {
       if (destroyed) return
       stage.replaceChildren()
-      table = createTableRenderer(Phaser, stage, mySide)
+      table = createTableRenderer(Phaser, stage, mySide, () => {
+        if (!destroyed) controller.ready()
+      })
     })
     .catch((err) => {
       console.error('air hockey: no se pudo cargar la mesa', err)
@@ -99,5 +107,6 @@ export const airhockeyModule: GameModule = {
   id: 'airhockey',
   name: 'Air hockey',
   mode: 'realtime',
+  preload: loadPhaser,
   mount: mountAirHockey,
 }

@@ -49,5 +49,7 @@ export interface GameModule {
   name: string
   mode: 'realtime' | 'turns'
   options?: GameOption[]
+  /** Precarga opcional de lo que el juego carga de forma diferida (se llama al entrar en la partida, antes del VS). */
+  preload?(): Promise<unknown>
   mount(container: HTMLElement, session: MatchSession): GameInstance
 }

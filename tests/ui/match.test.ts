@@ -5,6 +5,8 @@ const h = vi.hoisted(() => ({
   match: null as null | ((m: unknown) => void),
   finish: vi.fn(),
   mount: vi.fn(),
+  preload: vi.fn(async () => ({})),
+  mode: 'turns' as 'turns' | 'realtime',
   setPlaying: vi.fn(async () => {}),
 }))
 vi.mock('../../src/core/matches', () => ({
@@ -32,7 +34,10 @@ vi.mock('../../src/core/session', () => ({
   createMatchSession: () => ({ finish: h.finish, net: { close() {} } }),
 }))
 vi.mock('../../src/games/registry', () => ({
-  getGame: () => ({ id: 'chess', name: 'Ajedrez', mode: 'turns', mount: h.mount }),
+  getGame: () =>
+    h.mode === 'turns'
+      ? { id: 'chess', name: 'Ajedrez', mode: 'turns', mount: h.mount }
+      : { id: 'airhockey', name: 'Air hockey', mode: 'realtime', mount: h.mount, preload: h.preload },
 }))
 vi.mock('../../src/input/keyboard-mouse', () => ({
   createKeyboardMouseInput: () => ({ get: () => 0, destroy() {} }),
@@ -216,6 +221,21 @@ describe('pantalla de partida: pantalla VS', () => {
     expect(window.location.hash).toBe('#/result/m1')
     expect(h.mount).not.toHaveBeenCalled()
     stop()
+  })
+
+  it('un juego con preload se precarga al entrar, antes de que termine el VS', () => {
+    h.mode = 'realtime'
+    h.preload.mockClear()
+    try {
+      const stop = render(host, { id: 'm1', uid: 'a' })
+      h.match!(fresh(2000))
+      expect(host.querySelector('.vs-screen')).not.toBeNull()
+      expect(h.mount).not.toHaveBeenCalled()
+      expect(h.preload).toHaveBeenCalledTimes(1)
+      stop()
+    } finally {
+      h.mode = 'turns'
+    }
   })
 
   it('una rendición del rival durante el VS se acepta al montar', async () => {

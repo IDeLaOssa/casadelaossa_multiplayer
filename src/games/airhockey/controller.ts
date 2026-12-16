@@ -39,6 +39,10 @@ const defaultClock: Clock = {
  * fijos y manda instantáneas; el invitado manda su objetivo, interpola las
  * instantáneas y dibuja su propio mazo donde apunta (predicción local).
  * `opts.world` fija el mundo inicial del anfitrión (tests).
+ *
+ * Arranque: ningún lado manda "hi" ni entradas hasta `ready()` (mesa dibujada),
+ * y el anfitrión está en espera hasta el primer mensaje del invitado. Así la
+ * pausa de salida (START_PAUSE_MS) cuenta desde que los dos están listos.
  */
 export function startAirHockey(
   session: MatchSession,
@@ -46,7 +50,7 @@ export function startAirHockey(
   onFrame: (v: View) => void,
   clock: Clock = defaultClock,
   opts?: { world?: World },
-): { stop(): void } {
+): { ready(): void; stop(): void } {
   const mySide: Side = session.isHost ? 'host' : 'guest'
   const net = session.net
   const transport = (): View['transport'] => net.transport?.() ?? 'p2p'
@@ -54,10 +58,13 @@ export function startAirHockey(
 
   let stopped = false
   let finished = false
-  let lastHeard = clock.now()
+  /** La mesa propia ya está dibujada: hasta entonces no se manda "hi" ni entradas. */
+  let isReady = false
+  /** Último mensaje del rival; null mientras no ha llegado ninguno (el rival no está listo). */
+  let lastHeard: number | null = null
   const cancels: (() => void)[] = []
 
-  const waiting = () => clock.now() - lastHeard >= SILENCE_MS
+  const waiting = () => lastHeard === null || clock.now() - lastHeard >= SILENCE_MS
   const finishOnce = (w: Pick<World, 'over' | 'score'>) => {
     if (finished || !w.over) return
     finished = true
@@ -80,11 +87,10 @@ export function startAirHockey(
   )
   cancels.push(
     clock.every(HELLO_MS, () => {
-      send({ t: 'hi' })
+      if (isReady) send({ t: 'hi' })
       role.onHello?.()
     }),
   )
-  send({ t: 'hi' })
 
   function hostRole() {
     let world = opts?.world ? structuredClone(opts.world) : initialWorld()
@@ -111,8 +117,8 @@ export function startAirHockey(
       if (world.over) {
         snap()
         if (++finalSnaps >= FINAL_SNAPS) cancelTick()
-      } else if (waiting()) {
-        // Pausa: no se acumula el tiempo en espera.
+      } else if (!isReady || waiting()) {
+        // Pausa (hasta que los dos estén listos o mientras el rival calla): no se acumula el tiempo.
         acc = 0
       } else {
         acc += elapsed
@@ -166,7 +172,7 @@ export function startAirHockey(
     cancels.push(
       clock.every(TICK_MS, () => {
         const target = clampToHalf('guest', aim())
-        if (++frames % INPUT_EVERY[transport()] === 0) send({ t: 'in', x: target.x, y: target.y })
+        if (isReady && ++frames % INPUT_EVERY[transport()] === 0) send({ t: 'in', x: target.x, y: target.y })
         const now = clock.now()
         const s = buffer.sample(now)
         // Se termina al dibujar el final (así se ve el último gol) o, como tope, al
@@ -196,6 +202,11 @@ export function startAirHockey(
   }
 
   return {
+    ready() {
+      if (isReady || stopped) return
+      isReady = true
+      send({ t: 'hi' })
+    },
     stop() {
       if (stopped) return
       stopped = true

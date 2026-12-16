@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { GameModule, InputAction, MatchResult, MatchSession } from '../../../src/core/contracts'
-import { MALLET_R, TABLE_H, TABLE_W, TICK_HZ } from '../../../src/games/airhockey/config'
+import { MALLET_R, START_PAUSE_MS, TABLE_H, TABLE_W, TICK_HZ } from '../../../src/games/airhockey/config'
 import { startAirHockey, type View } from '../../../src/games/airhockey/controller'
 import { initialWorld, type Vec, type World } from '../../../src/games/airhockey/physics'
 import { createLocalSession } from '../../../src/games/local-session'
@@ -82,8 +82,11 @@ function setup(transport: 'p2p' | 'relay' = 'p2p') {
 
 const id = (v: Vec): Vec => v
 
-function start(s: SideSetup, clock: Clock, world?: World) {
-  return startAirHockey(s.session, id, (v) => s.views.push(structuredClone(v)), clock, world ? { world } : undefined)
+/** Arranca un lado y, salvo `ready: false`, lo marca listo (mesa dibujada). */
+function start(s: SideSetup, clock: Clock, world?: World, { ready = true } = {}) {
+  const c = startAirHockey(s.session, id, (v) => s.views.push(structuredClone(v)), clock, world ? { world } : undefined)
+  if (ready) c.ready()
+  return c
 }
 
 const ofType = (msgs: unknown[], t: string) => msgs.filter((m) => (m as { t: string }).t === t) as Record<string, unknown>[]
@@ -94,8 +97,9 @@ describe('startAirHockey: anfitrión', () => {
     ['relay', 4],
   ] as const)('con transporte %s manda una instantánea cada %i ticks', (transport, every) => {
     const clock = fakeClock()
-    const { host } = setup(transport)
+    const { pair, host } = setup(transport)
     start(host, clock)
+    pair.inject('guest', { t: 'hi' })
     clock.advance(TICK * 24 + 1)
     const tick = host.last().world.tick
     expect(tick).toBe(24)
@@ -140,6 +144,7 @@ describe('startAirHockey: anfitrión', () => {
     const clock = fakeClock()
     const { pair, host } = setup()
     start(host, clock)
+    pair.inject('guest', { t: 'hi' })
     clock.advance(5) // desfase entre el tick y las entradas
     let x = 60
     pair.inject('guest', { t: 'in', x, y: 200 })
@@ -161,8 +166,9 @@ describe('startAirHockey: anfitrión', () => {
 
   it('si el bucle se retrasa, da como mucho 5 pasos fijos y descarta el resto', () => {
     const clock = fakeClock()
-    const { host } = setup()
+    const { pair, host } = setup()
     start(host, clock)
+    pair.inject('guest', { t: 'hi' })
     clock.advance(TICK * 10 + 1)
     const t0 = host.last().world.tick
     clock.jump(1000)
@@ -176,6 +182,7 @@ describe('startAirHockey: anfitrión', () => {
     const clock = fakeClock()
     const { pair, host } = setup()
     start(host, clock)
+    pair.inject('guest', { t: 'hi' })
     clock.advance(2900)
     expect(host.last().waiting).toBe(false)
     clock.advance(200)
@@ -200,6 +207,48 @@ describe('startAirHockey: anfitrión', () => {
     pair.inject('host', { t: 'hi' })
     clock.advance(TICK)
     expect(guest.last().waiting).toBe(false)
+  })
+})
+
+describe('startAirHockey: arranque cuando los dos están listos', () => {
+  it('el anfitrión empieza en espera y no simula hasta el primer mensaje del invitado', () => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    start(host, clock)
+    clock.advance(1000)
+    expect(host.last().waiting).toBe(true)
+    expect(host.last().world.tick).toBe(0)
+    expect(ofType(host.sent, 'snap')).toHaveLength(0)
+    pair.inject('guest', { t: 'hi' })
+    clock.advance(TICK + 1)
+    expect(host.last().waiting).toBe(false)
+    expect(host.last().world.tick).toBe(1)
+  })
+
+  it('ningún lado manda "hi" ni entradas antes de ready()', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    start(host, clock, undefined, { ready: false })
+    start(guest, clock, undefined, { ready: false })
+    clock.advance(3000)
+    expect(host.sent).toEqual([])
+    expect(guest.sent).toEqual([])
+  })
+
+  it('la pausa de salida cuenta desde que los dos están listos', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    const h = start(host, clock, undefined, { ready: false })
+    const g = start(guest, clock, undefined, { ready: false })
+    clock.advance(500)
+    h.ready()
+    clock.advance(2000) // el invitado tarda en cargar la mesa
+    expect(host.last().world.tick).toBe(0)
+    g.ready()
+    clock.advance(START_PAUSE_MS - 100)
+    expect(host.last().world.pauseMs).toBeGreaterThan(0)
+    clock.advance(200)
+    expect(host.last().world.pauseMs).toBe(0)
   })
 })
 
@@ -305,8 +354,9 @@ describe('startAirHockey: reenvío del final', () => {
 
   it('tras over reenvía la instantánea final con cada "hi" hasta stop()', () => {
     const clock = fakeClock()
-    const { host } = setup()
+    const { pair, host } = setup()
     const h = start(host, clock, overWorld())
+    pair.inject('guest', { t: 'hi' })
     clock.advance(500)
     const n0 = overSnaps(host)
     clock.advance(3000)
@@ -320,6 +370,7 @@ describe('startAirHockey: reenvío del final', () => {
     const clock = fakeClock()
     const { pair, host } = setup()
     start(host, clock, overWorld())
+    pair.inject('guest', { t: 'hi' })
     clock.advance(500)
     const n0 = overSnaps(host)
     pair.inject('guest', { t: 'hi' })

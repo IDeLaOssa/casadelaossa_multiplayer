@@ -7,8 +7,11 @@ import { createLocalSession } from '../../../src/games/local-session'
 
 // Phaser no se carga en jsdom: la capa de dibujo y la librería van mockeadas.
 const renderer = { draw: vi.fn(), destroy: vi.fn() }
-const createTableRenderer = vi.fn((_phaser: unknown, parent: HTMLElement, _side: string) => {
+/** onReady de la última mesa creada: la escena de Phaser lo llama al dibujar la mesa. */
+let tableReady: (() => void) | null = null
+const createTableRenderer = vi.fn((_phaser: unknown, parent: HTMLElement, _side: string, onReady: () => void) => {
   parent.append(document.createElement('canvas'))
+  tableReady = onReady
   return renderer
 })
 vi.mock('phaser', () => ({ Scale: {} }))
@@ -17,6 +20,7 @@ vi.mock('../../../src/games/airhockey/render', () => ({ createTableRenderer }))
 // El controlador se sustituye para capturar `toWorld` y `onFrame`.
 const ctl = {
   stop: vi.fn(),
+  ready: vi.fn(),
   toWorld: null as null | ((p: Vec) => Vec),
   onFrame: null as null | ((v: View) => void),
 }
@@ -24,7 +28,7 @@ vi.mock('../../../src/games/airhockey/controller', () => ({
   startAirHockey: (_s: MatchSession, toWorld: (p: Vec) => Vec, onFrame: (v: View) => void) => {
     ctl.toWorld = toWorld
     ctl.onFrame = onFrame
-    return { stop: ctl.stop }
+    return { stop: ctl.stop, ready: ctl.ready }
   },
 }))
 
@@ -59,6 +63,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   ctl.toWorld = null
   ctl.onFrame = null
+  tableReady = null
 })
 afterEach(() => {
   document.body.replaceChildren()
@@ -128,6 +133,29 @@ describe('módulo del air hockey', () => {
     const v = view()
     ctl.onFrame!(v)
     expect(renderer.draw).toHaveBeenCalledWith(v)
+  })
+
+  it('marca listo el controlador solo cuando la mesa está dibujada', async () => {
+    setup('host')
+    expect(ctl.ready).not.toHaveBeenCalled()
+    await flush()
+    expect(createTableRenderer).toHaveBeenCalledTimes(1)
+    expect(ctl.ready).not.toHaveBeenCalled()
+    tableReady!()
+    expect(ctl.ready).toHaveBeenCalledTimes(1)
+  })
+
+  it('la mesa dibujada después de destroy() no marca listo', async () => {
+    const { game } = setup('host')
+    await flush()
+    game.destroy()
+    tableReady!()
+    expect(ctl.ready).not.toHaveBeenCalled()
+  })
+
+  it('preload() carga Phaser por adelantado', async () => {
+    expect(typeof airhockeyModule.preload).toBe('function')
+    await expect(airhockeyModule.preload!()).resolves.toHaveProperty('Scale')
   })
 
   it('toWorld usa el rectángulo del lienzo relativo al contenedor', async () => {
