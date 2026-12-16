@@ -21,6 +21,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg'
 const CHART_W = 420
 const CHART_H = 180
 const CHART_PAD = 12
+/** Margen horizontal (unidades del viewBox) para que ni la línea ni el marcador final se recorten. */
+const CHART_PAD_X = 16
 
 /** Juego con más partidas jugadas; null si no hay ninguna. */
 function mostPlayed(user: UserDoc): GameId | null {
@@ -47,13 +49,17 @@ function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<strin
   return el
 }
 
-/** Gráfica de líneas de la serie de ELO; la línea se dibuja sola con `draw`. */
-function chartSvg(series: number[]): SVGSVGElement {
+/**
+ * Gráfica de líneas de la serie de ELO; la línea se dibuja sola con `draw`.
+ * El marcador del último punto es un div posicionado en porcentaje: con
+ * preserveAspectRatio="none" un <circle> del SVG se deformaría.
+ */
+function chartSvg(series: number[]): HTMLElement {
   const min = Math.min(...series)
   const max = Math.max(...series)
   const span = max - min || 1
   const pts = series.map((v, i) => {
-    const x = series.length === 1 ? CHART_W : (i / (series.length - 1)) * CHART_W
+    const x = series.length === 1 ? CHART_W - CHART_PAD_X : CHART_PAD_X + (i / (series.length - 1)) * (CHART_W - 2 * CHART_PAD_X)
     const y = max === min ? CHART_H / 2 : CHART_PAD + (1 - (v - min) / span) * (CHART_H - 2 * CHART_PAD)
     return [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as const
   })
@@ -70,10 +76,12 @@ function chartSvg(series: number[]): SVGSVGElement {
   })
   svg.append(
     svgEl('path', { class: 'pf-grid', d: `M0 ${CHART_H * 0.78} H${CHART_W} M0 ${CHART_H * 0.5} H${CHART_W} M0 ${CHART_H * 0.22} H${CHART_W}` }),
-    svgEl('path', { class: 'pf-line', d, pathLength: '900', fill: 'none' }),
-    svgEl('circle', { class: 'pf-end', cx: String(last[0]), cy: String(last[1]), r: '6' }),
+    svgEl('path', { class: 'pf-line', d, pathLength: '900', fill: 'none', 'vector-effect': 'non-scaling-stroke' }),
   )
-  return svg
+  const end = h('div', { class: 'pf-end', 'aria-hidden': 'true' })
+  end.style.left = `${Math.round((last[0] / CHART_W) * 10000) / 100}%`
+  end.style.top = `${Math.round((last[1] / CHART_H) * 10000) / 100}%`
+  return h('div', { class: 'pf-plot' }, svg, end)
 }
 
 /** Llama de la racha (decorativa). */
@@ -243,7 +251,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
     } else {
       const series = eloSeries(matches, uid, game, r.elo)
       key = JSON.stringify([game, series])
-      if (key !== chartKey) content = chartSvg(series) as unknown as HTMLElement
+      if (key !== chartKey) content = chartSvg(series)
     }
     if (key === chartKey || !content) return
     chartKey = key

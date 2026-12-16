@@ -141,6 +141,22 @@ describe('pantalla Perfil', () => {
       expect(q('.pf-line').getAttribute('pathLength')).toBe('900')
     })
 
+    it('margen horizontal, trazo no escalable y marcador final fuera del SVG (en porcentaje)', async () => {
+      await open()
+      const line = q<SVGPathElement>('.pf-line')
+      expect(line.getAttribute('vector-effect')).toBe('non-scaling-stroke')
+      const xs = [...line.getAttribute('d')!.matchAll(/[ML]([\d.]+) /g)].map((m) => Number(m[1]))
+      expect(Math.min(...xs)).toBeGreaterThan(0)
+      expect(Math.max(...xs)).toBeLessThan(420)
+      // Con preserveAspectRatio="none" un <circle> se deformaría: el marcador es un div.
+      expect(root.querySelector('svg.pf-svg circle')).toBeNull()
+      const end = q('.pf-end')
+      expect(end.tagName).toBe('DIV')
+      expect(end.style.left).toMatch(/%$/)
+      expect(end.style.top).toMatch(/%$/)
+      expect(parseFloat(end.style.left)).toBeCloseTo((Math.max(...xs) / 420) * 100, 1)
+    })
+
     it('cambiar de juego repinta la gráfica', async () => {
       await open()
       const sel = q<HTMLSelectElement>('.pf-select')
