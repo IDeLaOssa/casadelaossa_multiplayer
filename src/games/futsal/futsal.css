@@ -1,0 +1,182 @@
+.fs-root {
+  /* Alto que ocupa lo que hay por encima y por debajo del campo (cabecera, marcador, pad…). */
+  --fs-reserve: 300px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  color: var(--chalk, #f3ecdc);
+  font-family: var(--font, 'Barlow', system-ui, sans-serif);
+}
+
+/* Marcador «Estadio»: fondo negro, nombres en Anton, goles en ámbar y el reloj debajo. */
+.fs-root .fs-score {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 0.75rem;
+  width: min(100%, 500px);
+  padding: 0.35rem 0.8rem;
+  border-radius: 10px;
+  background: var(--board, #000);
+  border: 2px solid var(--board-line, #333);
+}
+.fs-root .fs-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-display, 'Anton', Impact, sans-serif);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted, #b4c4b8);
+}
+.fs-root .fs-me { color: #facc15; }
+.fs-root .fs-rival { text-align: right; color: #ef4444; }
+.fs-root .fs-middle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.1;
+}
+.fs-root .fs-board {
+  font-family: var(--font-display, 'Anton', Impact, sans-serif);
+  font-size: 2rem;
+  color: var(--amber, #ffd23f);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fs-root .fs-clock {
+  font-weight: 700;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.fs-root .fs-clock.fs-golden { color: var(--amber, #ffd23f); }
+
+/* Indicador de conexión: transporte y latencia; ámbar y rojo cuando sube. */
+.fs-root .fs-net {
+  margin: -0.2rem 0 0;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted, #b4c4b8);
+}
+.fs-root .fs-net[data-level='warn'] { color: #fbbf24; }
+.fs-root .fs-net[data-level='bad'] { color: #f87171; }
+
+/* El campo (668:1068, con el margen de las porterías) cabe a lo alto y, en móvil, a lo ancho. */
+.fs-root .fs-pitch {
+  position: relative;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  width: min(100%, 500px, calc((100dvh - var(--fs-reserve)) * 668 / 1068));
+  min-width: 160px;
+}
+.fs-root .fs-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 668 / 1068;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #14532d;
+  box-shadow: 0 0 0 3px var(--board-line, #333), 0 10px 30px rgba(0, 0, 0, 0.45);
+  touch-action: none;
+  user-select: none;
+}
+.fs-root .fs-stage canvas { display: block; }
+.fs-root .fs-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 1rem;
+  text-align: center;
+  color: #f3ecdc;
+  font-weight: 700;
+}
+.fs-root .fs-wait {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  margin: 0;
+  padding: 0.45rem 0.9rem;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.85);
+  border-left: 4px solid var(--amber, #ffd23f);
+  font-weight: 700;
+}
+.fs-root .fs-wait[hidden] { display: none; }
+
+/* Pad táctil: joystick a la izquierda, botones a la derecha. Solo con pantalla táctil. */
+.fs-touchpad {
+  display: none;
+  width: min(100%, 500px);
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0 0.25rem;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.fs-touchpad .fs-stick {
+  position: relative;
+  flex: none;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  touch-action: none;
+}
+.fs-touchpad .fs-stick-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  border-radius: 50%;
+  background: rgba(250, 204, 21, 0.85);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+.fs-touchpad .fs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.fs-touchpad .fs-btn {
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 2px solid rgba(0, 0, 0, 0.4);
+  border-radius: 999px;
+  font: 700 0.85rem var(--font, 'Barlow', system-ui, sans-serif);
+  color: #0b1220;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.fs-touchpad .fs-btn:active { filter: brightness(0.85); }
+.fs-touchpad .fs-btn-shoot { background: #f97316; }
+.fs-touchpad .fs-btn-dribble { background: #38bdf8; }
+.fs-touchpad .fs-btn-steal { background: #a3e635; }
+
+@media (pointer: coarse) {
+  /* Cabecera de la partida (~210 px) + marcador, conexión y pad. */
+  .fs-root { --fs-reserve: 420px; }
+  .fs-touchpad { display: flex; }
+}
+
+@media (max-width: 640px) {
+  .fs-root .fs-board { font-size: 1.6rem; }
+}

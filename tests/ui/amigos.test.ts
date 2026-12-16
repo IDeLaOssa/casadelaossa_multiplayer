@@ -66,7 +66,7 @@ describe('pantalla Amigos', () => {
   it('chips: uno por juego, solo los que tienen módulo activos y el primero elegido', () => {
     const chips = all<HTMLButtonElement>('.am-chip')
     expect(chips).toHaveLength(7)
-    expect(chips.filter((c) => !c.disabled).map((c) => c.textContent)).toEqual(['Ajedrez', 'Air hockey'])
+    expect(chips.filter((c) => !c.disabled).map((c) => c.textContent)).toEqual(['Ajedrez', 'Fútbol sala', 'Air hockey'])
     expect(chips[0].getAttribute('aria-pressed')).toBe('true')
     expect(chips.filter((c) => c.getAttribute('aria-pressed') === 'true')).toHaveLength(1)
   })

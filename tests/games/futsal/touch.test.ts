@@ -166,3 +166,32 @@ describe('mergeInputs', () => {
     expect(n).toBe(2)
   })
 })
+
+describe('el pad no se mezcla con el ratón del contenedor', () => {
+  it('pointerdown y pointerup de un toque en el pad no salen del pad', () => {
+    const pad = mk()
+    const seen: string[] = []
+    const onDoc = (e: Event) => seen.push(e.type)
+    document.addEventListener('pointerdown', onDoc)
+    document.addEventListener('pointerup', onDoc)
+    const btn = q(pad.el, '.fs-btn-shoot')
+    btn.dispatchEvent(ptr('pointerdown', 0, 0, 4))
+    btn.dispatchEvent(ptr('pointerup', 0, 0, 4))
+    const stick = q(pad.el, '.fs-stick')
+    stick.dispatchEvent(ptr('pointerdown', 0, 0, 5))
+    stick.dispatchEvent(ptr('pointerup', 0, 0, 5))
+    document.removeEventListener('pointerdown', onDoc)
+    document.removeEventListener('pointerup', onDoc)
+    expect(seen).toEqual([])
+  })
+
+  it('soltar sobre el pad un clic empezado fuera sí llega al resto de la página', () => {
+    const pad = mk()
+    const seen: string[] = []
+    const onDoc = (e: Event) => seen.push(e.type)
+    document.addEventListener('pointerup', onDoc)
+    q(pad.el, '.fs-btn-shoot').dispatchEvent(ptr('pointerup', 0, 0, 9))
+    document.removeEventListener('pointerup', onDoc)
+    expect(seen).toEqual(['pointerup'])
+  })
+})

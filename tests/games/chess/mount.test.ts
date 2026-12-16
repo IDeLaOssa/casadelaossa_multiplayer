@@ -44,7 +44,7 @@ afterEach(() => {
 
 describe('registro', () => {
   it('incluye el ajedrez', () => {
-    expect(games.map((g) => g.id)).toEqual(['chess', 'airhockey'])
+    expect(games.map((g) => g.id)).toEqual(['chess', 'futsal', 'airhockey'])
     expect(getGame('chess')).toBe(chessModule)
     expect(chessModule).toMatchObject({ id: 'chess', name: 'Ajedrez', mode: 'turns' })
   })

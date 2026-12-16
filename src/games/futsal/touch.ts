@@ -33,6 +33,16 @@ export function createTouchPad(): TouchPad {
   actions.className = 'fs-actions'
   el.appendChild(actions)
 
+  // El pad va dentro del contenedor donde la entrada de teclado y ratón escucha pointerdown:
+  // un toque en el pad no debe contar como clic (botón 0 = chute). Se corta su pointerdown y,
+  // solo para esos punteros, su pointerup/pointercancel (un clic empezado fuera sí se suelta).
+  const own = new Set<number>()
+  const onPadDown = (e: PointerEvent) => { own.add(e.pointerId); e.stopPropagation() }
+  const onPadUp = (e: PointerEvent) => { if (own.delete(e.pointerId)) e.stopPropagation() }
+  el.addEventListener('pointerdown', onPadDown)
+  el.addEventListener('pointerup', onPadUp)
+  el.addEventListener('pointercancel', onPadUp)
+
   // --- joystick: el centro es donde el dedo toca primero ---
   let stickId: number | null = null
   let ox = 0
@@ -116,6 +126,10 @@ export function createTouchPad(): TouchPad {
       stick.removeEventListener('pointermove', onStickMove)
       stick.removeEventListener('pointerup', onStickEnd)
       stick.removeEventListener('pointercancel', onStickEnd)
+      el.removeEventListener('pointerdown', onPadDown)
+      el.removeEventListener('pointerup', onPadUp)
+      el.removeEventListener('pointercancel', onPadUp)
+      own.clear()
       cleanups.forEach((c) => c())
       held.clear()
       releaseStick()
