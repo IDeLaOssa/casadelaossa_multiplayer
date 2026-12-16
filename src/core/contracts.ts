@@ -14,6 +14,8 @@ export interface NetChannel {
   send(data: unknown): void
   onMessage(cb: (data: unknown, from: 'me' | 'opponent') => void): () => void
   history(): Promise<unknown[]>
+  /** Transporte en uso (solo informativo; los canales de acción lo exponen). */
+  transport?(): 'p2p' | 'relay' | 'store'
   close(): void
 }
 

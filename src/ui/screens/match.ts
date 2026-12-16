@@ -156,7 +156,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     leave.hidden = false
 
     input = createKeyboardMouseInput(stage)
-    session = createMatchSession(id, me, opp, m, input, () => goResult())
+    session = createMatchSession(id, me, opp, m, module.mode, input, () => goResult())
     try {
       game = module.mount(stage, session)
     } catch (err) {
