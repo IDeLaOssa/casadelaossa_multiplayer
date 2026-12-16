@@ -148,6 +148,13 @@ describe('Realtime Database: rtc', () => {
     await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice/offer'), 'a'.repeat(20001)));
     await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice/ice/k'), 'a'.repeat(2001)));
   });
+  it('rechaza hojas y formas incompletas que se saltan los límites', async () => {
+    await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice'), 'x'.repeat(1000)));
+    await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice/relay'), 'x'));
+    await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice/ice'), 'x'));
+    await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice/relay/k'), { d: 'x', z: 1 }));
+    await assertFails(set(ref(rtdb('alice'), 'rtc/m1/alice/relay/k'), { z: 1 }));
+  });
   it('limita la longitud del id de partida', async () => {
     await assertSucceeds(set(ref(rtdb('alice'), `rtc/${'m'.repeat(40)}/alice/offer`), 'x'));
     await assertFails(set(ref(rtdb('alice'), `rtc/${'m'.repeat(41)}/alice/offer`), 'x'));

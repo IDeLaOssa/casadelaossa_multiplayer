@@ -28,7 +28,9 @@
         "$uid": {
           ".read": "auth != null && auth.token.email_verified === true && root.child('allowlist').child(auth.token.email.toLowerCase().replace('.', ',')).exists()",
           ".write": "auth != null && auth.token.email_verified === true && auth.uid === $uid && root.child('allowlist').child(auth.token.email.toLowerCase().replace('.', ',')).exists()",
+          ".validate": "newData.hasChildren()",
           "relay": {
+            ".validate": "newData.hasChildren()",
             "$k": {
               ".validate": "newData.hasChild('d') && newData.child('d').isString() && newData.child('d').val().length <= 4000",
               "d": { ".validate": "newData.isString() && newData.val().length <= 4000" },
@@ -38,6 +40,7 @@
           "offer": { ".validate": "newData.isString() && newData.val().length <= 20000" },
           "answer": { ".validate": "newData.isString() && newData.val().length <= 20000" },
           "ice": {
+            ".validate": "newData.hasChildren()",
             "$k": { ".validate": "newData.isString() && newData.val().length <= 2000" }
           },
           "$other": { ".validate": false }
