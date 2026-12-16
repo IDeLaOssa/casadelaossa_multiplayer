@@ -5,7 +5,7 @@ import { watchPresence, type PresenceState } from '../../core/presence'
 import type { UserDoc } from '../../core/types'
 import { rankings, watchUsers } from '../../core/users'
 import { avatarCanvas } from '../avatar-canvas'
-import { GAME_CATALOG, REASON_TEXT, formatDelta, gameName, outcomeFor } from '../catalog'
+import { GAME_CATALOG, REASON_TEXT, formatDelta, gameName, headToHead, outcomeFor } from '../catalog'
 import { avatarThumb } from '../components/avatar-thumb'
 import { startChallengeFlow } from '../components/outgoing-challenge'
 import { h, type Cleanup } from '../dom'
@@ -158,13 +158,17 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
   const historyBody = h('div', { class: 'pf-history-body' })
   const history = h('section', { class: 'pf-history', 'aria-labelledby': 'pf-hist-title' }, h('h2', { id: 'pf-hist-title', class: 'pf-kicker' }, 'ÚLTIMAS PARTIDAS'), historyBody)
 
-  const main = h('div', { class: 'pf-main' }, h('div', { class: 'pf-row' }, chart, barsPanel), history)
+  const h2hBody = h('div', { class: 'pf-h2h-body' })
+  const h2hPanel = h('section', { class: 'pf-h2h-panel', 'aria-labelledby': 'pf-h2h-title' }, h('h2', { id: 'pf-h2h-title', class: 'pf-kicker' }, 'CARA A CARA'), h2hBody)
+
+  const main = h('div', { class: 'pf-main' }, h('div', { class: 'pf-row' }, chart, barsPanel), history, h2hPanel)
   const layout = h('div', { class: 'pf-layout' }, card, main)
 
   let built = false
   let picKey = ''
   let chartKey = ''
   let historyKey = ''
+  let h2hKey = ''
   let retarBtn: HTMLButtonElement | null = null
 
   select.addEventListener('change', () => {
@@ -272,6 +276,48 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
     historyBody.replaceChildren(content)
   }
 
+  /** Récord contra cada rival; solo se rehace si cambian las partidas o los jugadores. */
+  const paintH2h = (): void => {
+    if (!users) return
+    let key: string
+    let content: HTMLElement | null = null
+    if (failed) {
+      key = 'failed'
+      content = h('p', { class: 'pf-empty' }, 'No se ha podido cargar el historial.')
+    } else if (!matches) {
+      key = 'loading'
+      content = h('p', { class: 'pf-empty' }, 'Cargando partidas…')
+    } else {
+      const rivals = users.filter((u) => u.uid !== uid).sort((a, b) => a.name.localeCompare(b.name, 'es'))
+      const table = headToHead(matches, uid)
+      key = JSON.stringify([rivals.map((r) => [r.uid, r.name, r.avatar ?? null]), [...table.values()]])
+      if (key !== h2hKey) {
+        content =
+          rivals.length === 0
+            ? h('p', { class: 'pf-empty' }, 'Aún no hay rivales')
+            : h(
+                'ul',
+                { class: 'pf-h2h' },
+                ...rivals.map((r) => {
+                  const row = table.get(r.uid)
+                  return h(
+                    'li',
+                    { class: 'pf-h2h-row' },
+                    avatarThumb(r, 32),
+                    h('a', { class: 'pf-h2h-name', href: routeHash('profile', { uid: r.uid }) }, r.name),
+                    row
+                      ? h('span', { class: 'pf-h2h-score' }, h('b', { class: 'w' }, `${row.wins}V`), ' ', h('b', { class: 'd' }, `${row.draws}E`), ' ', h('b', { class: 'l' }, `${row.losses}D`))
+                      : h('span', { class: 'pf-h2h-score is-empty' }, 'Sin partidas'),
+                  )
+                }),
+              )
+      }
+    }
+    if (key === h2hKey || !content) return
+    h2hKey = key
+    h2hBody.replaceChildren(content)
+  }
+
   const matchRow = (m: MatchWithId, i: number, names: Map<string, string>): HTMLElement => {
     const rival = m.players[0] === uid ? m.players[1] : m.players[0]
     const o = outcomeFor(m, uid) ?? 'draw'
@@ -323,7 +369,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
     if (!user) {
       built = false
       retarBtn = null
-      picKey = chartKey = historyKey = ''
+      picKey = chartKey = historyKey = h2hKey = ''
       for (const ref of barRefs.values()) ref.key = null
       streak = null
       streakSlot.replaceChildren()
@@ -340,6 +386,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
     paintBars(user)
     paintChart()
     paintHistory()
+    paintH2h()
     paintAction()
   }
 
@@ -358,7 +405,8 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
     busy = list.length > 0
     paintAction()
   })
-  listMatchesOf(uid, 50)
+  // Todas para el cara a cara; el historial usa las 10 primeras aplicadas.
+  listMatchesOf(uid, 1000)
     .then((list) => {
       if (disposed) return
       matches = list

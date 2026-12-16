@@ -237,9 +237,39 @@ describe('pantalla Perfil', () => {
       err.mockRestore()
     })
 
-    it('pide las 50 últimas partidas del jugador', async () => {
+    it('pide todas las partidas del jugador (para el cara a cara)', async () => {
       await open('ana')
-      expect(h.list).toHaveBeenCalledWith('ana', 50)
+      expect(h.list).toHaveBeenCalledWith('ana', 1000)
+    })
+  })
+
+  describe('cara a cara', () => {
+    const row = (name: string): HTMLElement => all('.pf-h2h-row').find((r) => r.querySelector('.pf-h2h-name')!.textContent === name)!
+
+    it('muestra el récord contra cada rival y «Sin partidas» si no hay', async () => {
+      // contra Ana: 1 victoria y 1 derrota; contra Luis: 1 victoria
+      await open()
+      expect(all('.pf-h2h-name').map((e) => e.textContent)).toEqual(['Ana', 'Luis'])
+      expect(row('Ana').querySelector('.pf-h2h-score')!.textContent).toBe('1V 0E 1D')
+      expect(row('Luis').querySelector('.pf-h2h-score')!.textContent).toBe('1V 0E 0D')
+      stop()
+      matches = []
+      await open()
+      expect(row('Ana').querySelector('.pf-h2h-score')!.textContent).toBe('Sin partidas')
+    })
+
+    it('cuenta más de 10 partidas aunque el historial solo muestre 10', async () => {
+      matches = Array.from({ length: 12 }, (_, i) => match('ana', i + 1))
+      await open()
+      expect(all('.pf-match')).toHaveLength(10)
+      expect(row('Ana').querySelector('.pf-h2h-score')!.textContent).toBe('12V 0E 0D')
+    })
+
+    it('la presencia no lo repinta', async () => {
+      await open()
+      const r = row('Ana')
+      h.presence!({ ana: 'online' })
+      expect(row('Ana')).toBe(r)
     })
   })
 

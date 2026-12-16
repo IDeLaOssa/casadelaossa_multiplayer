@@ -1512,6 +1512,16 @@ body:has(.ticker:not([hidden])) .toasts { bottom: calc(44px + 1rem); }
 .pf-game { width: 110px; color: #d1fae5; }
 .pf-how { width: 150px; color: var(--off); }
 .pf-delta { width: 60px; text-align: right; font-family: var(--font-display); font-size: 20px; color: var(--c); }
+.pf-h2h-panel { box-sizing: border-box; padding: 18px; border-radius: 18px; background: #0a1f12ee; border: 2px solid #ffffff30; display: flex; flex-direction: column; gap: 8px; }
+.pf-h2h { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.pf-h2h-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px; background: #ffffff0a; }
+.pf-h2h-name { flex: 1; min-width: 0; overflow-wrap: anywhere; color: #fff; font-weight: 700; text-decoration: none; }
+.pf-h2h-name:hover { text-decoration: underline; }
+.pf-h2h-score { font-family: var(--font-display); font-size: 18px; font-variant-numeric: tabular-nums; }
+.pf-h2h-score .w { color: var(--win); font-weight: 400; }
+.pf-h2h-score .d { color: var(--draw); font-weight: 400; }
+.pf-h2h-score .l { color: var(--loss); font-weight: 400; }
+.pf-h2h-score.is-empty { font-family: inherit; font-size: 0.85rem; color: var(--off); }
 
 @media (prefers-reduced-motion: reduce) {
   .pf-pic, .pf-flame, .pf-line, .pf-bar-fill, .pf-match { animation: none; }
