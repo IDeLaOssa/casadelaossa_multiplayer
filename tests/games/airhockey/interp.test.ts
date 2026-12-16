@@ -79,6 +79,13 @@ describe('parseMsg', () => {
     expect(parseMsg({ ...okSnap(), tick: NaN })).toBeNull()
   })
 
+  it('exige que tick sea un entero ≥ 0', () => {
+    expect(parseMsg({ ...okSnap(), tick: 1.5 })).toBeNull()
+    expect(parseMsg({ ...okSnap(), tick: -1 })).toBeNull()
+    expect(parseMsg({ ...okSnap(), tick: '3' })).toBeNull()
+    expect(parseMsg({ ...okSnap(), tick: 0 })).not.toBeNull()
+  })
+
   it('rechaza un t desconocido y cosas que no son mensajes', () => {
     expect(parseMsg({ t: 'boom', x: 1, y: 2 })).toBeNull()
     expect(parseMsg(null)).toBeNull()

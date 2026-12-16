@@ -47,8 +47,8 @@ export function parseMsg(x: unknown): AhMsg | null {
       const mallets = parseSides(x.mallets, parseBody)
       const score = parseSides(x.score, (v) => (num(v) ? v : null))
       const over = x.over === null || x.over === 'host' || x.over === 'guest' ? x.over : undefined
-      if (!puck || !mallets || !score || over === undefined || !num(x.tick) || !num(x.pauseMs)) return null
-      return { t: 'snap', tick: x.tick, puck, mallets, score, pauseMs: x.pauseMs, over }
+      if (!puck || !mallets || !score || over === undefined || !(Number.isInteger(x.tick) && (x.tick as number) >= 0) || !num(x.pauseMs)) return null
+      return { t: 'snap', tick: x.tick as number, puck, mallets, score, pauseMs: x.pauseMs, over }
     }
     default:
       return null

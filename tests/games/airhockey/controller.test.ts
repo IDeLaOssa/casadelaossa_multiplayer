@@ -48,6 +48,8 @@ type SideSetup = {
   sent: unknown[]
   views: View[]
   finish: ReturnType<typeof vi.fn<(r: MatchResult) => void>>
+  /** Si devuelve true, el mensaje se anota en `sent` pero se pierde por el camino. */
+  drop?: (d: unknown) => boolean
   last(): View
 }
 
@@ -66,7 +68,7 @@ function setup(transport: 'p2p' | 'relay' = 'p2p') {
         ...base.net,
         send: (d: unknown) => {
           s.sent.push(d)
-          base.net.send(d)
+          if (!s.drop?.(d)) base.net.send(d)
         },
         transport: () => transport,
       },
@@ -265,6 +267,109 @@ describe('startAirHockey: fin de partida', () => {
     expect(guest.last().world.over).toBe('host')
     // El anfitrión mandó varias instantáneas finales con over.
     expect(ofType(host.sent, 'snap').filter((s) => s.over === 'host').length).toBeGreaterThan(1)
+  })
+})
+
+describe('startAirHockey: reenvío del final', () => {
+  const overWorld = () => {
+    const w = initialWorld()
+    w.pauseMs = 0
+    w.score = { host: 6, guest: 2 }
+    w.puck = { x: TABLE_W / 2, y: 40, vx: 0, vy: -1200 }
+    w.mallets.guest = { x: MALLET_R, y: MALLET_R, vx: 0, vy: 0 }
+    return w
+  }
+  const overSnaps = (s: SideSetup) => ofType(s.sent, 'snap').filter((m) => m.over !== null).length
+
+  it('aunque se pierdan las primeras instantáneas con over, el invitado acaba llamando a finish una vez', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    let dropped = 0
+    host.drop = (d) => {
+      const m = d as { t: string; over?: unknown }
+      if (m.t === 'snap' && m.over && dropped < 30) {
+        dropped++
+        return true
+      }
+      return false
+    }
+    guest.aim = { x: 0, y: 0 }
+    start(host, clock, overWorld())
+    start(guest, clock)
+    clock.advance(5000)
+    expect(dropped).toBe(30)
+    expect(guest.finish).toHaveBeenCalledTimes(1)
+    expect(guest.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '7-2' })
+    expect(host.finish).toHaveBeenCalledTimes(1)
+  })
+
+  it('tras over reenvía la instantánea final con cada "hi" hasta stop()', () => {
+    const clock = fakeClock()
+    const { host } = setup()
+    const h = start(host, clock, overWorld())
+    clock.advance(500)
+    const n0 = overSnaps(host)
+    clock.advance(3000)
+    expect(overSnaps(host) - n0).toBe(3)
+    h.stop()
+    clock.advance(3000)
+    expect(overSnaps(host) - n0).toBe(3)
+  })
+
+  it('tras over responde con la instantánea final a un "in" o un "hi" del invitado', () => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    start(host, clock, overWorld())
+    clock.advance(500)
+    const n0 = overSnaps(host)
+    pair.inject('guest', { t: 'hi' })
+    expect(overSnaps(host)).toBe(n0 + 1)
+    pair.inject('guest', { t: 'in', x: 100, y: 100 })
+    expect(overSnaps(host)).toBe(n0 + 2)
+  })
+})
+
+describe('startAirHockey: el invitado termina al mostrar el final', () => {
+  const snapAt = (tick: number, over: 'host' | 'guest' | null) => {
+    const w = initialWorld()
+    w.tick = tick
+    w.score = over ? { host: 7, guest: 3 } : { host: 6, guest: 3 }
+    w.over = over
+    return { t: 'snap', ...w }
+  }
+
+  it('llama a finish cuando la instantánea con over se dibuja, tras el retardo de interpolación', () => {
+    const clock = fakeClock()
+    const { pair, guest } = setup()
+    start(guest, clock)
+    clock.advance(TICK)
+    pair.inject('host', snapAt(1, null))
+    clock.advance(TICK)
+    pair.inject('host', snapAt(2, 'host'))
+    expect(guest.finish).not.toHaveBeenCalled()
+    clock.advance(TICK * 3)
+    expect(guest.finish).not.toHaveBeenCalled()
+    expect(guest.last().world.over).toBeNull()
+    clock.advance(150)
+    expect(guest.last().world.over).toBe('host')
+    expect(guest.finish).toHaveBeenCalledTimes(1)
+    expect(guest.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '7-3' })
+  })
+
+  it('si a los 1000 ms aún no se ha mostrado el over, llama a finish igualmente', () => {
+    const clock = fakeClock()
+    const { pair, guest } = setup()
+    start(guest, clock)
+    pair.inject('host', snapAt(10, null))
+    // Llega con un tick antiguo: el buffer la descarta y nunca se dibuja.
+    pair.inject('host', snapAt(5, 'guest'))
+    clock.advance(900)
+    expect(guest.finish).not.toHaveBeenCalled()
+    clock.advance(200)
+    expect(guest.finish).toHaveBeenCalledTimes(1)
+    expect(guest.finish).toHaveBeenCalledWith({ winner: 'me', score: '7-3' })
+    clock.advance(2000)
+    expect(guest.finish).toHaveBeenCalledTimes(1)
   })
 })
 

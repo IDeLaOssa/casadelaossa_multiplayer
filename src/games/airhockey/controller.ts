@@ -20,6 +20,8 @@ const SNAP_EVERY = { p2p: 3, relay: 4, store: 4 } as const
 const INPUT_EVERY = { p2p: 2, relay: 4, store: 4 } as const
 /** Instantáneas que manda el anfitrión al acabar, antes de parar. */
 const FINAL_SNAPS = 5
+/** Si el invitado no llega a dibujar el `over` en este tiempo desde que llegó, termina igualmente. */
+const OVER_SHOW_MAX_MS = 1000
 /** Duración mínima y máxima del suavizado entre dos entradas del invitado. */
 const INPUT_SPAN_MIN_MS = TICK_MS
 const INPUT_SPAN_MAX_MS = 100
@@ -65,7 +67,7 @@ export function startAirHockey(
     if (!stopped) net.send(data)
   }
 
-  const onOpponent = mySide === 'host' ? hostRole() : guestRole()
+  const role = mySide === 'host' ? hostRole() : guestRole()
 
   cancels.push(
     net.onMessage((data, from) => {
@@ -73,10 +75,15 @@ export function startAirHockey(
       const msg = parseMsg(data)
       if (!msg) return
       lastHeard = clock.now()
-      onOpponent(msg)
+      role.onMessage(msg)
     }),
   )
-  cancels.push(clock.every(HELLO_MS, () => send({ t: 'hi' })))
+  cancels.push(
+    clock.every(HELLO_MS, () => {
+      send({ t: 'hi' })
+      role.onHello?.()
+    }),
+  )
   send({ t: 'hi' })
 
   function hostRole() {
@@ -129,26 +136,43 @@ export function startAirHockey(
     })
     cancels.push(cancelTick)
 
-    return (msg: AhMsg) => {
-      if (msg.t !== 'in') return
-      const now = clock.now()
-      const to = clampToHalf('guest', msg)
-      const span = guestMove
-        ? Math.min(INPUT_SPAN_MAX_MS, Math.max(INPUT_SPAN_MIN_MS, now - guestMove.at))
-        : INPUT_SPAN_MIN_MS
-      guestMove = { from: guestMove ? guestTarget(now) : to, to, at: now, span }
+    return {
+      // Tras el final, la última instantánea se reenvía con cada latido y como respuesta
+      // a cualquier mensaje del invitado, por si se perdieron las anteriores.
+      onHello: () => {
+        if (world.over) snap()
+      },
+      onMessage: (msg: AhMsg) => {
+        if (world.over) {
+          if (msg.t === 'in' || msg.t === 'hi') snap()
+          return
+        }
+        if (msg.t !== 'in') return
+        const now = clock.now()
+        const to = clampToHalf('guest', msg)
+        const span = guestMove
+          ? Math.min(INPUT_SPAN_MAX_MS, Math.max(INPUT_SPAN_MIN_MS, now - guestMove.at))
+          : INPUT_SPAN_MIN_MS
+        guestMove = { from: guestMove ? guestTarget(now) : to, to, at: now, span }
+      },
     }
   }
 
   function guestRole() {
     const buffer = createSnapBuffer()
     let frames = 0
+    let overSnap: { snap: World; at: number } | null = null
 
     cancels.push(
       clock.every(TICK_MS, () => {
         const target = clampToHalf('guest', aim())
         if (++frames % INPUT_EVERY[transport()] === 0) send({ t: 'in', x: target.x, y: target.y })
-        const s = buffer.sample(clock.now())
+        const now = clock.now()
+        const s = buffer.sample(now)
+        // Se termina al dibujar el final (así se ve el último gol) o, como tope, al
+        // segundo de haberlo recibido.
+        if (s?.over) finishOnce(s)
+        else if (overSnap && now - overSnap.at >= OVER_SHOW_MAX_MS) finishOnce(overSnap.snap)
         const base = s ?? initialWorld()
         const world: World = {
           ...base,
@@ -160,11 +184,14 @@ export function startAirHockey(
       }),
     )
 
-    return (msg: AhMsg) => {
-      if (msg.t !== 'snap') return
-      const { t: _t, ...snap } = msg
-      buffer.push(snap, clock.now())
-      finishOnce(snap)
+    return {
+      onHello: undefined,
+      onMessage: (msg: AhMsg) => {
+        if (msg.t !== 'snap') return
+        const { t: _t, ...snap } = msg
+        buffer.push(snap, clock.now())
+        if (snap.over && !overSnap) overSnap = { snap, at: clock.now() }
+      },
     }
   }
 
