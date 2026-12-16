@@ -1,0 +1,156 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MatchSession } from '../../../src/core/contracts'
+import { TABLE_H, TABLE_W } from '../../../src/games/airhockey/config'
+import type { View } from '../../../src/games/airhockey/controller'
+import { initialWorld, type Vec } from '../../../src/games/airhockey/physics'
+import { createLocalSession } from '../../../src/games/local-session'
+
+// Phaser no se carga en jsdom: la capa de dibujo y la librería van mockeadas.
+const renderer = { draw: vi.fn(), destroy: vi.fn() }
+const createTableRenderer = vi.fn((_phaser: unknown, parent: HTMLElement, _side: string) => {
+  parent.append(document.createElement('canvas'))
+  return renderer
+})
+vi.mock('phaser', () => ({ Scale: {} }))
+vi.mock('../../../src/games/airhockey/render', () => ({ createTableRenderer }))
+
+// El controlador se sustituye para capturar `toWorld` y `onFrame`.
+const ctl = {
+  stop: vi.fn(),
+  toWorld: null as null | ((p: Vec) => Vec),
+  onFrame: null as null | ((v: View) => void),
+}
+vi.mock('../../../src/games/airhockey/controller', () => ({
+  startAirHockey: (_s: MatchSession, toWorld: (p: Vec) => Vec, onFrame: (v: View) => void) => {
+    ctl.toWorld = toWorld
+    ctl.onFrame = onFrame
+    return { stop: ctl.stop }
+  },
+}))
+
+const { airhockeyModule } = await import('../../../src/games/airhockey')
+const { getGame } = await import('../../../src/games/registry')
+
+/** Deja que terminen las cargas diferidas (import() de phaser y render). */
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0))
+}
+
+function setup(side: 'host' | 'guest') {
+  const pair = createLocalSession(airhockeyModule, { sync: true, hostName: 'Ana', guestName: 'Beto' })
+  const container = document.createElement('div')
+  document.body.append(container)
+  const game = airhockeyModule.mount(container, pair[side])
+  return { container, game }
+}
+
+const rect = (left: number, top: number, width: number, height: number) =>
+  ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {} }) as DOMRect
+
+const view = (over: Partial<View> = {}): View => ({
+  world: initialWorld(),
+  mySide: 'host',
+  waiting: false,
+  transport: 'p2p',
+  ...over,
+})
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  ctl.toWorld = null
+  ctl.onFrame = null
+})
+afterEach(() => {
+  document.body.replaceChildren()
+})
+
+describe('módulo del air hockey', () => {
+  it('está registrado como juego en tiempo real', () => {
+    expect(getGame('airhockey')).toBe(airhockeyModule)
+    expect(airhockeyModule).toMatchObject({ id: 'airhockey', name: 'Air hockey', mode: 'realtime' })
+  })
+
+  it('pinta el marcador «0 – 0» con los nombres, yo primero', () => {
+    const host = setup('host')
+    const score = host.container.querySelector('.ah-score')!
+    expect(score.textContent).toContain('0 – 0')
+    expect(score.textContent!.indexOf('Ana')).toBeLessThan(score.textContent!.indexOf('Beto'))
+    const guest = setup('guest')
+    const gs = guest.container.querySelector('.ah-score')!.textContent!
+    expect(gs.indexOf('Beto')).toBeLessThan(gs.indexOf('Ana'))
+  })
+
+  it('el marcador sigue los goles antes de que Phaser esté listo, con mis goles primero', () => {
+    const { container } = setup('guest')
+    const world = initialWorld()
+    world.score = { host: 2, guest: 5 }
+    ctl.onFrame!(view({ world, mySide: 'guest' }))
+    expect(container.querySelector('.ah-score')!.textContent).toContain('5 – 2')
+    expect(createTableRenderer).not.toHaveBeenCalled()
+  })
+
+  it('muestra «Esperando al rival…» solo mientras el View está en espera', () => {
+    const { container } = setup('host')
+    const wait = container.querySelector<HTMLElement>('.ah-wait')!
+    expect(wait.getAttribute('role')).toBe('status')
+    expect(wait.textContent).toBe('Esperando al rival…')
+    expect(wait.hidden).toBe(true)
+    ctl.onFrame!(view({ waiting: true }))
+    expect(wait.hidden).toBe(false)
+    ctl.onFrame!(view({ waiting: false }))
+    expect(wait.hidden).toBe(true)
+  })
+
+  it('crea la mesa en .ah-stage y le pasa cada frame cuando ya está cargada', async () => {
+    const { container } = setup('host')
+    await flush()
+    expect(createTableRenderer).toHaveBeenCalledTimes(1)
+    expect(createTableRenderer.mock.calls[0]![1]).toBe(container.querySelector('.ah-stage'))
+    expect(createTableRenderer.mock.calls[0]![2]).toBe('host')
+    const v = view()
+    ctl.onFrame!(v)
+    expect(renderer.draw).toHaveBeenCalledWith(v)
+  })
+
+  it('toWorld usa el rectángulo del lienzo relativo al contenedor', async () => {
+    const { container } = setup('host')
+    await flush()
+    const canvas = container.querySelector('canvas')!
+    container.getBoundingClientRect = () => rect(100, 50, 800, 1000)
+    canvas.getBoundingClientRect = () => rect(300, 70, 250, 450) // escala 0,5
+    // El puntero llega en px del contenedor: (200, 20) es la esquina superior izquierda del lienzo.
+    expect(ctl.toWorld!({ x: 200, y: 20 })).toEqual({ x: 0, y: 0 })
+    expect(ctl.toWorld!({ x: 450, y: 470 })).toEqual({ x: TABLE_W, y: TABLE_H })
+  })
+
+  it('toWorld del invitado gira 180°: la esquina superior izquierda del lienzo es (TABLE_W, TABLE_H)', async () => {
+    const { container } = setup('guest')
+    await flush()
+    const canvas = container.querySelector('canvas')!
+    container.getBoundingClientRect = () => rect(0, 0, 800, 1000)
+    canvas.getBoundingClientRect = () => rect(10, 20, 250, 450)
+    expect(ctl.toWorld!({ x: 10, y: 20 })).toEqual({ x: TABLE_W, y: TABLE_H })
+    expect(ctl.toWorld!({ x: 260, y: 470 })).toEqual({ x: 0, y: 0 })
+  })
+
+  it('destroy() antes de que termine la carga diferida no llega a crear la mesa', async () => {
+    const { container, game } = setup('host')
+    game.destroy()
+    await flush()
+    expect(createTableRenderer).not.toHaveBeenCalled()
+    expect(ctl.stop).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('.ah-root')).toBeNull()
+  })
+
+  it('destroy() después de la carga destruye la mesa y para el controlador', async () => {
+    const { container, game } = setup('host')
+    await flush()
+    game.destroy()
+    expect(renderer.destroy).toHaveBeenCalledTimes(1)
+    expect(ctl.stop).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('.ah-root')).toBeNull()
+    // Un frame tardío ya no dibuja.
+    ctl.onFrame!(view())
+    expect(renderer.draw).not.toHaveBeenCalled()
+  })
+})

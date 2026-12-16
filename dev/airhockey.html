@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Air hockey · Banco de pruebas</title>
+    <style>
+      body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; background: #0a1f12; color: #eee; }
+      .dev-title { font-size: 1.2rem; margin: 0 0 12px; }
+      .dev-boards { display: flex; flex-wrap: wrap; gap: 24px; }
+      .dev-boards section { flex: 1 1 320px; min-width: 0; }
+      .dev-boards .table { min-height: 200px; }
+      h2 { font-size: 1rem; margin: 8px 0; }
+      .dev-boards + h2 { margin-top: 24px; }
+      #log { font-family: ui-monospace, monospace; font-size: 0.85rem; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="../src/games/airhockey/dev.ts"></script>
+  </body>
+</html>

@@ -22,6 +22,7 @@
     "@fontsource/anton": "^5.3.1",
     "@fontsource/barlow": "^5.3.1",
     "chess.js": "^1.4.0",
-    "firebase": "^13.5.1"
+    "firebase": "^13.5.1",
+    "phaser": "^3.90.0"
   }
 }

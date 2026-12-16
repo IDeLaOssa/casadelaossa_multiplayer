@@ -1,0 +1,99 @@
+import type { GameInstance, GameModule, MatchSession } from '../../core/contracts'
+import { TABLE_H, TABLE_W } from './config'
+import { startAirHockey, type View } from './controller'
+import { initialWorld, type Side, type Vec } from './physics'
+import type { TableRenderer } from './render'
+import './airhockey.css'
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag)
+  e.className = cls
+  if (text !== undefined) e.textContent = text
+  return e
+}
+
+export function mountAirHockey(container: HTMLElement, session: MatchSession): GameInstance {
+  const mySide: Side = session.isHost ? 'host' : 'guest'
+  const rival: Side = mySide === 'host' ? 'guest' : 'host'
+  let destroyed = false
+  let table: TableRenderer | null = null
+
+  // ---- DOM ----
+  const root = el('div', 'ah-root')
+  root.setAttribute('aria-label', 'Partida de air hockey')
+  const score = el('div', 'ah-score')
+  const myGoals = el('span', 'ah-goals')
+  const rivalGoals = el('span', 'ah-goals')
+  const goals = el('span', 'ah-board')
+  goals.setAttribute('aria-live', 'polite')
+  goals.append(myGoals, el('span', 'ah-dash', ' – '), rivalGoals)
+  score.append(el('span', 'ah-name ah-me', session.me.name), goals, el('span', 'ah-name ah-rival', session.opponent.name))
+  const wait = el('p', 'ah-wait', 'Esperando al rival…')
+  wait.setAttribute('role', 'status')
+  wait.hidden = true
+  const stage = el('div', 'ah-stage')
+  stage.append(el('p', 'ah-loading', 'Cargando la mesa…'))
+  const tableBox = el('div', 'ah-table')
+  tableBox.append(stage, wait)
+  root.append(score, tableBox)
+  container.append(root)
+
+  const setScore = (mine: number, theirs: number) => {
+    myGoals.textContent = String(mine)
+    rivalGoals.textContent = String(theirs)
+  }
+  setScore(0, 0)
+
+  // ---- puntero → mundo ----
+  const home = initialWorld().mallets[mySide]
+  /** `px` llega en px de `container`; el lienzo puede estar escalado (FIT) y desplazado dentro. */
+  function toWorld(px: Vec): Vec {
+    const canvas = stage.querySelector('canvas')
+    const cr = canvas?.getBoundingClientRect()
+    if (!cr || cr.width <= 0 || cr.height <= 0) return { x: home.x, y: home.y }
+    const kr = container.getBoundingClientRect()
+    const x = ((px.x - (cr.left - kr.left)) / cr.width) * TABLE_W
+    const y = ((px.y - (cr.top - kr.top)) / cr.height) * TABLE_H
+    return mySide === 'guest' ? { x: TABLE_W - x, y: TABLE_H - y } : { x, y }
+  }
+
+  function onFrame(v: View) {
+    if (destroyed) return
+    setScore(v.world.score[mySide], v.world.score[rival])
+    wait.hidden = !v.waiting
+    table?.draw(v)
+  }
+
+  const controller = startAirHockey(session, toWorld, onFrame)
+
+  // ---- Phaser, de forma diferida ----
+  Promise.all([import('phaser'), import('./render')])
+    .then(([Phaser, { createTableRenderer }]) => {
+      if (destroyed) return
+      stage.replaceChildren()
+      table = createTableRenderer(Phaser, stage, mySide)
+    })
+    .catch((err) => {
+      console.error('air hockey: no se pudo cargar la mesa', err)
+      if (destroyed) return
+      stage.replaceChildren(el('p', 'ah-loading', 'No se ha podido cargar la mesa. Recarga la página.'))
+    })
+
+  return {
+    destroy() {
+      if (destroyed) return
+      destroyed = true
+      controller.stop()
+      table?.destroy()
+      table = null
+      root.remove()
+    },
+  }
+}
+
+export const airhockeyModule: GameModule = {
+  id: 'airhockey',
+  name: 'Air hockey',
+  mode: 'realtime',
+  mount: mountAirHockey,
+}
