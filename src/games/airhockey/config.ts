@@ -6,7 +6,7 @@ export const GOAL_W = 170
 export const PUCK_R = 18
 export const MALLET_R = 34
 
-export const PUCK_MAX_SPEED = 1500 // u/s
+export const PUCK_MAX_SPEED = 1150 // u/s
 export const MALLET_MAX_SPEED = 2200 // u/s
 
 export const FRICTION_PER_S = 0.6 // la velocidad se multiplica por FRICTION_PER_S ** dt

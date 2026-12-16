@@ -1,8 +1,8 @@
 import type { MatchSession } from '../../core/contracts'
-import { START_PAUSE_MS, TICK_HZ, winGoals } from './config'
-import { createSnapBuffer } from './interp'
-import { clampToHalf, initialWorld, step, type Side, type Vec, type World } from './physics'
-import { parseMsg, snapWire, type AhMsg } from './protocol'
+import { START_PAUSE_MS, TABLE_H, TABLE_W, TICK_HZ, winGoals } from './config'
+import { createTrack, RIVAL_DELAY_MS } from './interp'
+import { clampToHalf, drift, initialWorld, step, type Body, type Side, type Vec, type World } from './physics'
+import { parseMsg, stWire, type AhMsg, type StMsg } from './protocol'
 
 export type View = { world: World; mySide: Side; waiting: boolean; transport: 'p2p' | 'relay' | 'store' }
 
@@ -10,25 +10,29 @@ export type Clock = { now(): number; every(ms: number, fn: () => void): () => vo
 
 const DT = 1 / TICK_HZ
 const TICK_MS = 1000 / TICK_HZ
+const MID = TABLE_H / 2
 /** Si el bucle se retrasa, como mucho tantos pasos fijos por tick; el resto se descarta. */
 const MAX_STEPS_PER_TICK = 5
+/** Lo más que se adelanta un disco recibido en un traspaso (250 ms). */
+const MAX_TAKEOVER_MS = MAX_STEPS_PER_TICK * 3 * TICK_MS
 const SILENCE_MS = 3000
 const HELLO_MS = 1000
-/** Ticks entre instantáneas (60 Hz / 3 = 20/s en p2p, 60 Hz / 4 = 15/s en el relé). */
-const SNAP_EVERY = { p2p: 3, relay: 4, store: 4 } as const
-/** Ticks entre entradas del invitado (30/s en p2p, 15/s en el relé). */
-const INPUT_EVERY = { p2p: 2, relay: 4, store: 4 } as const
-/** Instantáneas que manda el anfitrión al acabar, antes de parar. */
+/** "hi" extra tras ready(), para tener pronto la primera medida de latencia. */
+const FIRST_HELLO_MS = 200
+/** Ticks entre st (30/s en p2p, 15/s en el relé). El traspaso y los goles se mandan en el acto. */
+const SEND_EVERY = { p2p: 2, relay: 4, store: 4 } as const
+/** st finales que manda el anfitrión al acabar, antes de parar. */
 const FINAL_SNAPS = 5
-/** Si el invitado no llega a dibujar el `over` en este tiempo desde que llegó, termina igualmente. */
-const OVER_SHOW_MAX_MS = 1000
-/** Duración mínima y máxima del suavizado entre dos entradas del invitado. */
-const INPUT_SPAN_MIN_MS = TICK_MS
-const INPUT_SPAN_MAX_MS = 100
-/** Diferencia de `seq` a partir de la cual una entrada «antigua» se toma por un reinicio del invitado. */
+/** Diferencia de `seq` a partir de la cual un st «antiguo» se toma por un reinicio del rival. */
 const SEQ_RESTART_GAP = 1_000_000
 /** Un anfitrión recién arrancado adopta el marcador del invitado ('resume') solo durante este tiempo desde ready(). */
 const RESUME_WINDOW_MS = 15_000
+/** Media móvil de la ida y vuelta, y tope de la latencia que se compensa. */
+const RTT_ALPHA = 0.2
+const MAX_LATENCY_MS = 250
+/** El disco del otro se dibuja corrigiendo el error poco a poco; si es mayor, de golpe. */
+const SMOOTH = 0.25
+const SNAP_ERR = 80
 
 // sessionStorage puede no existir o fallar (modo privado): entonces se sigue sin él.
 function storageGet(k: string): string | null {
@@ -63,7 +67,22 @@ function loadScore(k: string): World['score'] | null {
   }
 }
 
+/** Goles del anfitrión vistos por el invitado y sin confirmar, guardados al recargar. */
+function loadPending(k: string): { gseq: number; expect: number }[] {
+  try {
+    const v = JSON.parse(storageGet(k) ?? '[]') as unknown
+    if (!Array.isArray(v)) return []
+    const ok = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0
+    return v.filter((g) => g && typeof g === 'object' && ok(g.gseq) && ok(g.expect)).map((g) => ({ gseq: g.gseq as number, expect: g.expect as number }))
+  } catch {
+    return []
+  }
+}
+
 const newEpoch = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36)
+const other = (s: Side): Side => (s === 'host' ? 'guest' : 'host')
+/** Disco parado en el centro de la mitad de `side`. */
+const kickoffPuck = (side: Side): Body => ({ x: TABLE_W / 2, y: side === 'host' ? 0.75 * TABLE_H : 0.25 * TABLE_H, vx: 0, vy: 0 })
 
 const defaultClock: Clock = {
   now: () => performance.now(),
@@ -74,14 +93,19 @@ const defaultClock: Clock = {
 }
 
 /**
- * Bucle del air hockey sin dibujo. El anfitrión simula a TICK_HZ con pasos
- * fijos y manda instantáneas; el invitado manda su objetivo, interpola las
- * instantáneas y dibuja su propio mazo donde apunta (predicción local).
- * `opts.world` fija el mundo inicial del anfitrión (tests).
+ * Bucle del air hockey sin dibujo. Los dos lados simulan a TICK_HZ con pasos
+ * fijos: cada uno mueve su mazo en local y el disco lo simula el lado en cuya
+ * mitad está (el «dueño»), así los choques con un mazo los calcula siempre el
+ * navegador de quien golpea. Al cruzar el centro, el dueño cede el disco con su
+ * estado completo y el otro lo adelanta según la latencia medida. El que no es
+ * dueño estima el disco a partir de lo último que le llegó.
  *
- * Arranque: ningún lado manda "hi" ni entradas hasta `ready()` (mesa dibujada),
- * y el anfitrión está en espera hasta el primer mensaje del invitado. Así la
- * pausa de salida (START_PAUSE_MS) cuenta desde que los dos están listos.
+ * El anfitrión sigue siendo la autoridad del marcador, del final y de la
+ * reanudación tras recargar. `opts.world` fija el mundo inicial (tests).
+ *
+ * Arranque: ningún lado manda nada hasta `ready()` (mesa dibujada), y cada uno
+ * está en espera hasta el primer mensaje del otro. Así la pausa de salida
+ * (START_PAUSE_MS) cuenta desde que los dos están listos.
  */
 export function startAirHockey(
   session: MatchSession,
@@ -90,7 +114,9 @@ export function startAirHockey(
   clock: Clock = defaultClock,
   opts?: { world?: World },
 ): { ready(): void; stop(): void } {
-  const mySide: Side = session.isHost ? 'host' : 'guest'
+  const isHost = session.isHost
+  const me: Side = isHost ? 'host' : 'guest'
+  const rival = other(me)
   const net = session.net
   const transport = (): View['transport'] => net.transport?.() ?? 'p2p'
   /** Objetivo del puntero en el mundo; null antes del primer movimiento (el mazo se queda donde está). */
@@ -99,21 +125,56 @@ export function startAirHockey(
 
   let stopped = false
   let finished = false
-  /** La mesa propia ya está dibujada: hasta entonces no se manda "hi" ni entradas. */
+  /** La mesa propia ya está dibujada: hasta entonces no se manda nada. */
   let isReady = false
   let readyAt: number | null = null
   /** Último mensaje del rival; null mientras no ha llegado ninguno (el rival no está listo). */
   let lastHeard: number | null = null
   const cancels: (() => void)[] = []
 
-  // Pestaña oculta: no se manda "hi" ni entradas (el rival ve «Esperando al rival…»)
-  // y el anfitrión pausa la simulación.
+  // ---- mundo local ----
+  let world: World = opts?.world ? structuredClone(opts.world) : initialWorld()
+  /** Traspasos del disco y dueño tras el último. Al empezar, el disco es del anfitrión. */
+  let hseq = 0
+  let own: Side = 'host'
+  /** Mayor `hseq` visto en el rival: si llega al de mi traspaso, ya lo tiene. */
+  let rivalHseq = -1
+  /** Traspaso que hice y el rival aún no ha confirmado: se repite en cada st, con su edad. */
+  let handoff: { hseq: number; p: Body; at: number } | null = null
+  /** Si no soy dueño: dónde creo que está el disco. `corr`: corrección que aún se dibuja (en los dos casos). */
+  let est: Body = { ...world.puck }
+  let corr: Vec = { x: 0, y: 0 }
+  /** Ya se ha dibujado algún fotograma: hasta entonces no hay salto que suavizar. */
+  let drawn = false
+  /** Última posición conocida del mazo rival (para chocar) y su historial (para dibujarlo). */
+  let rivalAim: Vec | null = null
+  const rivalTrack = createTrack()
+  let lastSeq = -1
+  // Empieza en la hora de pared: tras recargar, sigue por encima de lo que ya vio el rival
+  // (se mandan como mucho unos 30 st/s, menos que 1000 ms/s).
+  let seq = Date.now()
+  let frames = 0
+  let acc = 0
+  let last = clock.now()
+
+  // ---- latencia ----
+  let rtt: number | null = null
+  /** Primer "hi" de este arranque: un "ho" anterior es de otra vida de la página. */
+  let firstHiAt: number | null = null
+  const latencyMs = () => (rtt === null ? 0 : Math.min(MAX_LATENCY_MS, Math.max(0, rtt / 2)))
+
+  // Pestaña oculta: no se manda nada (el rival ve «Esperando al rival…») y no se simula.
   const pageHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
   let hidden = pageHidden()
   if (typeof document !== 'undefined') {
     const onVisibility = () => {
+      const was = hidden
       hidden = pageHidden()
-      if (!hidden && isReady) send({ t: 'hi' })
+      // Si me voy siendo dueño, el disco se queda quieto también para el rival. Un traspaso
+      // que llegue con la pestaña oculta se toma igual: el disco queda quieto hasta volver
+      // y el rival, sin noticias, pasa a «Esperando al rival…» a los 3 s.
+      if (hidden && !was && isReady && own === me) sendSt({ p: { ...world.puck, vx: 0, vy: 0 } }, true)
+      if (!hidden && isReady) sendHi()
     }
     document.addEventListener('visibilitychange', onVisibility)
     cancels.push(() => document.removeEventListener('visibilitychange', onVisibility))
@@ -125,63 +186,252 @@ export function startAirHockey(
   const finishOnce = (w: Pick<World, 'over' | 'score'>) => {
     if (finished || !w.over) return
     finished = true
-    session.finish({ winner: w.over === mySide ? 'me' : 'opponent', score: `${w.score.host}-${w.score.guest}` })
+    session.finish({ winner: w.over === me ? 'me' : 'opponent', score: `${w.score.host}-${w.score.guest}` })
   }
   const send = (data: unknown) => {
     if (!stopped) net.send(data)
   }
+  function sendHi() {
+    const ts = clock.now()
+    if (firstHiAt === null) firstHiAt = ts
+    send({ t: 'hi', ts })
+  }
 
-  const role = mySide === 'host' ? hostRole() : guestRole()
+  const role = isHost ? hostRole() : guestRole()
+
+  /** Manda mi estado. `force`: aunque la pestaña esté oculta (el aviso de que me voy). */
+  function sendSt(over: Partial<StMsg> = {}, force = false) {
+    if (!force && !active()) return
+    const p = own === me ? world.puck : handoff?.p
+    const age = own !== me && handoff ? clock.now() - handoff.at : undefined
+    send(
+      stWire({
+        seq: ++seq,
+        m: { x: world.mallets[me].x, y: world.mallets[me].y },
+        hseq,
+        own,
+        ...(p ? { p } : {}),
+        ...(age !== undefined ? { age } : {}),
+        ...role.stExtra(),
+        ...over,
+      }),
+    )
+  }
+
+  // ---- disco ----
+
+  /** Lo que se dibuja pasa de `from` a `to`: el salto se arrastra en `corr` y se corrige poco a poco. */
+  function carryCorrection(from: Vec, to: Vec) {
+    corr = drawn ? { x: corr.x + from.x - to.x, y: corr.y + from.y - to.y } : { x: 0, y: 0 }
+    if (Math.hypot(corr.x, corr.y) > SNAP_ERR) corr = { x: 0, y: 0 }
+  }
+
+  /**
+   * Estimación sin ser dueño: bandas y fricción, y además MI mazo mientras el disco
+   * esté en mi mitad (así lo dibujado rebota en él igual que hará al recibirlo).
+   */
+  function driftEstimate(b: Body, dtS: number): Body {
+    let p = b
+    let left = dtS
+    while (left > 1e-9) {
+      const d = Math.min(left, DT)
+      left -= d
+      p = drift(p, d, inRivalHalf(p) ? [] : [world.mallets[me]])
+    }
+    return p
+  }
+
+  /** Disco del rival recibido: lo que creo que vale ahora, y el salto se dibuja poco a poco. */
+  function setEstimate(p: Body) {
+    const next = driftEstimate(p, latencyMs() / 1000)
+    carryCorrection(est, next)
+    est = next
+  }
+
+  const myTarget = (): Vec => {
+    const a = aim()
+    return a ? clampToHalf(me, a) : { x: world.mallets[me].x, y: world.mallets[me].y }
+  }
+  const targets = (): Record<Side, Vec> => {
+    const r = rivalAim ?? { x: world.mallets[rival].x, y: world.mallets[rival].y }
+    return me === 'host' ? { host: myTarget(), guest: r } : { host: r, guest: myTarget() }
+  }
+
+  const inRivalHalf = (p: Vec) => (me === 'host' ? p.y < MID : p.y > MID)
+
+  /** Un paso fijo. Si soy dueño, del mundo entero; si no, solo los mazos, y el disco estimado sin mazos. */
+  function stepOnce(t: Record<Side, Vec>) {
+    if (own !== me) {
+      const r = step({ ...world, pauseMs: Infinity }, t, DT).world
+      world = { ...r, pauseMs: Math.max(0, world.pauseMs - DT * 1000) }
+      est = driftEstimate(est, DT)
+      return
+    }
+    const r = step(world, t, DT)
+    if (r.goal) role.onOwnGoal(r.world, r.goal)
+    else world = r.world
+    if (!world.over && own === me && inRivalHalf(world.puck)) handOff()
+  }
+
+  /** El disco ha cruzado a la mitad rival: se lo cedo con su estado completo. */
+  function handOff() {
+    hseq += 1
+    own = rival
+    const p = { ...world.puck }
+    handoff = { hseq, p, at: clock.now() }
+    // Lo dibujado sigue igual: la corrección pendiente se mantiene.
+    est = { ...p }
+    sendSt()
+  }
+
+  /**
+   * Recibo el disco en un traspaso: lo adelanto lo que tardó en llegar (y lo que ya
+   * llevaba repitiéndose), con los mazos quietos donde están como obstáculo. Si al
+   * adelantarlo vuelve a la mitad rival, el siguiente paso lo devuelve.
+   */
+  function takeOver(p: Body, ageMs: number, shownBase: Vec) {
+    const ms = Math.min(MAX_TAKEOVER_MS, latencyMs() + ageMs)
+    const puck = drift(p, ms / 1000, [world.mallets.host, world.mallets.guest])
+    world = { ...world, puck, pauseMs: 0 }
+    carryCorrection(shownBase, puck)
+  }
+
+  function onSt(msg: StMsg) {
+    const now = clock.now()
+    // Un seq mucho menor que el último es un rival reiniciado (otro reloj), no uno atrasado.
+    if (msg.seq <= lastSeq && lastSeq - msg.seq <= SEQ_RESTART_GAP) return
+    lastSeq = msg.seq
+    rivalAim = clampToHalf(rival, msg.m)
+    rivalTrack.push(rivalAim, now)
+    if (msg.hseq > rivalHseq) rivalHseq = msg.hseq
+    if (handoff && rivalHseq >= handoff.hseq) handoff = null
+    if (msg.hseq > hseq) {
+      // Gana el estado con mayor hseq.
+      const wasOwner = own === me
+      const shownBase = wasOwner ? { ...world.puck } : { ...est }
+      hseq = msg.hseq
+      own = msg.own
+      handoff = null
+      if (own === me) {
+        // Antes de ready() es historial (acabo de recargar): ese disco ya es viejo.
+        if (msg.p && isReady) takeOver(msg.p, msg.age ?? 0, shownBase)
+        else if (!wasOwner) {
+          // Me toca sin un disco fiable (recargué, o el rival recargó tras cedérmelo):
+          // saco desde mi mitad con la pausa de salida.
+          world = { ...world, puck: kickoffPuck(me), pauseMs: START_PAUSE_MS }
+          carryCorrection(shownBase, world.puck)
+        }
+      } else {
+        if (wasOwner) est = shownBase
+        if (msg.p) setEstimate(msg.p)
+      }
+    } else if (msg.hseq === hseq && own === rival && msg.own === rival && msg.p) setEstimate(msg.p)
+  }
+
+  // ---- bucle ----
+
+  const cancelTick = clock.every(TICK_MS, () => {
+    const now = clock.now()
+    const elapsed = now - last
+    last = now
+    if (role.ended()) {
+      role.whileEnded()
+    } else if (!active() || waiting()) {
+      // Pausa (hasta que los dos estén listos, con la pestaña oculta o mientras el rival calla): no se acumula el tiempo.
+      acc = 0
+    } else {
+      acc += elapsed
+      let n = Math.floor(acc / TICK_MS + 1e-6)
+      if (n > MAX_STEPS_PER_TICK) {
+        n = MAX_STEPS_PER_TICK
+        acc = 0
+      } else acc = Math.max(0, acc - n * TICK_MS)
+      const t = targets()
+      for (let i = 0; i < n && !role.ended(); i++) stepOnce(t)
+      if (!role.ended() && ++frames % SEND_EVERY[transport()] === 0) sendSt()
+    }
+    onFrame({ world: frameWorld(now), mySide: me, waiting: waiting(), transport: transport() })
+    role.afterFrame()
+  })
+  cancels.push(cancelTick)
+
+  function frameWorld(now: number): World {
+    drawn = true
+    corr = { x: corr.x * (1 - SMOOTH), y: corr.y * (1 - SMOOTH) }
+    const base = own === me ? world.puck : est
+    const puck: Body = { ...base, x: base.x + corr.x, y: base.y + corr.y }
+    const r = rivalTrack.sample(now, RIVAL_DELAY_MS[transport()]) ?? world.mallets[rival]
+    const rivalMallet: Body = { x: r.x, y: r.y, vx: world.mallets[rival].vx, vy: world.mallets[rival].vy }
+    const mine = { ...world.mallets[me] }
+    return {
+      ...world,
+      puck,
+      mallets: me === 'host' ? { host: mine, guest: rivalMallet } : { host: rivalMallet, guest: mine },
+      ...role.shown(),
+    }
+  }
 
   cancels.push(
     net.onMessage((data, from) => {
       if (stopped || from !== 'opponent') return
       const msg = parseMsg(data)
       if (!msg) return
-      lastHeard = clock.now()
+      const now = clock.now()
+      lastHeard = now
+      if (msg.t === 'hi') {
+        if (active()) send({ t: 'ho', ts: msg.ts })
+      } else if (msg.t === 'ho') {
+        if (firstHiAt !== null && msg.ts >= firstHiAt && msg.ts <= now) {
+          const s = now - msg.ts
+          rtt = rtt === null ? s : rtt + RTT_ALPHA * (s - rtt)
+        }
+      }
       role.onMessage(msg)
     }),
   )
   cancels.push(
     clock.every(HELLO_MS, () => {
-      if (active()) send({ t: 'hi' })
-      role.onHello?.()
+      if (active()) sendHi()
+      role.onHello()
     }),
   )
 
   function hostRole() {
-    let world = opts?.world ? structuredClone(opts.world) : initialWorld()
     // Recarga a mitad de partida: este arranque lleva su propio epoch. El invitado
-    // lo nota, vacía su buffer y manda el marcador que veía ('resume').
+    // lo nota y manda el marcador que veía ('resume').
     const epoch = newEpoch()
     // Marcador propio guardado en cada gol (de confianza) y marca de partida en curso.
     // El 'resume' del invitado solo se acepta si hubo partida (marca) pero se perdió
     // el marcador; en una partida nueva se ignora, para que no pueda inflarlo.
     const scoreKey = `ah-score:${session.matchId}`
     const liveKey = `ah-live:${session.matchId}`
+    /** Último gol del invitado ya sumado: así un aviso repetido, o repetido tras recargar, no cuenta dos veces. */
+    const guestGoalKey = `ah-gg:${session.matchId}`
     const saved = loadScore(scoreKey)
     if (saved) world = { ...world, score: saved }
     const resumeAllowed = !saved && storageGet(liveKey) !== null
     storageSet(liveKey, '1')
+    const gg = Number(storageGet(guestGoalKey))
+    let lastGuestGoal: number | null = storageGet(guestGoalKey) !== null && Number.isSafeInteger(gg) ? gg : null
     let scoredSinceStart = false
     let resumed = false
-    let acc = 0
-    let last = clock.now()
     let finalSnaps = 0
-    // Objetivo del invitado: se recorre de `from` a `to` en `span` ms desde `at`,
-    // para que su mazo no avance a saltos cuando las entradas llegan a 30 Hz.
-    let guestMove: { from: Vec; to: Vec; at: number; span: number } | null = null
-    /** Último `seq` de entrada aplicado: una entrada atrasada o repetida se descarta. */
-    let lastSeq = -1
 
-    const guestTarget = (now: number): Vec => {
-      if (!guestMove) return { x: world.mallets.guest.x, y: world.mallets.guest.y }
-      const { from, to, at, span } = guestMove
-      const f = Math.min(1, Math.max(0, (now - at) / span))
-      return { x: from.x + (to.x - from.x) * f, y: from.y + (to.y - from.y) * f }
+    /** Tras un gol: guarda el marcador o, si es el final, termina. */
+    const afterGoal = () => {
+      scoredSinceStart = true
+      if (world.over) {
+        storageRemove(scoreKey)
+        storageRemove(liveKey)
+        storageRemove(guestGoalKey)
+        sendSt({}, true)
+        finalSnaps = 1
+        finishOnce(world)
+      } else {
+        storageSet(scoreKey, JSON.stringify(world.score))
+        sendSt()
+      }
     }
-
-    const snap = () => send(snapWire(world, epoch))
 
     /** Adopta el marcador del invitado si este mundo es recién nacido y el marcador es posible. */
     const resume = (score: World['score']) => {
@@ -190,87 +440,57 @@ export function startAirHockey(
       const ok = (n: number) => Number.isInteger(n) && n >= 0 && n <= max
       if (!ok(score.host) || !ok(score.guest)) return
       resumed = true
-      const fresh = initialWorld()
-      world = { ...world, score: { host: score.host, guest: score.guest }, puck: fresh.puck, pauseMs: START_PAUSE_MS }
-      snap()
+      world = { ...world, score: { host: score.host, guest: score.guest } }
+      if (own === me) world = { ...world, puck: initialWorld().puck, pauseMs: START_PAUSE_MS }
+      sendSt()
     }
 
-    const cancelTick = clock.every(TICK_MS, () => {
-      const now = clock.now()
-      const elapsed = now - last
-      last = now
-      if (world.over) {
-        snap()
-        if (++finalSnaps >= FINAL_SNAPS) cancelTick()
-      } else if (!active() || waiting()) {
-        // Pausa (hasta que los dos estén listos, con la pestaña oculta o mientras el rival calla): no se acumula el tiempo.
-        acc = 0
-      } else {
-        acc += elapsed
-        let n = Math.floor(acc / TICK_MS + 1e-6)
-        if (n > MAX_STEPS_PER_TICK) {
-          n = MAX_STEPS_PER_TICK
-          acc = 0
-        } else acc = Math.max(0, acc - n * TICK_MS)
-        const hostAim = aim()
-        const targets = {
-          host: hostAim ? clampToHalf('host', hostAim) : { x: world.mallets.host.x, y: world.mallets.host.y },
-          guest: guestTarget(now),
-        }
-        const every = SNAP_EVERY[transport()]
-        for (let i = 0; i < n && !world.over; i++) {
-          const r = step(world, targets, DT)
-          world = r.world
-          if (r.goal) {
-            scoredSinceStart = true
-            storageSet(scoreKey, JSON.stringify(world.score))
-          }
-          if (world.over) {
-            storageRemove(scoreKey)
-            storageRemove(liveKey)
-            snap()
-            finalSnaps = 1
-            finishOnce(world)
-          } else if (world.tick % every === 0) snap()
-        }
-      }
-      onFrame({ world, mySide, waiting: waiting(), transport: transport() })
-    })
-    cancels.push(cancelTick)
-
     return {
-      // Tras el final, la última instantánea se reenvía con cada latido y como respuesta
-      // a cualquier mensaje del invitado, por si se perdieron las anteriores.
-      onHello: () => {
-        if (world.over) snap()
+      stExtra: (): Partial<StMsg> => ({ epoch, score: world.score, pauseMs: world.pauseMs, over: world.over }),
+      shown: (): Partial<World> => ({}),
+      ended: () => world.over !== null,
+      whileEnded() {
+        sendSt({}, true)
+        if (++finalSnaps >= FINAL_SNAPS) cancelTick()
       },
-      onMessage: (msg: AhMsg) => {
+      afterFrame() {},
+      /** El anfitrión es dueño y el disco entra en su portería: gol del invitado. */
+      onOwnGoal(next: World) {
+        world = next
+        afterGoal()
+      },
+      // Tras el final, el último st se reenvía con cada latido y como respuesta
+      // a cualquier mensaje del invitado, por si se perdieron los anteriores.
+      onHello() {
+        if (world.over) sendSt({}, true)
+      },
+      onMessage(msg: AhMsg) {
         if (world.over) {
-          if (msg.t === 'in' || msg.t === 'hi') snap()
+          if (msg.t === 'st' || msg.t === 'hi') sendSt({}, true)
           return
         }
         if (msg.t === 'resume') return resume(msg.score)
-        // Un seq mucho menor que el último es un invitado reiniciado (otro reloj), no uno atrasado.
-        if (msg.t !== 'in' || (msg.seq <= lastSeq && lastSeq - msg.seq <= SEQ_RESTART_GAP)) return
-        lastSeq = msg.seq
-        const now = clock.now()
-        const to = clampToHalf('guest', msg)
-        const span = guestMove
-          ? Math.min(INPUT_SPAN_MAX_MS, Math.max(INPUT_SPAN_MIN_MS, now - guestMove.at))
-          : INPUT_SPAN_MIN_MS
-        guestMove = { from: guestMove ? guestTarget(now) : to, to, at: now, span }
+        if (msg.t !== 'st') return
+        const before = lastSeq
+        onSt(msg)
+        if (lastSeq === before) return // st atrasado
+        // Gol del anfitrión visto por el invitado: se suma una sola vez.
+        if (msg.g !== undefined && (lastGuestGoal === null || msg.g > lastGuestGoal)) {
+          lastGuestGoal = msg.g
+          storageSet(guestGoalKey, String(msg.g))
+          world = { ...world, score: { ...world.score, host: world.score.host + 1 } }
+          if (world.score.host >= winGoals()) world = { ...world, over: 'host' }
+          afterGoal()
+        }
       },
     }
   }
 
   function guestRole() {
-    const home = initialWorld().mallets.guest
-    let buffer = createSnapBuffer()
-    let frames = 0
-    /** Epoch del anfitrión en curso y los ya sustituidos (una instantánea tardía de uno viejo se ignora). */
+    /** Epoch del anfitrión en curso y los ya sustituidos (un st tardío de uno viejo se ignora). */
     let epoch: string | null = null
     const oldEpochs = new Set<string>()
-    /** Último marcador visto, para pedir al anfitrión recargado que lo conserve. */
+    /** Último marcador del anfitrión, para pedir al anfitrión recargado que lo conserve. */
     let lastScore: World['score'] | null = null
     /** 'resume' pendiente: se repite con cada latido hasta que el anfitrión lo refleje o pasen 15 s. */
     let resumeReq: { score: World['score']; at: number } | null = null
@@ -279,61 +499,74 @@ export function startAirHockey(
       if (clock.now() - resumeReq.at >= RESUME_WINDOW_MS) resumeReq = null
       else send({ t: 'resume', score: resumeReq.score })
     }
-    // Empieza en la hora de pared: tras recargar, el invitado sigue por encima de lo
-    // que ya vio el anfitrión (manda unas 30 entradas/s, menos que 1000 ms/s).
-    let seq = Date.now()
-    let overSnap: { snap: World; at: number } | null = null
-
-    cancels.push(
-      clock.every(TICK_MS, () => {
-        const guestAim = aim()
-        const target = guestAim ? clampToHalf('guest', guestAim) : { x: home.x, y: home.y }
-        if (active() && ++frames % INPUT_EVERY[transport()] === 0) send({ t: 'in', x: target.x, y: target.y, seq: ++seq })
-        const now = clock.now()
-        const s = buffer.sample(now)
-        // Se termina al dibujar el final (así se ve el último gol) o, como tope, al
-        // segundo de haberlo recibido.
-        if (s?.over) finishOnce(s)
-        else if (overSnap && now - overSnap.at >= OVER_SHOW_MAX_MS) finishOnce(overSnap.snap)
-        const base = s ?? initialWorld()
-        const world: World = {
-          ...base,
-          puck: { ...base.puck },
-          mallets: { host: { ...base.mallets.host }, guest: { ...target, vx: 0, vy: 0 } },
-          score: { ...base.score },
-        }
-        onFrame({ world, mySide, waiting: waiting(), transport: transport() })
-      }),
-    )
+    // Goles del anfitrión que he visto (en mi mitad) y su marcador aún no refleja.
+    // `expect`: goles del anfitrión con los que queda confirmado. gseq empieza en la
+    // hora de pared para que, tras recargar, no repita números ya vistos. Se guardan en
+    // sessionStorage: si recargo antes de la confirmación, el aviso sigue (el anfitrión
+    // no suma dos veces el mismo gseq).
+    const pendingKey = `ah-pg:${session.matchId}`
+    const pending = loadPending(pendingKey)
+    let gseq = Math.max(Date.now(), ...pending.map((g) => g.gseq))
+    const savePending = () => (pending.length ? storageSet(pendingKey, JSON.stringify(pending)) : storageRemove(pendingKey))
+    /** Final recibido del anfitrión: se dibuja y luego se termina. */
+    let over: Pick<World, 'over' | 'score'> | null = null
 
     return {
-      onHello: () => {
+      stExtra: (): Partial<StMsg> => (pending.length ? { g: pending[0].gseq } : {}),
+      // Mientras no lo confirme, el gol se ve ya en mi marcador.
+      shown: (): Partial<World> =>
+        over ? { score: { ...over.score }, over: over.over } : { score: { host: world.score.host + pending.length, guest: world.score.guest }, over: null },
+      ended: () => over !== null,
+      whileEnded() {},
+      afterFrame() {
+        if (over) finishOnce(over)
+      },
+      /** El invitado es dueño y el disco entra en su portería: gol del anfitrión, que lo suma el anfitrión. */
+      onOwnGoal(next: World, scorer: Side) {
+        // El marcador y el final los pone el anfitrión: me quedo con el disco recolocado y la pausa.
+        world = { ...next, score: world.score, over: null }
+        if (scorer === 'host') {
+          pending.push({ gseq: ++gseq, expect: world.score.host + pending.length + 1 })
+          savePending()
+          sendSt()
+        }
+      },
+      onHello() {
         if (active()) sendResume()
       },
-      onMessage: (msg: AhMsg) => {
-        if (msg.t !== 'snap' || oldEpochs.has(msg.epoch)) return
-        const { t: _t, epoch: snapEpoch, ...snap } = msg
-        if (snapEpoch !== epoch) {
+      onMessage(msg: AhMsg) {
+        if (msg.t !== 'st' || msg.epoch === undefined || !msg.score || msg.over === undefined) return
+        if (oldEpochs.has(msg.epoch)) return
+        if (msg.epoch !== epoch) {
           if (epoch !== null) {
-            // El anfitrión ha recargado: sus ticks vuelven a empezar.
+            // El anfitrión ha recargado: sus seq son otros.
             oldEpochs.add(epoch)
-            buffer = createSnapBuffer()
-            overSnap = null
+            lastSeq = -1
             if (lastScore && lastScore.host + lastScore.guest > 0) {
               resumeReq = { score: lastScore, at: clock.now() }
               sendResume()
             }
           }
-          epoch = snapEpoch
+          epoch = msg.epoch
         }
+        const before = lastSeq
+        onSt(msg)
+        if (lastSeq === before) return // st atrasado
+        const score = msg.score
         if (resumeReq) {
-          const { score } = resumeReq
+          const r = resumeReq.score
           // Adoptado, o el mundo nuevo ya tiene goles propios (no lo adoptará).
-          if ((snap.score.host === score.host && snap.score.guest === score.guest) || snap.score.host + snap.score.guest > 0) resumeReq = null
+          if ((score.host === r.host && score.guest === r.guest) || score.host + score.guest > 0) resumeReq = null
         }
-        if (!resumeReq) lastScore = { ...snap.score }
-        buffer.push(snap, clock.now())
-        if (snap.over && !overSnap) overSnap = { snap, at: clock.now() }
+        if (!resumeReq) lastScore = { ...score }
+        world = { ...world, score: { ...score } }
+        const n = pending.length
+        while (pending.length && score.host >= pending[0].expect) pending.shift()
+        if (msg.over && !over) {
+          over = { over: msg.over, score: { ...score } }
+          pending.length = 0
+        }
+        if (pending.length !== n) savePending()
       },
     }
   }
@@ -343,7 +576,12 @@ export function startAirHockey(
       if (isReady || stopped) return
       isReady = true
       readyAt = clock.now()
-      if (!hidden) send({ t: 'hi' })
+      if (!hidden) sendHi()
+      const cancel = clock.every(FIRST_HELLO_MS, () => {
+        cancel()
+        if (active()) sendHi()
+      })
+      cancels.push(cancel)
     },
     stop() {
       if (stopped) return

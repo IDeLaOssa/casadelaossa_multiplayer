@@ -249,7 +249,13 @@ const clampHost = (p) => ({ x: Math.min(TABLE_W - 34, Math.max(34, p.x)), y: Mat
  * disco se queda parado en la mitad del invitado, B lo devuelve despacio.
  */
 async function hostScores(a, b, onTry) {
-  const scored = () => text(b, '.ah-score .ah-board').then((t) => t.replace(/\s+/g, ' ') !== '0 – 0')
+  // Con el gol final B puede pasar a la pantalla de resultado antes de que se mire su marcador.
+  const scored = async () => {
+    if ((await b.locator('.result-card').count()) > 0) return true
+    const board = b.locator('.ah-score .ah-board')
+    if ((await board.count()) === 0) return false
+    return (await board.first().innerText({ timeout: 1000 }).catch(() => '0 – 0')).replace(/\s+/g, ' ') === '0 – 1' // B lo ve como «suyos – del rival»
+  }
   const end = Date.now() + 20_000
   let last = null
   let still = 0

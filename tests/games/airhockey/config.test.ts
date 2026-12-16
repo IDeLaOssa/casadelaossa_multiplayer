@@ -1,10 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { WIN_GOALS, winGoals } from '../../../src/games/airhockey/config'
+import { PUCK_MAX_SPEED, WIN_GOALS, winGoals } from '../../../src/games/airhockey/config'
 import { initialWorld, step } from '../../../src/games/airhockey/physics'
 
 afterEach(() => {
   vi.unstubAllEnvs()
   localStorage.clear()
+})
+
+describe('velocidad del disco', () => {
+  it('PUCK_MAX_SPEED es 1150 u/s', () => {
+    expect(PUCK_MAX_SPEED).toBe(1150)
+  })
 })
 
 describe('goles para ganar', () => {
