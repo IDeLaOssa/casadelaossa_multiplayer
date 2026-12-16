@@ -1,0 +1,406 @@
+/**
+ * Recorrido completo de la interfaz «Estadio» contra los emuladores y `vite dev`.
+ * No forma parte de `npm test`. Se lanza a mano:
+ *
+ *   npx firebase emulators:exec --only auth,firestore,database "node e2e/estadio.e2e.mjs"
+ *
+ * Arranca su propio `vite dev` (con VITE_USE_EMULATORS=true), vacía los
+ * emuladores, siembra la lista blanca y entra con correos ficticios mediante
+ * el formulario de prueba de la portada. Las capturas quedan en e2e/shots/
+ * (fuera de git): escritorio 1280×800 e iPhone 13, a deviceScaleFactor 2.
+ */
+import { execSync, spawn } from 'node:child_process'
+import { mkdirSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const require = createRequire(import.meta.url)
+function loadPlaywright() {
+  try {
+    return require('playwright')
+  } catch {
+    return require(join(execSync('npm root -g').toString().trim(), 'playwright'))
+  }
+}
+const { chromium, devices } = loadPlaywright()
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const SHOTS = join(ROOT, 'e2e', 'shots')
+const PROJECT = 'casadelaossa-multiplayer'
+const RTDB_NS = 'casadelaossa-multiplayer-default-rtdb'
+const PORT = 5199
+const BASE = `http://127.0.0.1:${PORT}/casadelaossa_multiplayer/`
+
+const ANA = 'ana@example.com'
+const BEA = 'bea@example.com'
+const ADMIN = 'admin@example.com'
+
+const DESKTOP = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }
+const IPHONE = { ...devices['iPhone 13'], deviceScaleFactor: 2 }
+
+// ---------------------------------------------------------------- utilidades
+
+const OWNER = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }
+
+async function http(method, url, body) {
+  const res = await fetch(url, { method, headers: OWNER, body: body === undefined ? undefined : JSON.stringify(body) })
+  if (!res.ok) throw new Error(`${method} ${url} → ${res.status} ${await res.text()}`)
+}
+
+/** Vacía los tres emuladores y siembra config/allowlist y su espejo en RTDB. */
+async function seed() {
+  await http('DELETE', `http://127.0.0.1:8080/emulator/v1/projects/${PROJECT}/databases/(default)/documents`)
+  await http('DELETE', `http://127.0.0.1:9099/emulator/v1/projects/${PROJECT}/accounts`)
+  const emails = [ANA, BEA, ADMIN]
+  const arr = (list) => ({ arrayValue: { values: list.map((e) => ({ stringValue: e })) } })
+  await http('PATCH', `http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/config/allowlist`, {
+    fields: { emails: arr(emails), admins: arr([ADMIN]) },
+  })
+  const key = (e) => e.replaceAll('.', ',')
+  await http('PUT', `http://127.0.0.1:9000/.json?ns=${RTDB_NS}`, {
+    allowlist: Object.fromEntries(emails.map((e) => [key(e), true])),
+    admins: { [key(ADMIN)]: true },
+  })
+}
+
+/**
+ * El ELO global solo cuenta con 5 partidas o más en un juego. Para que la
+ * Clasificación del menú tenga podio tras una sola partida, A y B llegan con
+ * 4 partidas de ajedrez previas (2 V, 2 D) a 1200: tras el mate, A queda 1220.
+ */
+async function seedPreviousGames(uid) {
+  const int = (n) => ({ integerValue: String(n) })
+  await http(
+    'PATCH',
+    `http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/users/${encodeURIComponent(uid)}?updateMask.fieldPaths=ratings`,
+    {
+      fields: {
+        ratings: { mapValue: { fields: { chess: { mapValue: { fields: { elo: int(1200), games: int(4), wins: int(2), losses: int(2), draws: int(0) } } } } } },
+      },
+    },
+  )
+}
+
+function startVite() {
+  const proc = spawn(join(ROOT, 'node_modules', '.bin', 'vite'), ['--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], {
+    cwd: ROOT,
+    env: { ...process.env, VITE_USE_EMULATORS: 'true' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let log = ''
+  proc.stdout.on('data', (d) => (log += d))
+  proc.stderr.on('data', (d) => (log += d))
+  proc.log = () => log
+  return proc
+}
+
+async function waitForServer(url, ms = 30_000) {
+  const end = Date.now() + ms
+  for (;;) {
+    try {
+      if ((await fetch(url)).ok) return
+    } catch {
+      /* aún no */
+    }
+    if (Date.now() > end) throw new Error('vite no arranca en ' + url)
+    await new Promise((r) => setTimeout(r, 300))
+  }
+}
+
+/** Al fallar un paso se captura cada página abierta (e2e/shots/fallo-*.png). */
+let openBrowser = null
+async function failureShots() {
+  let i = 0
+  for (const ctx of openBrowser?.contexts() ?? []) {
+    for (const page of ctx.pages()) await page.screenshot({ path: join(SHOTS, `fallo-${++i}.png`) }).catch(() => {})
+  }
+}
+
+let stepNo = 0
+async function step(name, fn) {
+  stepNo++
+  const t0 = Date.now()
+  try {
+    await fn()
+    console.log(`OK   ${stepNo}. ${name} (${((Date.now() - t0) / 1000).toFixed(1)} s)`)
+  } catch (err) {
+    console.log(`FALLO ${stepNo}. ${name}`)
+    await failureShots()
+    throw err
+  }
+}
+
+/** Desbordes horizontales encontrados en móvil (se comprueban en cada captura). */
+const overflows = []
+
+/**
+ * Captura en e2e/shots/<nombre>.png tras dejar `settle` ms a las entradas
+ * animadas; en móvil comprueba además que no hay scroll horizontal.
+ */
+async function shot(page, name, { mobile = false, settle = 700 } = {}) {
+  if (settle) await page.waitForTimeout(settle)
+  await page.screenshot({ path: join(SHOTS, `${name}.png`) })
+  if (!mobile) return
+  const { sw, iw, culprits } = await page.evaluate(() => {
+    const iw = window.innerWidth
+    const culprits = []
+    for (const el of document.querySelectorAll('body *')) {
+      const r = el.getBoundingClientRect()
+      if (r.width > 0 && r.right > iw + 1) culprits.push(`${el.tagName.toLowerCase()}.${[...el.classList].join('.')} (${Math.round(r.right)})`)
+    }
+    return { sw: document.documentElement.scrollWidth, iw, culprits: culprits.slice(0, 8) }
+  })
+  if (sw > iw) overflows.push(`${name}: scrollWidth ${sw} > innerWidth ${iw} · ${culprits.join(', ')}`)
+}
+
+const text = (page, sel) => page.locator(sel).first().innerText()
+
+/** Entra con el formulario de prueba y, si es la primera vez, crea el avatar. Termina en el menú. */
+async function signIn(page, email) {
+  await page.goto(BASE + '#/menu')
+  await page.locator('.dev-sign-in input[name=email]').fill(email)
+  await page.locator('.dev-sign-in button[type=submit]').click()
+  const first = await Promise.race([
+    page.locator('.screen-menu').waitFor().then(() => 'menu'),
+    page.getByRole('button', { name: 'Crear mi avatar' }).waitFor().then(() => 'avatar'),
+  ])
+  if (first === 'avatar') {
+    await page.getByRole('button', { name: 'Crear mi avatar' }).click()
+    await page.getByRole('button', { name: 'Sí, es mi avatar' }).click()
+    await page.locator('.screen-menu').waitFor()
+  }
+}
+
+/** uid de quien ha entrado en la página (sale del enlace de su Perfil en el menú). */
+const uidOf = async (page) => decodeURIComponent((await page.locator('.tile-profile').getAttribute('href')).split('/').pop())
+
+const go = (page, hash) => page.evaluate((h) => (location.hash = h), hash)
+
+/** Foto de prueba generada: lienzo 1600×1200 con degradado, en JPEG. */
+async function makeJpeg(page) {
+  const b64 = await page.evaluate(() => {
+    const c = document.createElement('canvas')
+    c.width = 1600
+    c.height = 1200
+    const ctx = c.getContext('2d')
+    const g = ctx.createLinearGradient(0, 0, 1600, 1200)
+    g.addColorStop(0, '#1d4ed8')
+    g.addColorStop(0.5, '#f59e0b')
+    g.addColorStop(1, '#14532d')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, 1600, 1200)
+    return c.toDataURL('image/jpeg', 0.9).split(',')[1]
+  })
+  return Buffer.from(b64, 'base64')
+}
+
+/** A (en Juegos) elige Ajedrez, pulsa JUGAR y reta a `rival`. */
+async function challengeFromGames(page, rival) {
+  await page.getByRole('button', { name: 'Ajedrez', exact: true }).click()
+  await page.locator('.jc-card .jc-name', { hasText: 'Ajedrez' }).waitFor()
+  await page.locator('.jc-play:not([disabled])').click()
+  await page.getByRole('button', { name: `Retar a ${rival}` }).click()
+  await page.locator('.challenge-modal .waiting').waitFor()
+}
+
+/** Espera a ver la cuenta atrás del VS en «3». */
+const vsAtThree = (page) =>
+  page.waitForFunction(() => document.querySelector('.vs-screen .vs-count')?.textContent === '3', null, { polling: 'raf', timeout: 15_000 })
+
+/** Jugada por clics; espera a que el rival la vea. */
+async function move(mover, watcher, from, to, color) {
+  await mover.locator(`[data-square=${from}]`).click()
+  await mover.locator(`[data-square=${to}]`).click()
+  await watcher.locator(`[data-square=${to}] .chess-piece.${color}`).waitFor()
+}
+
+// ------------------------------------------------------------------ recorrido
+
+async function run(browser) {
+  let resultHash = ''
+
+  // 1. Foto del menú desde Admin.
+  await step('El admin sube una foto generada y el menú la muestra', async () => {
+    const ctx = await browser.newContext(DESKTOP)
+    const page = await ctx.newPage()
+    await signIn(page, ADMIN)
+    await go(page, '#/admin')
+    await page.locator('#menu-photo-file').setInputFiles({ name: 'grupo.jpg', mimeType: 'image/jpeg', buffer: await makeJpeg(page) })
+    await page.locator('.form-status', { hasText: 'Foto guardada.' }).waitFor()
+    await go(page, '#/menu')
+    await page.locator('.tile-play:not(.no-photo)').waitFor()
+    await ctx.close()
+  })
+
+  const ctxA = await browser.newContext(DESKTOP)
+  const ctxB = await browser.newContext(DESKTOP)
+  const a = await ctxA.newPage()
+  const b = await ctxB.newPage()
+
+  // 2. A reta a B desde Juegos.
+  await step('A: menú → ELEGIR JUEGO → Ajedrez → JUGAR → reta a B', async () => {
+    await signIn(b, BEA)
+    await signIn(a, ANA)
+    await seedPreviousGames(await uidOf(a))
+    await seedPreviousGames(await uidOf(b))
+    await a.locator('.tile-play:not(.no-photo)').waitFor()
+    await a.locator('.tile-play').click()
+    await a.locator('.screen-games').waitFor()
+    await a.getByRole('button', { name: 'Ajedrez', exact: true }).click()
+    await a.locator('.jc-card .jc-name', { hasText: 'Ajedrez' }).waitFor()
+    await a.locator('.jc-card .jc-figs').waitFor()
+    await shot(a, 'escritorio-juegos')
+    await challengeFromGames(a, 'bea')
+  })
+
+  // 3. B acepta y los dos ven el VS.
+  await step('B acepta el aviso; los dos ven el VS en «3» y después el tablero', async () => {
+    await b.locator('.toast').waitFor()
+    await shot(b, 'escritorio-aviso')
+    await b.locator('.toast-accept').click()
+    await Promise.all([vsAtThree(a).then(() => shot(a, 'escritorio-vs', { settle: 0 })), vsAtThree(b)])
+    await Promise.all([a.locator('.chess-board').waitFor(), b.locator('.chess-board').waitFor()])
+    await shot(a, 'escritorio-partida')
+  })
+
+  // 4. Mate rápido. A juega con blancas (el retador es players[0]), así que el
+  //    mate del loco (que ganan las negras) no sirve: se usa el mate del pastor.
+  await step('Mate del pastor: A ve «¡HAS GANADO!» con 1220 y B «HAS PERDIDO»', async () => {
+    await move(a, b, 'e2', 'e4', 'w')
+    await move(b, a, 'e7', 'e5', 'b')
+    await move(a, b, 'f1', 'c4', 'w')
+    await move(b, a, 'b8', 'c6', 'b')
+    await move(a, b, 'd1', 'h5', 'w')
+    await move(b, a, 'g8', 'f6', 'b')
+    await a.locator('[data-square=h5]').click()
+    await a.locator('[data-square=f7]').click()
+    await a.locator('.result-card.is-win').waitFor()
+    await b.locator('.result-card.is-loss').waitFor()
+    const ta = (await text(a, '.result-title')).toUpperCase()
+    const tb = (await text(b, '.result-title')).toUpperCase()
+    if (ta !== '¡HAS GANADO!') throw new Error('título de A: ' + ta)
+    if (tb !== 'HAS PERDIDO') throw new Error('título de B: ' + tb)
+    await a.waitForFunction(() => document.querySelector('.result-player.is-me .result-elo-num')?.textContent === '1220', null, { timeout: 10_000 })
+    resultHash = new URL(a.url()).hash
+    await shot(a, 'escritorio-resultado')
+    await shot(b, 'escritorio-resultado-derrota')
+  })
+
+  // 5. Rótulo y clasificación del menú.
+  await step('Menú: el rótulo dice «GANA A» y la Clasificación pone a A primero', async () => {
+    await go(b, '#/menu')
+    await go(a, '#/menu')
+    await a.locator('.ticker:not([hidden]) .ticker-item', { hasText: 'GANA A' }).first().waitFor()
+    await a.locator('.mini-podium-col.pos-1 .mini-podium-name', { hasText: /^ana$/i }).waitFor()
+    await a.locator('.elo-chip', { hasText: 'ANA · 1220' }).waitFor()
+    await shot(a, 'escritorio-menu')
+  })
+
+  // 6. Amigos, Clasificación y Perfil.
+  await step('Amigos: B «Conectado · libre»; Clasificación con podio; Perfil con la partida', async () => {
+    await go(a, '#/amigos')
+    await a.locator('.am-card', { hasText: 'bea' }).locator('.am-state', { hasText: 'Conectado · libre' }).waitFor()
+    await shot(a, 'escritorio-amigos')
+    await go(a, '#/rankings')
+    await a.locator('.rk-podium:not([hidden]) > *').first().waitFor()
+    await a.waitForTimeout(600) // subida del podio (más los 700 ms de la captura)
+    await shot(a, 'escritorio-clasificacion')
+    await go(a, '#/menu')
+    await a.locator('.tile-profile').click()
+    await a.locator('.pf-history-body', { hasText: 'bea' }).waitFor()
+    await shot(a, 'escritorio-perfil', { settle: 1600 })
+  })
+
+  await ctxA.close()
+  await ctxB.close()
+
+  // 7. Móvil (iPhone 13): cada pantalla sin desbordes, y la recarga a mitad de partida.
+  const mA = await browser.newContext(IPHONE)
+  const mB = await browser.newContext(IPHONE)
+  const pa = await mA.newPage()
+  const pb = await mB.newPage()
+
+  await step('iPhone 13: portada, menú, juegos, amigos, clasificación, perfil y resultado sin desbordes', async () => {
+    await pa.goto(BASE + '#/menu')
+    await pa.locator('.dev-sign-in').waitFor()
+    await shot(pa, 'movil-portada', { mobile: true })
+    await signIn(pb, BEA)
+    await signIn(pa, ANA)
+    await pa.locator('.ticker:not([hidden])').waitFor()
+    await shot(pa, 'movil-menu', { mobile: true })
+    await go(pa, '#/juegos/chess')
+    await pa.locator('.jc-card .jc-figs').waitFor()
+    await shot(pa, 'movil-juegos', { mobile: true })
+    await go(pa, '#/amigos')
+    await pa.locator('.am-card').first().waitFor()
+    await shot(pa, 'movil-amigos', { mobile: true })
+    await go(pa, '#/rankings')
+    await pa.locator('.rk-podium:not([hidden]) > *').first().waitFor()
+    await pa.waitForTimeout(600)
+    await shot(pa, 'movil-clasificacion', { mobile: true })
+    await go(pa, '#/menu')
+    await pa.locator('.tile-profile').click()
+    await pa.locator('.pf-history-body', { hasText: 'bea' }).waitFor()
+    await shot(pa, 'movil-perfil', { mobile: true, settle: 1600 })
+    await go(pa, resultHash)
+    await pa.waitForFunction(() => document.querySelector('.result-player.is-me .result-elo-num')?.textContent === '1220', null, { timeout: 10_000 })
+    await shot(pa, 'movil-resultado', { mobile: true })
+  })
+
+  await step('iPhone 13: nuevo reto, aviso y VS sin desbordes', async () => {
+    await go(pa, '#/juegos')
+    await pa.locator('.screen-games').waitFor()
+    await challengeFromGames(pa, 'bea')
+    await pb.locator('.toast').waitFor()
+    await shot(pb, 'movil-aviso', { mobile: true })
+    await pb.locator('.toast-accept').click()
+    await Promise.all([vsAtThree(pa).then(() => shot(pa, 'movil-vs', { mobile: true, settle: 0 })), vsAtThree(pb)])
+    await Promise.all([pa.locator('.chess-board').waitFor(), pb.locator('.chess-board').waitFor()])
+    await shot(pa, 'movil-partida', { mobile: true })
+  })
+
+  await step('Recargar A a mitad de la partida no vuelve a enseñar el VS', async () => {
+    await pa.addInitScript(() => {
+      window.__vsVisto = false
+      new MutationObserver(() => {
+        if (document.querySelector('.vs-screen')) window.__vsVisto = true
+      }).observe(document, { childList: true, subtree: true })
+    })
+    await pa.reload()
+    await pa.locator('.chess-board').waitFor()
+    await pa.waitForTimeout(1500)
+    if (await pa.evaluate(() => window.__vsVisto)) throw new Error('el VS ha vuelto a salir tras recargar')
+    if (await pa.locator('.vs-screen').count()) throw new Error('hay un .vs-screen tras recargar')
+  })
+
+  await mA.close()
+  await mB.close()
+
+  await step('En móvil nada desborda en horizontal (scrollWidth ≤ innerWidth)', async () => {
+    if (overflows.length) throw new Error('desbordes:\n  ' + overflows.join('\n  '))
+  })
+}
+
+// --------------------------------------------------------------------- arranque
+
+mkdirSync(SHOTS, { recursive: true })
+const vite = startVite()
+let browser = null
+let failed = false
+try {
+  await seed()
+  await waitForServer(BASE)
+  browser = await chromium.launch()
+  openBrowser = browser
+  await run(browser)
+  console.log(`\nTodo bien. Capturas en ${SHOTS}`)
+} catch (err) {
+  failed = true
+  console.error('\n' + (err?.stack ?? err))
+  if (!/ready in|Local:/.test(vite.log())) console.error('\nSalida de vite:\n' + vite.log())
+} finally {
+  await browser?.close()
+  vite.kill()
+}
+process.exit(failed ? 1 : 0)

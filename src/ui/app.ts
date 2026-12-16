@@ -2,7 +2,7 @@ import { signOutUser, watchSession, type SessionState } from '../core/auth'
 import { concedePendingAbandons, resumeActiveMatch } from '../core/matches'
 import { startPresence } from '../core/presence'
 import type { UserDoc } from '../core/types'
-import { ensureUserDoc, saveAvatar } from '../core/users'
+import { ensureUserDoc, saveAvatar, watchUsers } from '../core/users'
 import { globalRating } from '../core/elo'
 import { closeAllModals } from './components/modal'
 import { h, type Cleanup } from './dom'
@@ -82,6 +82,8 @@ export function startApp(root: HTMLElement): void {
   let bootSeq = 0
   let session: Ready | null = null
   let stopPresence: (() => void) | null = null
+  /** Mantiene al día el chip de la cabecera (el ELO cambia tras cada partida). */
+  let stopMe: (() => void) | null = null
   let toasts: ToastHandle | null = null
   let activeBanner: BannerHandle | null = null
   let offRoute: (() => void) | null = null
@@ -95,6 +97,8 @@ export function startApp(root: HTMLElement): void {
     offRoute = null
     stopPresence?.()
     stopPresence = null
+    stopMe?.()
+    stopMe = null
     toasts?.destroy()
     toasts = null
     activeBanner?.destroy()
@@ -210,6 +214,10 @@ export function startApp(root: HTMLElement): void {
       }
       if (stale()) return
 
+      stopMe = watchUsers((list) => {
+        const me = list.find((u) => u.uid === s.uid)
+        if (me && !stale()) setUser(me)
+      })
       toasts = mountChallengeToasts(root, s.uid)
       activeBanner = mountActiveMatchBanner(root, outlet, s.uid)
       offRoute = onRoute(renderRoute)

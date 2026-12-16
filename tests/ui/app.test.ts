@@ -60,6 +60,7 @@ vi.mock('../../src/core/matches', () => ({
 }))
 
 import { startApp } from '../../src/ui/app'
+import { watchUsers } from '../../src/core/users'
 
 const ready: SessionState = { status: 'ready', uid: 'u1', isAdmin: false, name: 'Ana', photoURL: null }
 const emit = (s: SessionState): void => h.listeners[h.listeners.length - 1](s)
@@ -177,6 +178,15 @@ describe('startApp', () => {
   it('.elo-chip muestra "NOMBRE · —" sin rating global', async () => {
     await enter()
     expect(root.querySelector('.elo-chip')!.textContent).toBe('ANA · —')
+  })
+
+  it('.elo-chip se actualiza al cambiar el usuario (p. ej. tras una partida)', async () => {
+    vi.mocked(watchUsers).mockClear()
+    await enter()
+    const rating = { elo: 1220, games: 5, wins: 3, losses: 2, draws: 0 }
+    const me = { uid: 'u1', name: 'Ana', photoURL: null, avatar, ratings: { chess: rating } }
+    for (const [cb] of vi.mocked(watchUsers).mock.calls) cb([me] as never)
+    expect(root.querySelector('.elo-chip')!.textContent).toBe('ANA · 1220')
   })
 
   it('el enlace Admin solo aparece si isAdmin', async () => {
