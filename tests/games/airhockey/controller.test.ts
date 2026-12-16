@@ -388,6 +388,18 @@ describe('startAirHockey: latencia', () => {
     expect(hos.map((x) => x.at)).toEqual([100, 300, 1100])
   })
 
+  it('el View lleva rttMs: null hasta la primera medida y luego la media móvil de la ida y vuelta', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup('p2p', { clock, latency: 50 })
+    start(host, clock)
+    start(guest, clock)
+    clock.advance(50)
+    expect(host.last().rttMs).toBeNull()
+    clock.advance(60) // el "ho" del "hi" de 0 ms llega a los 100 ms
+    expect(host.last().rttMs).toBe(100)
+    expect(guest.last().rttMs).toBe(100)
+  })
+
   it.each([50, 150])('traspaso al cruzar el centro: el otro lado pasa a ser dueño y lo adelanta por la latencia (%i ms)', (lag) => {
     const clock = fakeClock()
     const { host, guest } = setup('p2p', { clock, latency: lag })

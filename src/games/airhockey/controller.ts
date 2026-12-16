@@ -4,7 +4,14 @@ import { createTrack, RIVAL_DELAY_MS } from './interp'
 import { clampToHalf, drift, initialWorld, step, type Body, type Side, type Vec, type World } from './physics'
 import { parseMsg, stWire, type AhMsg, type StMsg } from './protocol'
 
-export type View = { world: World; mySide: Side; waiting: boolean; transport: 'p2p' | 'relay' | 'store' }
+export type View = {
+  world: World
+  mySide: Side
+  waiting: boolean
+  transport: 'p2p' | 'relay' | 'store'
+  /** Media móvil de la ida y vuelta medida con hi/ho, en ms; null hasta la primera medida. */
+  rttMs: number | null
+}
 
 export type Clock = { now(): number; every(ms: number, fn: () => void): () => void }
 
@@ -350,7 +357,7 @@ export function startAirHockey(
       for (let i = 0; i < n && !role.ended(); i++) stepOnce(t)
       if (!role.ended() && ++frames % SEND_EVERY[transport()] === 0) sendSt()
     }
-    onFrame({ world: frameWorld(now), mySide: me, waiting: waiting(), transport: transport() })
+    onFrame({ world: frameWorld(now), mySide: me, waiting: waiting(), transport: transport(), rttMs: rtt })
     role.afterFrame()
   })
   cancels.push(cancelTick)

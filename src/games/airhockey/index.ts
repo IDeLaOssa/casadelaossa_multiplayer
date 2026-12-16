@@ -8,6 +8,12 @@ import './airhockey.css'
 /** Carga Phaser cuanto antes; el navegador reutiliza la misma promesa del módulo. */
 const loadPhaser = () => import('phaser')
 
+const TRANSPORT_NAME: Record<View['transport'], string> = { p2p: 'Directa', relay: 'Relé', store: 'Firestore' }
+/** Ida y vuelta a partir de la cual el indicador pasa a ámbar y a rojo. */
+const NET_WARN_MS = 120
+const NET_BAD_MS = 250
+const NET_REFRESH_MS = 500
+
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag)
   e.className = cls
@@ -33,6 +39,8 @@ export function mountAirHockey(container: HTMLElement, session: MatchSession): G
   goals.setAttribute('aria-live', 'polite')
   goals.append(myGoals, el('span', 'ah-dash', ' – '), rivalGoals)
   score.append(el('span', 'ah-name ah-me', session.me.name), goals, el('span', 'ah-name ah-rival', session.opponent.name))
+  // Estado de la conexión: transporte y ida y vuelta. Sin aria-live (cambia a menudo).
+  const netInfo = el('p', 'ah-net', 'Conectando…')
   const wait = el('p', 'ah-wait', 'Esperando al rival…')
   wait.setAttribute('role', 'status')
   wait.hidden = true
@@ -40,7 +48,7 @@ export function mountAirHockey(container: HTMLElement, session: MatchSession): G
   stage.append(el('p', 'ah-loading', 'Cargando la mesa…'))
   const tableBox = el('div', 'ah-table')
   tableBox.append(stage, wait)
-  root.append(score, tableBox)
+  root.append(score, netInfo, tableBox)
   container.append(root)
 
   const setScore = (mine: number, theirs: number) => {
@@ -65,11 +73,24 @@ export function mountAirHockey(container: HTMLElement, session: MatchSession): G
   // Solo para la e2e: con emuladores, el transporte en uso queda en `data-transport`.
   const exposeTransport = import.meta.env.VITE_USE_EMULATORS === 'true'
 
+  /** Última vez que se actualizó el indicador de conexión (como mucho 2 veces por segundo). */
+  let netShownAt = -Infinity
+  function showNet(v: View) {
+    const now = performance.now()
+    if (now - netShownAt < NET_REFRESH_MS) return
+    netShownAt = now
+    const ms = v.rttMs === null ? null : Math.round(v.rttMs)
+    netInfo.textContent = `${TRANSPORT_NAME[v.transport]} · ${ms === null ? '—' : ms} ms`
+    netInfo.classList.toggle('ah-net-warn', ms !== null && ms >= NET_WARN_MS && ms < NET_BAD_MS)
+    netInfo.classList.toggle('ah-net-bad', ms !== null && ms >= NET_BAD_MS)
+  }
+
   function onFrame(v: View) {
     if (destroyed) return
     setScore(v.world.score[mySide], v.world.score[rival])
     wait.hidden = !v.waiting
     if (exposeTransport) root.dataset.transport = v.transport
+    showNet(v)
     table?.draw(v)
   }
 
