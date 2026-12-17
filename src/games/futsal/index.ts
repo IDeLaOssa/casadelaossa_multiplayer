@@ -66,8 +66,14 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
     if (e.pointerType === 'touch') e.stopPropagation()
   }
   pitchBox.addEventListener('pointerdown', onPitchDown)
+  // Controles, en una línea bajo el campo: el de teclado en escritorio y el táctil en el móvil (CSS).
+  const help = el('p', 'fs-help')
+  help.append(
+    el('span', 'fs-help-keys', 'Mover: WASD o flechas · Chutar: Espacio (mantén para cargar) · Regate: Shift · Robar: Q'),
+    el('span', 'fs-help-touch', 'Arrastra a la izquierda para moverte · Mantén Chutar para cargar el tiro'),
+  )
   const pad = createTouchPad()
-  root.append(score, pitchBox, pad.el)
+  root.append(score, pitchBox, help, pad.el)
   container.append(root)
 
   const setScore = (mine: number, theirs: number) => {
@@ -114,9 +120,15 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
     .then(([Phaser, { createPitchRenderer }]) => {
       if (destroyed) return
       stage.replaceChildren()
-      pitch = createPitchRenderer(Phaser, stage, mySide, () => {
-        if (!destroyed) controller.ready()
-      })
+      pitch = createPitchRenderer(
+        Phaser,
+        stage,
+        mySide,
+        () => {
+          if (!destroyed) controller.ready()
+        },
+        { mine: session.me.avatar, rival: session.opponent.avatar },
+      )
     })
     .catch((err) => {
       console.error('fútbol sala: no se pudo cargar el campo', err)

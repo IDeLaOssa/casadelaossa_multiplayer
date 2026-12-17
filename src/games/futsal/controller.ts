@@ -128,7 +128,7 @@ export function startFutsal(
   const rival = other(me)
   const net = session.net
   const transport = (): FsView['transport'] => net.transport?.() ?? 'p2p'
-  const readInput = createInputReader(session.input, !isHost)
+  const readInput = createInputReader(session.input, me)
 
   let stopped = false
   let finished = false

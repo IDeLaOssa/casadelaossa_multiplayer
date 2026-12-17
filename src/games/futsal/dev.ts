@@ -2,7 +2,8 @@
  * Banco de pruebas local (dev/futsal.html): los dos campos a la vez, sin red.
  * Anfitrión: WASD, Espacio (chutar, mantener para cargar), Mayús izq. (regate), Q (robar).
  * Invitado: flechas, Intro (chutar), «.» (regate), «-» (robar). En pantalla táctil, cada
- * campo tiene además su pad.
+ * campo tiene además su pad. Los campos se ven en horizontal: cada uno ve su portería a la
+ * izquierda, así que D / → ataca hacia la derecha y W / ↑ sube en pantalla.
  *
  * Con `?partida`, solo se ve el campo del anfitrión dentro de una copia de la cabecera de la
  * app y de la pantalla de partida (mismas clases y CSS que src/ui/app.ts y screens/match.ts),
@@ -99,7 +100,7 @@ if (matchMode) {
 } else {
   app.innerHTML = `
   <h1 class="dev-title">Fútbol sala · banco de pruebas local</h1>
-  <p class="dev-help">Anfitrión: WASD, Espacio, Mayús izq., Q · Invitado: flechas, Intro, «.», «-» · <a href="?partida">Ver dentro de la pantalla de partida</a></p>
+  <p class="dev-help">Anfitrión: WASD, Espacio, Mayús izq., Q · Invitado: flechas, Intro, «.», «-» · Cada uno ataca hacia la derecha (D / →) · <a href="?partida">Ver dentro de la pantalla de partida</a></p>
   <label class="dev-keeper">Porteros
     <select id="keeper">
       <option value="normal" selected>Normales</option>

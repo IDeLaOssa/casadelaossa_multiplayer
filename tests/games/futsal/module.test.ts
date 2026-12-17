@@ -9,7 +9,7 @@ import { createKeyboardMouseInput } from '../../../src/input/keyboard-mouse'
 const renderer = { draw: vi.fn(), destroy: vi.fn() }
 /** onReady del último campo creado: la escena de Phaser lo llama al dibujar el campo. */
 let pitchReady: (() => void) | null = null
-const createPitchRenderer = vi.fn((_phaser: unknown, parent: HTMLElement, _side: string, onReady: () => void) => {
+const createPitchRenderer = vi.fn((_phaser: unknown, parent: HTMLElement, _side: string, onReady: () => void, _avatars?: unknown) => {
   parent.append(document.createElement('canvas'))
   pitchReady = onReady
   return renderer
@@ -202,6 +202,15 @@ describe('módulo del fútbol sala', () => {
     expect(labels).toEqual(['Chutar', 'Regate', 'Robar'])
   })
 
+  it('explica los controles de teclado y táctiles bajo el campo', () => {
+    const { container } = setup('host')
+    const help = container.querySelector('.fs-help')!
+    expect(help.querySelector('.fs-help-keys')!.textContent).toContain('Espacio')
+    expect(help.querySelector('.fs-help-keys')!.textContent).toContain('Shift')
+    expect(help.querySelector('.fs-help-keys')!.textContent).toContain('Q')
+    expect(help.querySelector('.fs-help-touch')!.textContent).toContain('Chutar')
+  })
+
   it('el controlador recibe la entrada sumada de la sesión y del pad', () => {
     const { container } = setup('host', true)
     const steal = container.querySelector<HTMLElement>('.fs-btn-steal')!
@@ -258,6 +267,8 @@ describe('módulo del fútbol sala', () => {
     expect(createPitchRenderer).toHaveBeenCalledTimes(1)
     expect(createPitchRenderer.mock.calls[0]![1]).toBe(container.querySelector('.fs-stage'))
     expect(createPitchRenderer.mock.calls[0]![2]).toBe('guest')
+    // Los avatares de la sesión (los de la sesión local son null: el dibujo pone uno por defecto).
+    expect(createPitchRenderer.mock.calls[0]![4]).toEqual({ mine: null, rival: null })
     const v = view({ mySide: 'guest' })
     ctl.onFrame!(v)
     expect(renderer.draw).toHaveBeenCalledWith(v)

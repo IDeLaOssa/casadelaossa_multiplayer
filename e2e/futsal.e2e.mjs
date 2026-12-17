@@ -16,7 +16,8 @@
  * Ana pulsa teclas según la vista del juego (`__fsView.world`). Sin balón, corre hacia él.
  * Con el balón, lo sube por una columna lateral (x = 225 o 375, alternando en cada intento)
  * hasta y = 150, se para, mantiene Espacio 1 s (carga máxima), gira 45° hacia la
- * portería pulsando también W y A/D y suelta Espacio: tiro diagonal a corta distancia, con
+ * portería pulsando también D y S/W (el campo se ve en horizontal: D = hacia la portería
+ * rival, S/W = ±x del mundo) y suelta Espacio: tiro diagonal a corta distancia, con
  * el portero (que sigue al balón en x) fuera de sitio. Un tiro recto a media distancia se lo
  * para siempre, incluso el «fácil». Tras cada chute vuelve a por el balón y reintenta hasta
  * que el partido acaba. Bea no se mueve.
@@ -217,13 +218,17 @@ function makeKeys(page) {
   }
 }
 
-/** Teclas de movimiento hacia el vector (dx, dy). */
+/**
+ * Teclas de movimiento (del anfitrión) hacia el vector (dx, dy) del MUNDO. El campo se ve en
+ * horizontal con la portería propia a la izquierda (src/games/futsal/screen.ts): para el
+ * anfitrión, pantalla = (−dy, dx), es decir D = −y (hacia la portería rival), S = +x.
+ */
 function dirKeys(dx, dy, dead = 12) {
   const s = new Set()
-  if (dx > dead) s.add('KeyD')
-  if (dx < -dead) s.add('KeyA')
-  if (dy > dead) s.add('KeyS')
-  if (dy < -dead) s.add('KeyW')
+  if (-dy > dead) s.add('KeyD')
+  if (-dy < -dead) s.add('KeyA')
+  if (dx > dead) s.add('KeyS')
+  if (dx < -dead) s.add('KeyW')
   return s
 }
 
@@ -272,8 +277,9 @@ async function hostPlays(a, maxMs, onShot) {
           const t = Date.now() - chargeStart
           want = new Set(['Space'])
           if (t >= CHARGE_HOLD_MS) {
-            // Girar hacia el centro de la portería (a la derecha si Ana está a la izquierda).
-            want.add('KeyW').add(side < 0 ? 'KeyD' : 'KeyA')
+            // Girar hacia el centro de la portería (+x en el mundo si Ana está en la columna de x
+            // pequeña): en pantalla, D (hacia la portería) y S/W (+x/−x).
+            want.add('KeyD').add(side < 0 ? 'KeyS' : 'KeyW')
           }
           if (t >= CHARGE_HOLD_MS + TURN_MS) {
             want = new Set()
