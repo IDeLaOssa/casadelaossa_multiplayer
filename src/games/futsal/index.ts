@@ -114,9 +114,15 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
     .then(([Phaser, { createPitchRenderer }]) => {
       if (destroyed) return
       stage.replaceChildren()
-      pitch = createPitchRenderer(Phaser, stage, mySide, () => {
-        if (!destroyed) controller.ready()
-      })
+      pitch = createPitchRenderer(
+        Phaser,
+        stage,
+        mySide,
+        () => {
+          if (!destroyed) controller.ready()
+        },
+        { mine: session.me.avatar, rival: session.opponent.avatar },
+      )
     })
     .catch((err) => {
       console.error('fútbol sala: no se pudo cargar el campo', err)
