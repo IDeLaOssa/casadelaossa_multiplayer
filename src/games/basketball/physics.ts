@@ -221,6 +221,25 @@ function collideWalls(p: Ball) {
   }
 }
 
+/**
+ * Balón suelto `dt` s: rozamiento, paredes y tablero (sin jugadores). Lo usa `step` y el
+ * controlador para adelantar por la latencia el balón suelto del rival.
+ */
+export function driftBall(b: Ball, dt: number): Ball {
+  const p = { ...b }
+  const h = dt / SUBSTEPS
+  const friction = BALL_FRICTION_PER_S ** h
+  limitSpeed(p, BALL_MAX_SPEED)
+  for (let i = 0; i < SUBSTEPS; i++) {
+    p.x += p.vx * h
+    p.y += p.vy * h
+    p.vx *= friction
+    p.vy *= friction
+    collideWalls(p)
+  }
+  return p
+}
+
 /** Balón llevado: pegado delante del jugador; z bota entre 0 y BOUNCE_AMP (solo dibujo, depende del tick). */
 function carryBall(w: World, side: Side) {
   const p = w.players[side]
@@ -306,15 +325,20 @@ function clearMustClear(w: World) {
   if (w.mustClear && w.owner === w.mustClear && isThree(w.players[w.mustClear])) w.mustClear = null
 }
 
-/** Hechos que `step` comunica a quien lo llama (el controlador). */
-export type StepEvent = { type: 'basket'; by: Side; points: 2 | 3; n: number }
+/**
+ * Hechos que `step` comunica a quien lo llama (el controlador). `block`: `by` taponó el tiro
+ * `n` del rival (o su carga, con `n = -1`).
+ */
+export type StepEvent =
+  | { type: 'basket'; by: Side; points: 2 | 3; n: number }
+  | { type: 'block'; by: Side; n: number }
 
 export type StepOptions = {
   local?: Side
   /**
-   * Salida: `step` añade aquí los hechos del tick (hoy solo `basket`, cuando un tiro termina
-   * en canasta). El controlador la usa como el del fútbol usa `goal`; `n` sirve para no
-   * contar dos veces el mismo tiro.
+   * Salida: `step` añade aquí los hechos del tick (`basket` cuando un tiro termina en canasta,
+   * `block` cuando un tapón anula un tiro o una carga). El controlador la usa como el del
+   * fútbol usa `goal`; `n` sirve para no contar dos veces el mismo tiro.
    */
   events?: StepEvent[]
 }
@@ -432,6 +456,7 @@ function stepRest(
     ) {
       a.state = 'free'
       a.stateMs = 0
+      opts.events?.push({ type: 'block', by: def, n: -1 })
       return finishTick(blockShot(next, def), dtMs)
     }
   }
@@ -448,6 +473,7 @@ function stepRest(
       if (Math.hypot(a.x - b.x, a.y - b.y) < BLOCK_REACH) {
         a.state = 'free'
         a.stateMs = 0
+        opts.events?.push({ type: 'block', by: def, n: sh.n })
         return finishTick(blockShot(next, def), dtMs)
       }
     }
@@ -461,16 +487,7 @@ function stepRest(
     collideWalls(next.ball)
     clearMustClear(next)
   } else {
-    const h = dt / SUBSTEPS
-    const friction = BALL_FRICTION_PER_S ** h
-    limitSpeed(next.ball, BALL_MAX_SPEED)
-    for (let i = 0; i < SUBSTEPS; i++) {
-      next.ball.x += next.ball.vx * h
-      next.ball.y += next.ball.vy * h
-      next.ball.vx *= friction
-      next.ball.vy *= friction
-      collideWalls(next.ball)
-    }
+    next.ball = driftBall(next.ball, dt)
     // Posesión: toca el balón suelto el que no esté en `noTouch`; si son los dos, el más cercano.
     let best: Side | null = null
     let bestD = Infinity

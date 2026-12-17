@@ -165,7 +165,7 @@ describe('tiro dentro de step', () => {
     expect(w.shot).toBeNull()
     expect(w.owner).toBeNull()
     for (let i = 0; i < 300; i++) w = step(w, { host: idle, guest: { ...idle, steal: 1 } }, DT, { events: events as never })
-    expect(events).toHaveLength(0)
+    expect(events).toEqual([{ type: 'block', by: 'guest', n: 1 }])
     expect(w.score.host).toBe(0)
   })
   it('tapón lejos o tarde no anula', () => {
