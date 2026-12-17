@@ -198,10 +198,27 @@ function drawShoe(ctx: CanvasRenderingContext2D, cx: number, shoe: Shoe, flip: n
 }
 
 /**
+ * Postura opcional (para animar): cuánto se levanta cada pie (u de la caja de 100, la pierna
+ * se acorta como una rodilla que se dobla vista de frente), cuánto se abre hacia fuera y el
+ * balanceo de brazos (-1..1: positivo sube la mano derecha y baja la izquierda).
+ */
+export type AvatarPose = { lift?: [number, number]; spread?: [number, number]; arms?: number }
+
+/**
  * Pinta el avatar dentro de la caja cuadrada (x, y, size, size) del contexto.
  * No toca el estado del contexto fuera de la llamada (save/restore).
  */
-export function drawAvatar(ctx: CanvasRenderingContext2D, avatar: Avatar, x: number, y: number, size: number): void {
+export function drawAvatar(
+  ctx: CanvasRenderingContext2D,
+  avatar: Avatar,
+  x: number,
+  y: number,
+  size: number,
+  pose: AvatarPose = {},
+): void {
+  const lift = pose.lift ?? [0, 0]
+  const spread = pose.spread ?? [0, 0]
+  const arms = pose.arms ?? 0
   const skin = AVATAR_OPTIONS.skins[avatar.skin] ?? AVATAR_OPTIONS.skins[0]
   const skinShade = shade(skin, -0.14)
   const shoe = SHOES[avatar.shoes] ?? SHOES[0]
@@ -224,14 +241,17 @@ export function drawAvatar(ctx: CanvasRenderingContext2D, avatar: Avatar, x: num
 
   hairBack(ctx, avatar.hair, avatar.hairColor)
 
-  // piernas
-  for (const lx of [38.5, 53.5]) {
-    roundRect(ctx, lx, 70, 8, 18, 2)
+  // piernas y zapatillas (con la postura: el pie levantado sube y la pierna se acorta)
+  ;[38.5, 53.5].forEach((lx, i) => {
+    roundRect(ctx, lx + spread[i], 70, 8, 18 - lift[i], 2)
     fillStroke(ctx, skin)
-  }
-
-  drawShoe(ctx, 42.5, shoe, -1)
-  drawShoe(ctx, 57.5, shoe, 1)
+  })
+  ;[42.5, 57.5].forEach((cx, i) => {
+    ctx.save()
+    ctx.translate(spread[i], -lift[i])
+    drawShoe(ctx, cx, shoe, i === 0 ? -1 : 1)
+    ctx.restore()
+  })
 
   // pantalón: cintura y dos perneras con una muesca en el centro
   ctx.beginPath()
@@ -257,15 +277,16 @@ export function drawAvatar(ctx: CanvasRenderingContext2D, avatar: Avatar, x: num
 
   // brazos (detrás de la camiseta) y manos
   for (const [ax, dir] of [[29, -1], [71, 1]] as const) {
+    const swing = arms * dir * 4 // la mano que va adelante sube (vista de frente parece más corta)
     ctx.beginPath()
     ctx.moveTo(ax - 3, 46)
     ctx.lineTo(ax + 3, 46)
-    ctx.lineTo(ax + 3 + dir * 2.5, 64)
-    ctx.lineTo(ax - 3 + dir * 2.5, 64)
+    ctx.lineTo(ax + 3 + dir * 2.5, 64 - swing)
+    ctx.lineTo(ax - 3 + dir * 2.5, 64 - swing)
     ctx.closePath()
     fillStroke(ctx, skin)
     ctx.beginPath()
-    ctx.arc(ax + dir * 2.5, 66, 3.6, 0, Math.PI * 2)
+    ctx.arc(ax + dir * 2.5, 66 - swing, 3.6, 0, Math.PI * 2)
     fillStroke(ctx, skin)
   }
 

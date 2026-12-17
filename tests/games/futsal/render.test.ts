@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FRAMES } from '../../../src/games/futsal/anim'
 import type { Avatar } from '../../../src/core/types'
 import { FIELD_H, FIELD_W, PLAYER_R, keeperY } from '../../../src/games/futsal/config'
 import type { FsView } from '../../../src/games/futsal/controller'
@@ -112,7 +113,7 @@ function fakeGraphics(log: Call[]) {
   })
   return chain
 }
-type FakeImage = { key: string; x: number; y: number; depth: number; alpha: number; originY: number; displayHeight: number }
+type FakeImage = { id: string; key: string; x: number; y: number; depth: number; alpha: number; rotation: number; originY: number; displayHeight: number }
 function fakePhaser() {
   const textures: string[] = []
   const images: FakeImage[] = []
@@ -123,13 +124,15 @@ function fakePhaser() {
     add: {
       graphics: () => fakeGraphics(log),
       image: (x: number, y: number, key: string) => {
-        const im: FakeImage = { key, x, y, depth: 0, alpha: 1, originY: 0.5, displayHeight: 0 }
+        const im: FakeImage = { id: key.replace(/-stand$/, ''), key, x, y, depth: 0, alpha: 1, rotation: 0, originY: 0.5, displayHeight: 0 }
         const api = {
           setOrigin(_x: number, oy: number) { im.originY = oy; return api },
           setDisplaySize(_w: number, h: number) { im.displayHeight = h; return api },
           setPosition(x2: number, y2: number) { im.x = x2; im.y = y2; return api },
           setDepth(d: number) { im.depth = d; return api },
           setAlpha(a: number) { im.alpha = a; return api },
+          setTexture(k: string) { im.key = k; return api },
+          setRotation(r: number) { im.rotation = r; return api },
         }
         images.push(im)
         return api
@@ -160,14 +163,15 @@ describe('createPitchRenderer con Phaser simulado', () => {
     expect(f.config().width).toBeGreaterThan(f.config().height)
   })
 
-  it('crea una textura por avatar (2 jugadores y 2 porteros) y una imagen de pie para cada uno', () => {
+  it('crea las posturas de cada avatar (2 jugadores y 2 porteros) y una imagen de pie para cada uno', () => {
     const f = fakePhaser()
     const onReady = vi.fn()
     createPitchRenderer(f.Phaser as never, document.createElement('div'), 'host', onReady, { mine: AV, rival: null })
     f.create()
     expect(onReady).toHaveBeenCalledTimes(1)
-    expect(new Set(f.textures).size).toBe(4)
+    expect(new Set(f.textures).size).toBe(4 * FRAMES.length)
     expect(f.images).toHaveLength(4)
+    expect(f.images.every((im) => im.key.endsWith('-stand'))).toBe(true)
     for (const im of f.images) {
       expect(im.displayHeight).toBeGreaterThan(0)
       expect(im.originY).toBeGreaterThan(0.85) // pies (no el centro) en la posición
@@ -204,9 +208,33 @@ describe('createPitchRenderer con Phaser simulado', () => {
     for (let t = 0; t < 400; t += 45) {
       now.mockReturnValue(t)
       r.draw(view('host', (w) => { w.players.host = { ...w.players.host, state: 'stunned', stateMs: 300 } }))
-      alphas.add(f.images.find((i) => i.key === f.textures[0])!.alpha)
+      alphas.add(f.images.find((i) => i.id === 'fs-avatar-mine')!.alpha)
     }
     expect(alphas.size).toBe(2)
+  })
+
+  it('al correr cambia de postura (zancadas) y al soltar el chute da una patada', () => {
+    const f = fakePhaser()
+    const r = createPitchRenderer(f.Phaser as never, document.createElement('div'), 'host', undefined, { mine: null, rival: null })
+    f.create()
+    const now = vi.spyOn(performance, 'now')
+    const mine = () => f.images.find((i) => i.id === 'fs-avatar-mine')!
+    const seen = new Set<string>()
+    for (let t = 0; t <= 800; t += 16) {
+      now.mockReturnValue(t)
+      // El anfitrión avanza hacia la portería rival (y decrece): en pantalla va a la derecha.
+      r.draw(view('host', (w) => { w.players.host = { ...w.players.host, y: 800 - (300 * t) / 1000 } }))
+      seen.add(mine().key)
+    }
+    expect(seen).toContain('fs-avatar-mine-runA')
+    expect(seen).toContain('fs-avatar-mine-runB')
+    expect(mine().rotation).toBeGreaterThan(0) // inclinado hacia donde corre
+    // Carga y suelta el chute (el balón ya no es suyo): patada.
+    now.mockReturnValue(2000)
+    r.draw(view('host', (w) => { w.players.host = { ...w.players.host, y: 560, charging: true, charge: 0.5 }; w.owner = 'host' }))
+    now.mockReturnValue(2016)
+    r.draw(view('host', (w) => { w.players.host = { ...w.players.host, y: 560, charging: false }; w.owner = null }))
+    expect(mine().key).toBe('fs-avatar-mine-kick')
   })
 
   it('destroy() destruye el juego', () => {

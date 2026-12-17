@@ -7,10 +7,13 @@
  * izquierda. Los jugadores y los porteros son avatares de pie (texturas pintadas una vez con
  * drawAvatar) con los pies en su posición, un anillo de su color en el suelo y el orden de
  * dibujo por la y de pantalla (quien está más abajo tapa al de detrás).
+ * Cada avatar tiene varias posturas (anim.ts): de pie, zancadas y patada, y al correr bota y
+ * se inclina hacia donde va.
  */
 import type * as PhaserNS from 'phaser'
 import type { Avatar } from '../../core/types'
-import { drawAvatar } from '../../shared/avatar/draw'
+import { drawAvatar, type AvatarPose } from '../../shared/avatar/draw'
+import { createStrideAnimator, FRAMES, POSES, type Frame, type StrideAnimator } from './anim'
 import { BALL_R, DRIBBLE_CD_MS, GOAL_W, PLAYER_R, keeperY } from './config'
 import type { FsView } from './controller'
 import { SCREEN_H, SCREEN_W, worldDirToScreen, worldToScreen } from './screen'
@@ -119,14 +122,14 @@ export function sceneLayout(v: FsView, mySide: Side): SceneLayout {
   }
 }
 
-/** Lienzo con el avatar de cuerpo entero (los porteros, con guantes). */
-function avatarCanvas(avatar: Avatar, keeper: boolean): HTMLCanvasElement {
+/** Lienzo con el avatar de cuerpo entero en una postura (los porteros, con guantes y brazos quietos). */
+function avatarCanvas(avatar: Avatar, keeper: boolean, pose: AvatarPose = {}): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   canvas.width = TEX_PX
   canvas.height = TEX_PX
   const ctx = canvas.getContext('2d')
   if (!ctx) return canvas
-  drawAvatar(ctx, avatar, 0, 0, TEX_PX)
+  drawAvatar(ctx, avatar, 0, 0, TEX_PX, keeper ? { ...pose, arms: 0 } : pose)
   if (keeper) {
     const k = TEX_PX / 100
     ctx.save()
@@ -164,7 +167,31 @@ export function createPitchRenderer(
   let ballG: G | null = null
   let overlay: G | null = null
   const marks: Partial<Record<Team, G>> = {}
-  const bodies: Partial<Record<'mine' | 'rival' | 'kMine' | 'kRival', Img>> = {}
+  type BodyId = 'mine' | 'rival' | 'kMine' | 'kRival'
+  const bodies: Partial<Record<BodyId, Img>> = {}
+  const anims: Record<BodyId, StrideAnimator> = {
+    mine: createStrideAnimator(),
+    rival: createStrideAnimator(),
+    kMine: createStrideAnimator(),
+    kRival: createStrideAnimator(),
+  }
+  /** Si cada jugador estaba cargando el chute en el fotograma anterior (para detectar el disparo). */
+  const wasCharging: Record<Team, boolean> = { mine: false, rival: false }
+  const texKey = (id: BodyId, frame: Frame) => `fs-avatar-${id}-${frame}`
+
+  /** Coloca un cuerpo con su postura, bote e inclinación del fotograma. */
+  function placeBody(id: BodyId, at: Placed, now: number, kicked = false, stunned = false): void {
+    const body = bodies[id]
+    const a = anims[id].update(at, now, kicked)
+    if (!body) return
+    const frame: Frame = stunned ? 'stand' : a.frame
+    const tilt = stunned ? Math.sin(now / 70) * 0.12 : a.tilt
+    body
+      .setTexture(texKey(id, frame))
+      .setPosition(at.x + MX, at.y + MT + (stunned ? 0 : a.bob))
+      .setRotation(tilt)
+      .setDepth(at.depth)
+  }
   let pending: FsView | null = null
   /** Últimas posiciones de cada jugador mientras regatea (estela). */
   const trails: Record<Team, Vec[]> = { mine: [], rival: [] }
@@ -227,7 +254,7 @@ export function createPitchRenderer(
     t.fillStyle(C.star).fillPoints(pts, true)
   }
 
-  function drawPlayer(team: Team, p: Player, at: Placed, now: number) {
+  function drawPlayer(team: Team, p: Player, at: Placed, now: number, hasBall: boolean) {
     const fill = team === 'mine' ? C.mine : C.rival
     const dark = team === 'mine' ? C.mineDark : C.rivalDark
     const t = ground!
@@ -242,8 +269,11 @@ export function createPitchRenderer(
     const stunned = p.state === 'stunned'
     const alpha = stunned && Math.floor(now / 90) % 2 === 0 ? 0.45 : 1
     drawFootRing(t, at, fill)
-    const body = bodies[team]
-    body?.setPosition(at.x + MX, at.y + MT).setDepth(at.depth).setAlpha(alpha)
+    // Patada: deja de cargar y el balón ya no es suyo (si se lo roban no cuenta como chute).
+    const kicked = wasCharging[team] && !p.charging && !hasBall
+    wasCharging[team] = p.charging
+    placeBody(team, at, now, kicked, stunned)
+    bodies[team]?.setAlpha(alpha)
     // Marca de dirección: punta hacia donde encara, fuera del anillo. Va justo encima de su
     // propio cuerpo (si encara hacia arriba no la tapan sus piernas) y debajo de quien esté delante.
     const m = marks[team]
@@ -303,10 +333,10 @@ export function createPitchRenderer(
     overlay!.clear()
     drawFootRing(ground, l.keepers.mine, C.mine)
     drawFootRing(ground, l.keepers.rival, C.rival)
-    bodies.kMine?.setPosition(l.keepers.mine.x + MX, l.keepers.mine.y + MT).setDepth(l.keepers.mine.depth)
-    bodies.kRival?.setPosition(l.keepers.rival.x + MX, l.keepers.rival.y + MT).setDepth(l.keepers.rival.depth)
-    drawPlayer('rival', w.players[rival], l.players.rival, now)
-    drawPlayer('mine', w.players[mySide], l.players.mine, now)
+    placeBody('kMine', l.keepers.mine, now)
+    placeBody('kRival', l.keepers.rival, now)
+    drawPlayer('rival', w.players[rival], l.players.rival, now, w.owner === rival)
+    drawPlayer('mine', w.players[mySide], l.players.mine, now, w.owner === mySide)
     drawCooldown(w.players[mySide], l.players.mine)
     drawBall(l.ball)
   }
@@ -328,16 +358,15 @@ export function createPitchRenderer(
         pitchG = layer(0)
         ground = layer(50)
         drawPitch(pitchG)
-        const textures: [keyof typeof bodies, Avatar, boolean][] = [
+        const textures: [BodyId, Avatar, boolean][] = [
           ['mine', avatars.mine ?? defaultAvatar('mine'), false],
           ['rival', avatars.rival ?? defaultAvatar('rival'), false],
           ['kMine', keeperAvatar('mine'), true],
           ['kRival', keeperAvatar('rival'), true],
         ]
         for (const [id, avatar, keeper] of textures) {
-          const key = `fs-avatar-${id}`
-          this.textures.addCanvas(key, avatarCanvas(avatar, keeper))
-          bodies[id] = this.add.image(-1000, -1000, key).setOrigin(0.5, FEET).setDisplaySize(BOX, BOX)
+          for (const frame of FRAMES) this.textures.addCanvas(texKey(id, frame), avatarCanvas(avatar, keeper, POSES[frame]))
+          bodies[id] = this.add.image(-1000, -1000, texKey(id, 'stand')).setOrigin(0.5, FEET).setDisplaySize(BOX, BOX)
         }
         marks.mine = layer(0)
         marks.rival = layer(0)
