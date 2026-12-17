@@ -129,7 +129,7 @@
   position: relative;
   width: 100%;
   /* Lo que queda bajo el campo (que ocupa el ancho menos el margen de la pantalla, 1rem). */
-  height: max(170px, calc(100dvh - var(--fs-reserve) - (100vw - 1rem) / var(--fs-ar)));
+  height: max(158px, calc(100dvh - var(--fs-reserve) - (100vw - 1rem) / var(--fs-ar)));
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -202,6 +202,17 @@
 .fs-touchpad .fs-btn-dribble { grid-area: dribble; background: #38bdf8; }
 .fs-touchpad .fs-btn-steal { grid-area: steal; background: #a3e635; }
 
+/* Texto de los controles bajo el campo. */
+.fs-root .fs-help {
+  margin: 0;
+  max-width: 100%;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--muted, #b4c4b8);
+}
+.fs-root .fs-help-touch { display: none; }
+
 @media (max-width: 640px) {
   .fs-root .fs-board { font-size: 1.6rem; }
 }
@@ -209,7 +220,10 @@
 @media (pointer: coarse) {
   .fs-touchpad { display: block; }
   /* Vertical: cabecera de la app, de la partida y marcador; el campo va a todo lo ancho. */
-  .fs-root { --fs-reserve: 252px; gap: 0.35rem; }
+  .fs-root { --fs-reserve: 272px; gap: 0.35rem; }
+  .fs-root .fs-help { font-size: 0.75rem; }
+  .fs-root .fs-help-keys { display: none; }
+  .fs-root .fs-help-touch { display: inline; }
   .fs-root .fs-score { width: 100%; padding: 0.1rem 0.6rem 0.15rem; gap: 0 0.5rem; }
   .fs-root .fs-name { line-height: 1.2; }
   .fs-root .fs-middle { flex-direction: row; align-items: baseline; gap: 0.5rem; }
@@ -247,6 +261,8 @@
   }
   .fs-root .fs-rival { text-align: center; }
   .fs-root .fs-name { font-size: 0.9rem; }
+  /* En horizontal no cabe: el alto es para el campo. */
+  .fs-root .fs-help { display: none; }
   .fs-root .fs-middle { flex-direction: column; align-items: center; gap: 0; }
   .fs-root .fs-pitch {
     grid-column: 2;

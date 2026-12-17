@@ -202,6 +202,15 @@ describe('módulo del fútbol sala', () => {
     expect(labels).toEqual(['Chutar', 'Regate', 'Robar'])
   })
 
+  it('explica los controles de teclado y táctiles bajo el campo', () => {
+    const { container } = setup('host')
+    const help = container.querySelector('.fs-help')!
+    expect(help.querySelector('.fs-help-keys')!.textContent).toContain('Espacio')
+    expect(help.querySelector('.fs-help-keys')!.textContent).toContain('Shift')
+    expect(help.querySelector('.fs-help-keys')!.textContent).toContain('Q')
+    expect(help.querySelector('.fs-help-touch')!.textContent).toContain('Chutar')
+  })
+
   it('el controlador recibe la entrada sumada de la sesión y del pad', () => {
     const { container } = setup('host', true)
     const steal = container.querySelector<HTMLElement>('.fs-btn-steal')!

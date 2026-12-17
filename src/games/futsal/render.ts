@@ -58,7 +58,7 @@ const AREA_R = GOAL_W / 2 + 60
 const CENTER_R = 80
 
 /** Alto visible del avatar (de los pies a la coronilla): ~2,6 × PLAYER_R. */
-export const AVATAR_H = Math.round(2.6 * PLAYER_R)
+export const AVATAR_H = Math.round(3.6 * PLAYER_R)
 /** En la caja 100 × 100 de drawAvatar, los pies están en y ≈ 93 y la coronilla en y ≈ 8. */
 const FEET = 0.93
 const BOX = AVATAR_H / 0.85

@@ -30,8 +30,8 @@ describe('colores y avatares del fútbol sala', () => {
   })
 
   it('el avatar mide ~2,6 × PLAYER_R de alto', () => {
-    expect(AVATAR_H).toBeGreaterThanOrEqual(2.4 * PLAYER_R)
-    expect(AVATAR_H).toBeLessThanOrEqual(2.8 * PLAYER_R)
+    expect(AVATAR_H).toBeGreaterThanOrEqual(3.4 * PLAYER_R)
+    expect(AVATAR_H).toBeLessThanOrEqual(3.8 * PLAYER_R)
   })
 
   it('sin avatar hay uno por defecto, determinista y con el color de su equipo', () => {
