@@ -18,6 +18,8 @@ export interface NetChannel {
   history(): Promise<unknown[]>
   /** Transporte en uso (solo informativo; los canales de acción lo exponen). */
   transport?(): 'p2p' | 'relay' | 'store'
+  /** Con transporte 'p2p': 'turn' si el canal pasa por el servidor TURN (solo informativo). */
+  route?(): 'direct' | 'turn' | null
   close(): void
 }
 

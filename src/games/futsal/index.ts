@@ -82,7 +82,7 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
     if (now - netAt < NET_REFRESH_MS) return
     netAt = now
     const rtt = v.rttMs
-    net.textContent = `${TRANSPORT_LABEL[v.transport]} · ${rtt === null ? '—' : rtt} ms`
+    net.textContent = `${v.transport === 'p2p' && session.net.route?.() === 'turn' ? 'TURN' : TRANSPORT_LABEL[v.transport]} · ${rtt === null ? '—' : rtt} ms`
     net.dataset.level = rtt === null || rtt < NET_WARN_MS ? 'ok' : rtt < NET_BAD_MS ? 'warn' : 'bad'
   }
 

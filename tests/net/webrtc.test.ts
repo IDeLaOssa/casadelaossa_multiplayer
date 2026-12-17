@@ -26,7 +26,7 @@ vi.mock('firebase/database', () => ({
   },
 }))
 
-import { createWebRtc, STUN_SERVERS } from '../../src/net/webrtc'
+import { createWebRtc, detectRoute, iceServers, STUN_SERVERS } from '../../src/net/webrtc'
 
 class FakeChannel {
   readyState = 'connecting'
@@ -430,5 +430,75 @@ describe('createWebRtc: close', () => {
     await flush()
     link.close()
     expect(FakePeer.all[0].close).toHaveBeenCalled()
+  })
+})
+
+describe('servidores ICE y ruta TURN', () => {
+  it('sin credenciales solo usa STUN', () => {
+    expect(iceServers({})).toEqual(STUN_SERVERS)
+    expect(iceServers({ VITE_TURN_USERNAME: 'u', VITE_TURN_CREDENTIAL: ' ' })).toEqual(STUN_SERVERS)
+  })
+
+  it('con credenciales añade el TURN (UDP, TCP y TLS) con usuario y contraseña', () => {
+    const servers = iceServers({ VITE_TURN_USERNAME: 'usr', VITE_TURN_CREDENTIAL: 'pwd' })
+    expect(servers[0]).toEqual(STUN_SERVERS[0])
+    const turn = servers[1]
+    expect(turn.username).toBe('usr')
+    expect(turn.credential).toBe('pwd')
+    const urls = turn.urls as string[]
+    expect(urls.some((u) => u.startsWith('turn:') && !u.includes('tcp'))).toBe(true)
+    expect(urls.some((u) => u.includes('transport=tcp'))).toBe(true)
+    expect(urls.some((u) => u.startsWith('turns:') && u.includes(':443'))).toBe(true)
+  })
+
+  it('el peer se crea con los servidores ICE indicados', async () => {
+    const ice = iceServers({ VITE_TURN_USERNAME: 'u', VITE_TURN_CREDENTIAL: 'p' })
+    createWebRtc({ matchId: 'm1', myUid: 'me', oppUid: 'op', isHost: true, fb, makePeer, ice })
+    await flush()
+    expect(FakePeer.all[0].cfg.iceServers).toEqual(ice)
+  })
+
+  const statsOf = (rows: Record<string, unknown>[]) =>
+    ({ getStats: async () => new Map(rows.map((r) => [r.id, r])) }) as unknown as RTCPeerConnection
+
+  it('detectRoute: relay en el par elegido → turn; host/srflx → direct', async () => {
+    const rows = (localType: string) => [
+      { id: 't', type: 'transport', selectedCandidatePairId: 'p' },
+      { id: 'p', type: 'candidate-pair', localCandidateId: 'l', remoteCandidateId: 'r', state: 'succeeded' },
+      { id: 'l', type: 'local-candidate', candidateType: localType },
+      { id: 'r', type: 'remote-candidate', candidateType: 'srflx' },
+    ]
+    expect(await detectRoute(statsOf(rows('relay')))).toBe('turn')
+    expect(await detectRoute(statsOf(rows('srflx')))).toBe('direct')
+  })
+
+  it('detectRoute: sin transporte usa el par nominado; sin datos → null', async () => {
+    const rows = [
+      { id: 'p', type: 'candidate-pair', localCandidateId: 'l', remoteCandidateId: 'r', state: 'succeeded', nominated: true },
+      { id: 'l', type: 'local-candidate', candidateType: 'host' },
+      { id: 'r', type: 'remote-candidate', candidateType: 'relay' },
+    ]
+    expect(await detectRoute(statsOf(rows))).toBe('turn')
+    expect(await detectRoute(statsOf([]))).toBeNull()
+    expect(await detectRoute({} as RTCPeerConnection)).toBeNull()
+  })
+
+  it('route() informa del TURN tras abrir el canal y vuelve a null al cerrarse', async () => {
+    const link = mk(true)
+    await flush()
+    const pc = FakePeer.all[0] as FakePeer & { getStats?: () => Promise<Map<string, unknown>> }
+    pc.getStats = async () =>
+      new Map<string, unknown>([
+        ['t', { id: 't', type: 'transport', selectedCandidatePairId: 'p' }],
+        ['p', { id: 'p', type: 'candidate-pair', localCandidateId: 'l', remoteCandidateId: 'r' }],
+        ['l', { id: 'l', type: 'local-candidate', candidateType: 'relay' }],
+        ['r', { id: 'r', type: 'remote-candidate', candidateType: 'host' }],
+      ])
+    expect(link.route()).toBeNull()
+    pc.channel.open()
+    await flush()
+    expect(link.route()).toBe('turn')
+    link.close()
+    expect(link.route()).toBeNull()
   })
 })

@@ -4,7 +4,36 @@ import { RTC_ROOT } from './rtdb-relay'
 
 const MAX_OPP_ICE = 200
 
-export const STUN_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }]
+export const STUN_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
+
+/** Servidor TURN de Metered (región Europa oeste). Puertos 80/443 y TCP para redes que bloquean UDP. */
+const TURN_HOST = 'eu-west.relay.metered.ca'
+
+type TurnEnv = { VITE_TURN_USERNAME?: string; VITE_TURN_CREDENTIAL?: string }
+
+/**
+ * Servidores ICE: STUN siempre y, si el build trae credenciales (secretos de GitHub
+ * TURN_USERNAME / TURN_PASSWORD), también el TURN, que hace de puente cuando la
+ * conexión directa entre los dos navegadores no es posible.
+ */
+export function iceServers(env: TurnEnv = import.meta.env as TurnEnv): RTCIceServer[] {
+  const username = env.VITE_TURN_USERNAME?.trim()
+  const credential = env.VITE_TURN_CREDENTIAL?.trim()
+  if (!username || !credential) return STUN_SERVERS
+  return [
+    ...STUN_SERVERS,
+    {
+      urls: [
+        `turn:${TURN_HOST}:80`,
+        `turn:${TURN_HOST}:80?transport=tcp`,
+        `turn:${TURN_HOST}:443`,
+        `turns:${TURN_HOST}:443?transport=tcp`,
+      ],
+      username,
+      credential,
+    },
+  ]
+}
 
 export type PeerLink = {
   isOpen(): boolean
@@ -13,6 +42,8 @@ export type PeerLink = {
   onMessage(cb: (data: unknown) => void): () => void
   /** Se dispara si un canal que estuvo abierto se cae (no por nuestro propio close()). */
   onClose(cb: () => void): () => void
+  /** Ruta del canal abierto: 'turn' si pasa por el servidor TURN; null mientras no se sabe. */
+  route(): 'direct' | 'turn' | null
   close(): void
 }
 
@@ -23,6 +54,30 @@ type WebRtcParams = {
   isHost: boolean
   fb?: FirebaseHandles
   makePeer?: (cfg: RTCConfiguration) => RTCPeerConnection
+  /** Servidores ICE; por defecto iceServers(). */
+  ice?: RTCIceServer[]
+}
+
+/** Lee de las estadísticas del peer si el par de candidatos elegido usa un relé TURN. */
+export async function detectRoute(pc: RTCPeerConnection): Promise<'direct' | 'turn' | null> {
+  if (typeof pc.getStats !== 'function') return null
+  const stats = await pc.getStats()
+  const byId = new Map<string, Record<string, unknown>>()
+  stats.forEach((r: Record<string, unknown>) => byId.set(r.id as string, r))
+  let pair: Record<string, unknown> | undefined
+  for (const r of byId.values()) {
+    if (r.type === 'transport' && typeof r.selectedCandidatePairId === 'string') pair = byId.get(r.selectedCandidatePairId)
+  }
+  if (!pair) {
+    for (const r of byId.values()) {
+      if (r.type === 'candidate-pair' && r.state === 'succeeded' && (r.nominated || r.selected)) pair = r
+    }
+  }
+  if (!pair) return null
+  const local = byId.get(pair.localCandidateId as string)
+  const remote = byId.get(pair.remoteCandidateId as string)
+  if (!local && !remote) return null
+  return local?.candidateType === 'relay' || remote?.candidateType === 'relay' ? 'turn' : 'direct'
 }
 
 /**
@@ -52,6 +107,8 @@ export function createWebRtc(p: WebRtcParams): PeerLink {
   let closed = false
   let open = false
   let wasOpen = false // el peer vigente llegó a abrirse
+  let route: 'direct' | 'turn' | null = null
+  const ice = p.ice ?? iceServers()
 
   // Estado de la negociación vigente.
   let pc: RTCPeerConnection | null = null
@@ -97,13 +154,14 @@ export function createWebRtc(p: WebRtcParams): PeerLink {
     open = false
     remoteSet = false
     wasOpen = false
+    route = null
   }
 
   const newPeer = (newSid: string): RTCPeerConnection => {
     teardownPeer()
     sid = newSid
     const mine = gen
-    const conn = makePeer({ iceServers: STUN_SERVERS })
+    const conn = makePeer({ iceServers: ice })
     pc = conn
     conn.onicecandidate = (ev) => {
       if (closed || mine !== gen || !ev.candidate) return
@@ -140,6 +198,14 @@ export function createWebRtc(p: WebRtcParams): PeerLink {
       if (closed || mine !== gen) return
       open = true
       wasOpen = true
+      const conn = pc
+      if (conn) {
+        void detectRoute(conn)
+          .then((r) => {
+            if (!closed && mine === gen) route = r
+          })
+          .catch(() => {})
+      }
       fire(openCbs, 'apertura')
     }
     dc.onclose = () => notifyClose(mine)
@@ -311,6 +377,7 @@ export function createWebRtc(p: WebRtcParams): PeerLink {
       msgCbs.add(cb)
       return () => msgCbs.delete(cb)
     },
+    route: () => (open && !closed ? route : null),
     close() {
       if (closed) return
       closed = true
