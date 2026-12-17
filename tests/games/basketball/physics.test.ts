@@ -257,8 +257,11 @@ describe('step', () => {
     expect(w.pauseMs).toBeLessThan(1000)
     expect(Math.hypot(w.ball.x - w.players.host.x, w.ball.y - w.players.host.y)).toBeCloseTo(36, 3)
   })
-  it('shoot no hace nada todavía (shot sigue null)', () => {
-    const w = hold(owned(), 60, { shoot: true })
+  it('mantener shoot con mustClear no entra en shooting (por step)', () => {
+    const w0 = owned()
+    w0.mustClear = 'host'
+    const w = hold(w0, 30, { shoot: true })
+    expect(w.players.host.state).toBe('free')
     expect(w.shot).toBeNull()
     expect(w.owner).toBe('host')
   })

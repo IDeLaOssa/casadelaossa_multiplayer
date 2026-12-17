@@ -35,6 +35,7 @@ import {
   WALL_E,
   matchMs,
 } from './config'
+import { BLOCK_REACH, BLOCK_WINDOW_MS, advanceShot, blockShot, meterValue, releaseShot, shotSeed } from './shot'
 import type { Ball, Player, PlayerInput, Side, Vec, World } from './types'
 
 export type { Ball, Body, Player, PlayerInput, ShotInFlight, Side, Vec, World } from './types'
@@ -92,6 +93,7 @@ export function initialWorld(): World {
     pauseMs: START_PAUSE_MS,
     over: null,
     shot: null,
+    shots: 0,
     noTouch: { host: 0, guest: 0 },
     lastPresses: { host: { dribble: 0, steal: 0 }, guest: { dribble: 0, steal: 0 } },
   }
@@ -302,7 +304,7 @@ function carryBall(w: World, side: Side) {
 function tickTimers(p: Player, dtMs: number) {
   p.dribbleCd = Math.max(0, p.dribbleCd - dtMs)
   p.stealCd = Math.max(0, p.stealCd - dtMs)
-  if (p.state !== 'free') {
+  if (p.state !== 'free' && p.state !== 'shooting') {
     p.stateMs = Math.max(0, p.stateMs - dtMs)
     if (p.stateMs <= 0) p.state = 'free'
   }
@@ -311,7 +313,7 @@ function tickTimers(p: Player, dtMs: number) {
 /**
  * Pulsaciones (crossover, robo) de `side`, antes de moverlo. Una pulsación nueva es un
  * contador distinto al último visto; se consume aunque no se pueda usar. El tiro (`shoot`)
- * lo implementa la Task 3 con `canShoot`.
+ * se gestiona aparte en `updateShooting`.
  */
 function startActions(w: World, side: Side, input: PlayerInput) {
   const p = w.players[side]
@@ -372,7 +374,51 @@ function clearMustClear(w: World) {
   if (w.mustClear && w.owner === w.mustClear && isThree(w.players[w.mustClear])) w.mustClear = null
 }
 
-export type StepOptions = { local?: Side }
+/** Hechos que `step` comunica a quien lo llama (el controlador). */
+export type StepEvent = { type: 'basket'; by: Side; points: 2 | 3; n: number }
+
+export type StepOptions = {
+  local?: Side
+  /**
+   * Salida: `step` añade aquí los hechos del tick (hoy solo `basket`, cuando un tiro termina
+   * en canasta). El controlador la usa como el del fútbol usa `goal`; `n` sirve para no
+   * contar dos veces el mismo tiro.
+   */
+  events?: StepEvent[]
+}
+
+/**
+ * Tiro de `side` (muta `w`): mantener `shoot` con `canShoot` lo deja quieto y acumula
+ * `meterMs`; soltar lo lanza con `meterValue(meterMs)`. `n` es `w.shots` (contador por mundo) y
+ * `seed` = `shotSeed(tick, n)`, ambos deterministas: el controlador transmite el tiro resultante
+ * para que los dos lados vean lo mismo, no recalcula nada.
+ */
+function updateShooting(w: World, side: Side, input: PlayerInput, dtMs: number): World {
+  const p = w.players[side]
+  const can = !w.shot && w.pauseMs <= 0 && canShoot(w, side)
+  if (p.state === 'shooting') {
+    if (can && input.shoot) {
+      p.meterMs += dtMs
+      return w
+    }
+    const meter = meterValue(p.meterMs)
+    p.state = 'free'
+    p.stateMs = 0
+    p.meterMs = 0
+    if (!can) return w // perdió el balón o se paró el juego: se cancela
+    const n = w.shots + 1
+    const out = releaseShot(w, side, meter, n, shotSeed(w.tick, n))
+    out.shots = n
+    return out
+  }
+  if (can && input.shoot && p.state === 'free') {
+    p.state = 'shooting'
+    p.stateMs = 0
+    p.meterMs = 0
+    endDribble(p)
+  }
+  return w
+}
 
 /**
  * Avanza el mundo `dt` s. `local`: solo se simula ese lado (en red cada navegador es autoritativo
@@ -392,13 +438,30 @@ export function step(
   const local = opts.local
   const sim: Side[] = local ? [local] : SIDES
   const dtMs = dt * 1000
+  let cur = next
   for (const s of sim) {
-    tickTimers(next.players[s], dtMs)
-    startActions(next, s, inputs[s])
+    tickTimers(cur.players[s], dtMs)
+    startActions(cur, s, inputs[s])
+    cur = updateShooting(cur, s, inputs[s], dtMs)
   }
+  return stepRest(cur, inputs, dt, sim, opts)
+}
+
+function stepRest(
+  next: World,
+  inputs: Record<Side, PlayerInput>,
+  dt: number,
+  sim: Side[],
+  opts: StepOptions,
+): World {
+  const local = opts.local
+  const dtMs = dt * 1000
   for (const s of sim) {
     const p = next.players[s]
-    if (p.state === 'stunned') {
+    if (p.state === 'shooting') {
+      p.vx = 0
+      p.vy = 0
+    } else if (p.state === 'stunned') {
       p.vx = 0
       p.vy = 0
     } else if (p.state === 'dribble') {
@@ -419,7 +482,25 @@ export function step(
   }
 
   for (const s of SIDES) next.noTouch[s] = Math.max(0, next.noTouch[s] - dtMs)
-  if (!local) resolveSteals(next)
+  if (!local && !next.shot) resolveSteals(next)
+
+  if (next.shot) {
+    // Tiro en el aire: nadie toca el balón. Tapón: el que defiende lo decide en su simulación.
+    const sh = next.shot
+    const def = other(sh.by)
+    if (sim.includes(def) && sh.t <= BLOCK_WINDOW_MS && next.players[def].state === 'steal') {
+      const a = next.players[def]
+      const b = next.players[sh.by]
+      if (Math.hypot(a.x - b.x, a.y - b.y) < BLOCK_REACH) {
+        a.state = 'free'
+        a.stateMs = 0
+        return finishTick(blockShot(next, def), dtMs)
+      }
+    }
+    const r = advanceShot(next, dt)
+    if (r.basket) opts.events?.push({ type: 'basket', by: r.basket.by, points: r.basket.points, n: sh.n })
+    return finishTick(r.world, dtMs)
+  }
 
   if (next.owner) {
     carryBall(next, next.owner)
@@ -454,8 +535,14 @@ export function step(
     }
   }
 
+  return finishTick(next, dtMs)
+}
+
+/** Reloj y final por tiempo (no se decide con un tiro en el aire: se espera a que se resuelva). */
+function finishTick(next: World, dtMs: number): World {
+  if (next.over) return next
   next.clockMs = Math.max(0, next.clockMs - dtMs)
-  if (next.clockMs <= 0 && !next.golden) {
+  if (next.clockMs <= 0 && !next.golden && !next.shot) {
     if (next.score.host !== next.score.guest) {
       next.over = next.score.host > next.score.guest ? 'host' : 'guest'
     } else {

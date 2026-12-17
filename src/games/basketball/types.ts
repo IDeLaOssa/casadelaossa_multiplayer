@@ -6,10 +6,20 @@ export type Side = 'host' | 'guest'
 /** Balón con altura (z sobre el suelo, vz vertical). */
 export type Ball = { x: number; y: number; z: number; vx: number; vy: number; vz: number }
 /**
- * Provisional: la Task 3 lo sustituye por el definitivo (`shot.ts`). `n` es el número de
- * tiro (para no sumar dos veces) y `by` quien tira.
+ * Tiro en el aire. `n` = número de tiro (no sumar dos veces), `by` quien tira, `from` donde
+ * soltó, `t`/`T` ms transcurridos / duración del vuelo, `make` si entra (decidido al soltar),
+ * `seed` para el rebote en el aro (igual en los dos lados).
  */
-export type ShotInFlight = { n: number; by: Side }
+export type ShotInFlight = {
+  n: number
+  by: Side
+  points: 2 | 3
+  make: boolean
+  from: Vec
+  t: number
+  T: number
+  seed: number
+}
 export type Player = Body & {
   fx: number
   fy: number
@@ -17,7 +27,7 @@ export type Player = Body & {
   stateMs: number
   dribbleCd: number
   stealCd: number
-  /** Medidor del tiro (ms mantenido); 0 hasta la Task 3. */
+  /** Medidor del tiro: ms con `shoot` mantenido (solo en estado 'shooting'). */
   meterMs: number
 }
 export type PlayerInput = { mx: number; my: number; shoot: boolean; dribble: number; steal: number }
@@ -36,6 +46,8 @@ export type World = {
   pauseMs: number
   over: Side | null
   shot: ShotInFlight | null
+  /** Contador de tiros soltados (da el `n` de cada tiro). */
+  shots: number
   noTouch: Record<Side, number>
   lastPresses: Record<Side, { dribble: number; steal: number }>
 }
