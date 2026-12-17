@@ -65,8 +65,10 @@ const SNAP_ERR = 320
 const TOUCH_TOL = 40
 /** Puntos del recorrido del balón que se guardan para juzgar un grab (40 ticks ≈ 670 ms). */
 const PATH_MAX = 40
-/** Margen tras 2·latencia para aceptar un tapón a un tiro ya soltado. */
+/** Margen (jitter) para aceptar un tapón a un tiro ya soltado: vale hasta BLOCK_WINDOW_MS + latencia + este margen. */
 const BLOCK_GRACE_MS = 100
+/** El taponador no tapona en local un tiro al que le quede menos de latencia + este margen: entraría antes de que llegue el aviso. */
+const BLOCK_LAND_MARGIN_MS = 50
 
 const other = (s: Side): Side => (s === 'host' ? 'guest' : 'host')
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
@@ -440,14 +442,15 @@ export function startBasketball(
     const authority = own === me
     const prev = world
     let events: StepEvent[] = []
-    let next = step(world, inputs, DT, { local: me, events })
+    const blockMarginMs = latencyMs() + BLOCK_LAND_MARGIN_MS
+    let next = step(world, inputs, DT, { local: me, events, blockMarginMs })
     const basket = events.find((e) => e.type === 'basket')
     if (basket && authority) return onOwnBasket(next, basket)
     if (basket && prev.shot) {
       // Canasta en mi estimación: la decide el dueño. El balón espera en el aro hasta su saque.
       const sh = prev.shot
       events = []
-      next = step({ ...prev, shot: { ...sh, t: Math.min(sh.t, sh.T - TICK_MS - 1e-3) } }, inputs, DT, { local: me, events })
+      next = step({ ...prev, shot: { ...sh, t: Math.min(sh.t, sh.T - TICK_MS - 1e-3) } }, inputs, DT, { local: me, events, blockMarginMs })
     }
     const shownBefore = visualBall(now)
     world = next
@@ -567,8 +570,11 @@ export function startBasketball(
 
   /**
    * Tapón del rival a mi tiro (`n`) o a mi carga (`n = -1`): decido yo, el tirador. Vale si
-   * llega mientras cargo, o hasta 2·latencia + 100 ms tras soltar, con el rival a su alcance y
-   * la canasta sin sumar. Uno de otra posesión (hseq distinto) se ignora; si no vale, reafirmo.
+   * llega mientras cargo, o con el tiro aún en el aire hasta BLOCK_WINDOW_MS + latencia +
+   * BLOCK_GRACE_MS tras soltar (todo lo que el taponador pudo ver dentro de su ventana, más lo
+   * que tarda el aviso), con el rival a su alcance. Así un tapón visto no se deshace («tapones
+   * fantasma»); una canasta ya sumada no se anula (el tiro ya no existe o el hseq cambió). Uno de
+   * otra posesión (hseq distinto) se ignora; si no vale, reafirmo.
    */
   function onBlock(msg: { n: number; hseq: number }) {
     if (own !== me || msg.hseq !== hseq || world.over) return
@@ -576,7 +582,7 @@ export function startBasketball(
     const lat = latencyMs()
     const sh = world.shot
     const mp = world.players[me]
-    const fresh = sh !== null && sh.by === me && myShot?.n === sh.n && now - myShot.at <= 2 * lat + BLOCK_GRACE_MS
+    const fresh = sh !== null && sh.by === me && myShot?.n === sh.n && now - myShot.at <= BLOCK_WINDOW_MS + lat + BLOCK_GRACE_MS
     const charging = world.owner === me && !sh && mp.state === 'shooting'
     const target = msg.n === -1 ? charging || fresh : fresh && sh.n === msg.n
     const from = sh ? sh.from : mp
@@ -627,7 +633,8 @@ export function startBasketball(
     const r = world.players[rival]
     if (dist(world.players[me], r) >= BLOCK_REACH) return false
     const sh = world.shot
-    if (sh) return sh.by === rival && sh.t <= BLOCK_WINDOW_MS
+    // Misma regla que el tapón local en `step` (blockMarginMs).
+    if (sh) return sh.by === rival && sh.t <= BLOCK_WINDOW_MS && sh.t + latencyMs() + BLOCK_LAND_MARGIN_MS <= sh.T
     return world.owner === rival && r.state === 'shooting'
   }
 

@@ -341,6 +341,12 @@ export type StepOptions = {
    * fútbol usa `goal`; `n` sirve para no contar dos veces el mismo tiro.
    */
   events?: StepEvent[]
+  /**
+   * Tapón a un tiro en vuelo: además de `t ≤ BLOCK_WINDOW_MS`, solo si al tiro le quedan al
+   * menos estos ms (el controlador pone latencia + margen, para que el aviso llegue al tirador
+   * antes de que el balón entre: si no, el tapón se vería y luego se desharía).
+   */
+  blockMarginMs?: number
 }
 
 /**
@@ -467,7 +473,8 @@ function stepRest(
     // Tiro en el aire: nadie toca el balón. Tapón: el que defiende lo decide en su simulación.
     const sh = next.shot
     const def = other(sh.by)
-    if (sim.includes(def) && sh.t <= BLOCK_WINDOW_MS && next.players[def].state === 'steal') {
+    const blockable = sh.t <= BLOCK_WINDOW_MS && sh.t + (opts.blockMarginMs ?? 0) <= sh.T
+    if (sim.includes(def) && blockable && next.players[def].state === 'steal') {
       const a = next.players[def]
       const b = next.players[sh.by]
       if (Math.hypot(a.x - b.x, a.y - b.y) < BLOCK_REACH) {
