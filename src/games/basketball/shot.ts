@@ -59,7 +59,7 @@ function rand2(seed: number): [number, number] {
 }
 
 /** Rival a menos de CONTEST_R y dentro del cono de 60° (±30°) del tirador hacia el aro. */
-function isContested(w: World, side: Side): boolean {
+export function isContested(w: World, side: Side): boolean {
   const s = w.players[side]
   const r = w.players[other(side)]
   const rx = r.x - s.x

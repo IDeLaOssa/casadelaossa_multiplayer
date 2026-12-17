@@ -193,7 +193,7 @@ describe('pantalla Juegos', () => {
   })
 
   it('un juego sin módulo muestra PRÓXIMAMENTE desactivado', () => {
-    mount('basketball')
+    mount('racing')
     const b = q<HTMLButtonElement>('.jc-play')
     expect(b.textContent).toBe('PRÓXIMAMENTE')
     expect(b.disabled).toBe(true)
