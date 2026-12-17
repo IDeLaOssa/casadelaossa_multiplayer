@@ -48,6 +48,8 @@ export type World = {
   shot: ShotInFlight | null
   /** Contador de tiros soltados (da el `n` de cada tiro). */
   shots: number
+  /** `shoot` estaba pulsado en el tick anterior: cargar exige una pulsación nueva. */
+  shootHeld: Record<Side, boolean>
   noTouch: Record<Side, number>
   lastPresses: Record<Side, { dribble: number; steal: number }>
 }

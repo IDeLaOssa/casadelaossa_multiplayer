@@ -187,3 +187,60 @@ describe('tiro dentro de step', () => {
     expect(w.mustClear).toBe('guest')
   })
 })
+
+describe('tapón a la carga y pulsación nueva', () => {
+  const press = { ...idle, steal: 1 }
+  function charging(): World {
+    let w = at(600, 350)
+    w.players.guest = { ...w.players.guest, x: 600 + BLOCK_REACH - 10, y: 350 }
+    for (let i = 0; i < 10; i++) w = step(w, { host: { ...idle, shoot: true }, guest: idle }, DT)
+    expect(w.players.host.state).toBe('shooting')
+    return w
+  }
+  it('Q contra el que carga el tiro tapona: balón suelto, carga cancelada, no es robo', () => {
+    let w = charging()
+    w = step(w, { host: { ...idle, shoot: true }, guest: press }, DT)
+    expect(w.owner).toBeNull()
+    expect(w.lastTouch).toBe('host')
+    expect(w.players.host.state).toBe('free')
+    expect(w.players.host.meterMs).toBe(0)
+    expect(w.ball.vx).toBeLessThan(0) // se aleja del aro
+    expect(w.shot).toBeNull()
+  })
+  it('Q lejos del que carga no tapona', () => {
+    let w = charging()
+    w.players.guest = { ...w.players.guest, x: 600 + BLOCK_REACH + 40, y: 350 }
+    w = step(w, { host: { ...idle, shoot: true }, guest: press }, DT)
+    expect(w.players.host.state).toBe('shooting')
+  })
+  it('tapón en vuelo dentro de la ventana sí, pasada la ventana no', () => {
+    const mk = (t: number) => {
+      const w = releaseShot(at(600, 350), 'host', GREEN_CENTER, 1, 1)
+      w.players.guest = { ...w.players.guest, x: 640, y: 350 }
+      w.shot!.t = t
+      return step(w, { host: idle, guest: press }, DT)
+    }
+    expect(mk(300).shot).toBeNull()
+    expect(mk(300).owner).toBeNull()
+    expect(mk(400).shot).not.toBeNull()
+  })
+  it('mantener shoot al recuperar el balón no empieza a cargar; hace falta pulsar de nuevo', () => {
+    let w = at(600, 350)
+    w.owner = null
+    w.lastTouch = 'host' // rebote ofensivo: sin obligación de sacar
+    w.ball = { x: 600 + 20, y: 350, z: 0, vx: 0, vy: 0, vz: 0 }
+    const held = { ...idle, shoot: true }
+    for (let i = 0; i < 30; i++) w = step(w, { host: held, guest: idle }, DT)
+    expect(w.owner).toBe('host')
+    expect(w.players.host.state).toBe('free')
+    w = step(w, { host: idle, guest: idle }, DT)
+    w = step(w, { host: held, guest: idle }, DT)
+    expect(w.players.host.state).toBe('shooting')
+  })
+  it('al soltar el botón se rearma la pulsación nueva', () => {
+    let w = charging()
+    w = step(w, { host: idle, guest: idle }, DT) // suelta
+    expect(w.shot).not.toBeNull()
+    expect(w.shootHeld.host).toBe(false)
+  })
+})

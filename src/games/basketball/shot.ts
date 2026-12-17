@@ -1,7 +1,7 @@
 // Tiro del baloncesto: medidor de aguja, franja verde, puntos, vuelo en arco, rebote en el aro y tapón.
 // Todo es determinista: lo que no es función del mundo (n, seed) lo da quien llama.
 import { NO_TOUCH_MS, PLAYER_R, RIM, WIN_POINTS } from './config'
-import { checkReset, isThree } from './physics'
+import { checkReset, cloneWorld, isThree } from './world'
 import type { ShotInFlight, Side, Vec, World } from './types'
 
 export type { ShotInFlight } from './types'
@@ -10,7 +10,10 @@ export const METER_MS = 1200 // aguja 0→1→0 (onda triangular) desde que se p
 export const GREEN_CENTER = 0.8
 export const CONTEST_R = 90 // u entre jugadores para tiro defendido
 export const BLOCK_REACH = 2 * PLAYER_R + 30
-/** El tapón solo vale mientras el balón sube: ms desde que se suelta. */
+/**
+ * El tapón en vuelo solo vale los primeros ms desde que se suelta. Valor de ajuste: la spec
+ * solo dice que tapona «si el rival está tirando cerca»; durante la carga siempre vale.
+ */
 export const BLOCK_WINDOW_MS = 350
 /** Altura máxima del arco (u). */
 export const ARC_Z = 200
@@ -70,25 +73,13 @@ function isContested(w: World, side: Side): boolean {
   return (rx * hx + ry * hy) / (rd * hd) >= Math.cos(Math.PI / 6)
 }
 
-function clone(w: World): World {
-  return {
-    ...w,
-    ball: { ...w.ball },
-    noTouch: { ...w.noTouch },
-    players: { host: { ...w.players.host }, guest: { ...w.players.guest } },
-    score: { ...w.score },
-    shot: w.shot ? { ...w.shot, from: { ...w.shot.from } } : null,
-    lastPresses: { host: { ...w.lastPresses.host }, guest: { ...w.lastPresses.guest } },
-  }
-}
-
 /**
  * `side` suelta el tiro con la aguja en `meter` (0..1): el balón sale al aire, `owner` sigue
  * siendo `side`. Puntos y distancia según donde está al soltar; si entra o no queda decidido ya.
  * `n` y `seed` los pone quien llama (deterministas y transmitidos por red).
  */
 export function releaseShot(w: World, side: Side, meter: number, n: number, seed: number): World {
-  const next = clone(w)
+  const next = cloneWorld(w)
   const p = next.players[side]
   const dist = Math.hypot(RIM.x - p.x, RIM.y - p.y)
   const make = Math.abs(meter - GREEN_CENTER) <= greenHalfWidth(dist, isContested(next, side))
@@ -113,7 +104,7 @@ export function advanceShot(
   dt: number,
 ): { world: World; basket: { by: Side; points: 2 | 3 } | null } {
   if (!w.shot) return { world: w, basket: null }
-  const next = clone(w)
+  const next = cloneWorld(w)
   const sh = next.shot as ShotInFlight
   sh.t += dt * 1000
   if (sh.t < sh.T) {
@@ -147,12 +138,17 @@ export function advanceShot(
 }
 
 /**
- * Tapón de `blocker`: el balón queda suelto, alejándose del aro desde donde estaba, sin tiro.
+ * Tapón de `blocker` (a un tiro en el aire o a una carga): el balón queda suelto, alejándose del aro desde donde estaba, sin tiro.
  * `lastTouch` = tirador, así que si lo recupera el que taponó, debe sacar (regla de sacar).
  */
 export function blockShot(w: World, blocker: Side): World {
-  const next = clone(w)
+  const next = cloneWorld(w)
   const by = next.shot ? next.shot.by : other(blocker)
+  // Si estaba cargando (sin soltar), se cancela la carga.
+  const shooter = next.players[by]
+  if (shooter.state === 'shooting') shooter.state = 'free'
+  shooter.stateMs = 0
+  shooter.meterMs = 0
   const b = next.ball
   let dx = b.x - RIM.x
   let dy = b.y - RIM.y

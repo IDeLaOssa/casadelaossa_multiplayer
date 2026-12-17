@@ -2,19 +2,14 @@ import {
   BALL_FRICTION_PER_S,
   BALL_MAX_SPEED,
   BALL_R,
-  BASKET_PAUSE_MS,
   BOARD_X,
   BOARD_Y0,
   BOARD_Y1,
   BOUNCE_AMP,
   BOUNCE_HZ,
   CARRY_TURN_RATE,
-  CHECK,
-  CHECK_GAP,
   COURT_H,
   COURT_W,
-  CORNER_Y0,
-  CORNER_Y1,
   DRIBBLE_CD_MS,
   DRIBBLE_MS,
   DRIBBLE_SPEED,
@@ -23,62 +18,26 @@ import {
   PLAYER_R,
   PLAYER_SPEED,
   PLAYER_SPEED_BALL,
-  RIM,
   START_PAUSE_MS,
   STEAL_CD_MS,
   STEAL_MS,
   STEAL_REACH,
   STUN_MS,
   SUBSTEPS,
-  THREE_R,
   TICK_HZ,
   WALL_E,
   matchMs,
 } from './config'
 import { BLOCK_REACH, BLOCK_WINDOW_MS, advanceShot, blockShot, meterValue, releaseShot, shotSeed } from './shot'
-import type { Ball, Player, PlayerInput, Side, Vec, World } from './types'
+import { CARRY_DIST, checkPositions, cloneWorld, isThree } from './world'
+import type { Ball, Player, PlayerInput, Side, World } from './types'
 
+export { CARRY_DIST, checkReset, cloneWorld, isThree, newPlayer } from './world'
 export type { Ball, Body, Player, PlayerInput, ShotInFlight, Side, Vec, World } from './types'
 
 const SIDES: Side[] = ['host', 'guest']
-/** Distancia del centro del jugador al del balón que lleva. */
-export const CARRY_DIST = PLAYER_R + BALL_R + 2
-
 const other = (s: Side): Side => (s === 'host' ? 'guest' : 'host')
 const fin = (v: number) => (Number.isFinite(v) ? v : 0)
-
-/** Fuera de la línea de 3: más allá del arco o más allá de las rectas de esquina. */
-export function isThree(p: Vec): boolean {
-  if (p.y <= CORNER_Y0 || p.y >= CORNER_Y1) return true
-  return Math.hypot(p.x - RIM.x, p.y - RIM.y) > THREE_R
-}
-
-function newPlayer(x: number, y: number): Player {
-  return {
-    x,
-    y,
-    vx: 0,
-    vy: 0,
-    fx: 1,
-    fy: 0,
-    state: 'free',
-    stateMs: 0,
-    dribbleCd: 0,
-    stealCd: 0,
-    meterMs: 0,
-  }
-}
-
-/** Posiciones de saque: `to` con el balón en CHECK, el otro CHECK_GAP u hacia el aro. */
-function checkPositions(to: Side): Pick<World, 'ball' | 'players'> {
-  const keeper = newPlayer(CHECK.x - CARRY_DIST, CHECK.y)
-  const rival = newPlayer(CHECK.x + CHECK_GAP, CHECK.y)
-  rival.fx = -1
-  return {
-    ball: { x: CHECK.x, y: CHECK.y, z: 0, vx: 0, vy: 0, vz: 0 },
-    players: to === 'host' ? { host: keeper, guest: rival } : { host: rival, guest: keeper },
-  }
-}
 
 export function initialWorld(): World {
   return {
@@ -94,36 +53,9 @@ export function initialWorld(): World {
     over: null,
     shot: null,
     shots: 0,
+    shootHeld: { host: false, guest: false },
     noTouch: { host: 0, guest: 0 },
     lastPresses: { host: { dribble: 0, steal: 0 }, guest: { dribble: 0, steal: 0 } },
-  }
-}
-
-/** Saque de `to` tras canasta (o inicio): balón en CHECK, rival más cerca del aro, sin mustClear. */
-export function checkReset(w: World, to: Side): World {
-  const next = cloneWorld(w)
-  Object.assign(next, checkPositions(to))
-  next.owner = to
-  next.lastTouch = to
-  next.mustClear = null
-  next.shot = null
-  next.noTouch = { host: 0, guest: 0 }
-  next.pauseMs = BASKET_PAUSE_MS
-  return next
-}
-
-function cloneWorld(w: World): World {
-  return {
-    ...w,
-    ball: { ...w.ball },
-    noTouch: { ...w.noTouch },
-    players: { host: { ...w.players.host }, guest: { ...w.players.guest } },
-    score: { ...w.score },
-    shot: w.shot ? { ...w.shot } : null,
-    lastPresses: {
-      host: { ...w.lastPresses.host },
-      guest: { ...w.lastPresses.guest },
-    },
   }
 }
 
@@ -395,6 +327,8 @@ export type StepOptions = {
  */
 function updateShooting(w: World, side: Side, input: PlayerInput, dtMs: number): World {
   const p = w.players[side]
+  const held = w.shootHeld[side]
+  w.shootHeld[side] = input.shoot
   const can = !w.shot && w.pauseMs <= 0 && canShoot(w, side)
   if (p.state === 'shooting') {
     if (can && input.shoot) {
@@ -411,7 +345,8 @@ function updateShooting(w: World, side: Side, input: PlayerInput, dtMs: number):
     out.shots = n
     return out
   }
-  if (can && input.shoot && p.state === 'free') {
+  // Cargar exige una pulsación nueva (flanco): mantener pulsado al recuperar el balón o tras soltar no tira.
+  if (can && input.shoot && !held && p.state === 'free') {
     p.state = 'shooting'
     p.stateMs = 0
     p.meterMs = 0
@@ -482,6 +417,25 @@ function stepRest(
   }
 
   for (const s of SIDES) next.noTouch[s] = Math.max(0, next.noTouch[s] - dtMs)
+
+  if (!next.shot && next.owner) {
+    // Tapón al que está cargando el tiro: Q de un defensor cerca (en vez de robo normal).
+    const sh = next.owner
+    const def = other(sh)
+    const a = next.players[def]
+    const b = next.players[sh]
+    if (
+      sim.includes(def) &&
+      b.state === 'shooting' &&
+      a.state === 'steal' &&
+      Math.hypot(a.x - b.x, a.y - b.y) < BLOCK_REACH
+    ) {
+      a.state = 'free'
+      a.stateMs = 0
+      return finishTick(blockShot(next, def), dtMs)
+    }
+  }
+
   if (!local && !next.shot) resolveSteals(next)
 
   if (next.shot) {
