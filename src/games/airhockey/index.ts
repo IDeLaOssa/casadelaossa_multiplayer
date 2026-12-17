@@ -80,7 +80,7 @@ export function mountAirHockey(container: HTMLElement, session: MatchSession): G
     if (now - netShownAt < NET_REFRESH_MS) return
     netShownAt = now
     const ms = v.rttMs === null ? null : Math.round(v.rttMs)
-    netInfo.textContent = `${TRANSPORT_NAME[v.transport]} · ${ms === null ? '—' : ms} ms`
+    netInfo.textContent = `${v.transport === 'p2p' && session.net.route?.() === 'turn' ? 'TURN' : TRANSPORT_NAME[v.transport]} · ${ms === null ? '—' : ms} ms`
     netInfo.classList.toggle('ah-net-warn', ms !== null && ms >= NET_WARN_MS && ms < NET_BAD_MS)
     netInfo.classList.toggle('ah-net-bad', ms !== null && ms >= NET_BAD_MS)
   }

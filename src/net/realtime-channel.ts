@@ -63,6 +63,7 @@ export function createRealtimeChannel(p: RealtimeParams): NetChannel {
     },
     history: () => Promise.resolve([]),
     transport: () => (!closed && link?.isOpen() ? 'p2p' : 'relay'),
+    route: () => (!closed && link?.isOpen() ? link.route() : null),
     close() {
       if (closed) return
       closed = true

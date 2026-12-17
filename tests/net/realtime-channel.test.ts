@@ -24,6 +24,7 @@ function fakeLink() {
     onClose: (cb: () => void) => (close.add(cb), () => close.delete(cb)),
     onMessage: (cb: (d: unknown) => void) => (msg.add(cb), () => msg.delete(cb)),
     send: vi.fn(),
+    route: vi.fn((): 'direct' | 'turn' | null => 'turn'),
     close: vi.fn(),
   }
   return {
@@ -145,5 +146,16 @@ describe('createRealtimeChannel', () => {
     vi.stubEnv('VITE_USE_EMULATORS', 'false')
     localStorage.setItem('net-force-relay', '1')
     expect(make().createWebRtc).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('createRealtimeChannel: ruta', () => {
+  it('expone la ruta del enlace solo mientras está abierto', () => {
+    const { ch, w } = make()
+    expect(ch.route?.()).toBeNull()
+    w.doOpen()
+    expect(ch.route?.()).toBe('turn')
+    w.doClose()
+    expect(ch.route?.()).toBeNull()
   })
 })
