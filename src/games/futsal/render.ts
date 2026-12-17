@@ -12,8 +12,8 @@
  */
 import type * as PhaserNS from 'phaser'
 import type { Avatar } from '../../core/types'
-import { drawAvatar, type AvatarPose } from '../../shared/avatar/draw'
-import { createStrideAnimator, FRAMES, POSES, type Frame, type StrideAnimator } from './anim'
+import { createStrideAnimator, FRAMES, POSES, type Frame, type StrideAnimator } from '../court/anim'
+import { avatarCanvas, defaultAvatar, type Team } from '../court/avatars'
 import { BALL_R, DRIBBLE_CD_MS, GOAL_W, PLAYER_R, keeperY } from './config'
 import type { FsView } from './controller'
 import { SCREEN_H, SCREEN_W, worldDirToScreen, worldToScreen } from './screen'
@@ -22,7 +22,8 @@ import type { Player, Side, Vec } from './types'
 type PhaserLib = typeof PhaserNS
 type G = PhaserNS.GameObjects.Graphics
 type Img = PhaserNS.GameObjects.Image
-export type Team = 'mine' | 'rival'
+export type { Team }
+export { defaultAvatar }
 
 export const PITCH_COLORS = {
   surround: 0x14532d,
@@ -65,25 +66,15 @@ export const AVATAR_H = Math.round(3.6 * PLAYER_R)
 /** En la caja 100 × 100 de drawAvatar, los pies están en y ≈ 93 y la coronilla en y ≈ 8. */
 const FEET = 0.93
 const BOX = AVATAR_H / 0.85
-/** Lado del lienzo de cada textura (px): sobra para el campo escalado a pantalla completa. */
-const TEX_PX = 160
 /** Anillo del suelo (elipse por la perspectiva). */
 const RING_RX = PLAYER_R + 2
 const RING_RY = RING_RX * 0.5
 
-const DEFAULTS: Record<Team, Avatar> = {
-  mine: { skin: 1, hair: 1, hairColor: '#4b2e1e', shirt: '#f4c430', shorts: '#1d3557', number: 10, shoes: 0 },
-  rival: { skin: 3, hair: 3, hairColor: '#1f1a17', shirt: '#e63946', shorts: '#f4f1e8', number: 7, shoes: 1 },
-}
 const KEEPERS: Record<Team, Avatar> = {
   mine: { skin: 2, hair: 0, hairColor: '#1f1a17', shirt: '#3fae5a', shorts: '#2a2d34', number: 1, shoes: 1 },
   rival: { skin: 0, hair: 2, hairColor: '#8c5a2b', shirt: '#7b4fd6', shorts: '#2a2d34', number: 1, shoes: 1 },
 }
 
-/** Avatar de un jugador sin avatar: fijo, con la camiseta del color de su equipo. */
-export function defaultAvatar(team: Team): Avatar {
-  return { ...DEFAULTS[team] }
-}
 /** Equipación fija de cada portero. */
 export function keeperAvatar(team: Team): Avatar {
   return { ...KEEPERS[team] }
@@ -120,32 +111,6 @@ export function sceneLayout(v: FsView, mySide: Side): SceneLayout {
     },
     ball,
   }
-}
-
-/** Lienzo con el avatar de cuerpo entero en una postura (los porteros, con guantes y brazos quietos). */
-function avatarCanvas(avatar: Avatar, keeper: boolean, pose: AvatarPose = {}): HTMLCanvasElement {
-  const canvas = document.createElement('canvas')
-  canvas.width = TEX_PX
-  canvas.height = TEX_PX
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return canvas
-  drawAvatar(ctx, avatar, 0, 0, TEX_PX, keeper ? { ...pose, arms: 0 } : pose)
-  if (keeper) {
-    const k = TEX_PX / 100
-    ctx.save()
-    ctx.scale(k, k)
-    ctx.lineWidth = 1.7
-    ctx.strokeStyle = '#1c2129'
-    ctx.fillStyle = '#f6f4ee'
-    for (const hx of [26.5, 73.5]) {
-      ctx.beginPath()
-      ctx.arc(hx, 66, 4.8, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.stroke()
-    }
-    ctx.restore()
-  }
-  return canvas
 }
 
 export type PitchRenderer = { draw(v: FsView): void; destroy(): void }
@@ -365,7 +330,7 @@ export function createPitchRenderer(
           ['kRival', keeperAvatar('rival'), true],
         ]
         for (const [id, avatar, keeper] of textures) {
-          for (const frame of FRAMES) this.textures.addCanvas(texKey(id, frame), avatarCanvas(avatar, keeper, POSES[frame]))
+          for (const frame of FRAMES) this.textures.addCanvas(texKey(id, frame), avatarCanvas(avatar, { gloves: keeper, pose: POSES[frame] }))
           bodies[id] = this.add.image(-1000, -1000, texKey(id, 'stand')).setOrigin(0.5, FEET).setDisplaySize(BOX, BOX)
         }
         marks.mine = layer(0)

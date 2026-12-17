@@ -1,15 +1,17 @@
 import type { InputAction, InputSource } from '../../core/contracts'
 
-export type TouchPad = InputSource & { el: HTMLElement }
+export type PadLabels = { action1: string; dribble: string; steal: string }
+export type PadButton = 'action1' | 'dribble' | 'steal'
+export type TouchPad = InputSource & { el: HTMLElement; setLabel(a: PadButton, text: string): void }
 
 /** Radio del recorrido del joystick (px) y zona muerta (fracción del radio). */
 const STICK_RADIUS = 48
 const DEAD_ZONE = 0.15
 
-const BUTTONS: { cls: string; label: string; action: InputAction }[] = [
-  { cls: 'fs-btn-shoot', label: 'Chutar', action: 'action1' },
-  { cls: 'fs-btn-dribble', label: 'Regate', action: 'dribble' },
-  { cls: 'fs-btn-steal', label: 'Robar', action: 'steal' },
+const BUTTONS: { cls: string; action: PadButton }[] = [
+  { cls: 'ct-btn-action1', action: 'action1' },
+  { cls: 'ct-btn-dribble', action: 'dribble' },
+  { cls: 'ct-btn-steal', action: 'steal' },
 ]
 
 function capture(el: HTMLElement, id: number): void {
@@ -18,29 +20,29 @@ function capture(el: HTMLElement, id: number): void {
 
 /**
  * Joystick flotante a la izquierda (una zona: la base aparece donde toca el dedo) y botones
- * «Chutar» (mantener para cargar), «Regate» y «Robar» a la derecha. La colocación (fuera del
- * campo) la decide futsal.css.
+ * la acción principal (mantener para cargar), «dribble» y «steal» a la derecha; los textos los
+ * pone cada juego (`labels`). La colocación (fuera del campo) la decide el CSS de cada juego.
  */
-export function createTouchPad(): TouchPad {
+export function createTouchPad(labels: PadLabels): TouchPad {
   const el = document.createElement('div')
-  el.className = 'fs-touchpad'
+  el.className = 'ct-touchpad'
 
   // Zona del joystick; la base (con el pomo) se coloca bajo el dedo. Sin nombre accesible: con
   // lector de pantalla se juega con el teclado.
   const stick = document.createElement('div')
-  stick.className = 'fs-stick'
+  stick.className = 'ct-stick'
   stick.style.touchAction = 'none'
   stick.setAttribute('aria-hidden', 'true')
   const base = document.createElement('div')
-  base.className = 'fs-stick-base'
+  base.className = 'ct-stick-base'
   const knob = document.createElement('div')
-  knob.className = 'fs-stick-knob'
+  knob.className = 'ct-stick-knob'
   base.appendChild(knob)
   stick.appendChild(base)
   el.appendChild(stick)
 
   const actions = document.createElement('div')
-  actions.className = 'fs-actions'
+  actions.className = 'ct-actions'
   el.appendChild(actions)
 
   // El pad va dentro del contenedor donde la entrada de teclado y ratón escucha pointerdown:
@@ -61,7 +63,7 @@ export function createTouchPad(): TouchPad {
   let my = 0
   const setKnob = (dx: number, dy: number) => { knob.style.transform = `translate(${dx}px, ${dy}px)` }
   const releaseStick = () => {
-    stickId = null; mx = 0; my = 0; setKnob(0, 0); stick.classList.remove('fs-pressed')
+    stickId = null; mx = 0; my = 0; setKnob(0, 0); stick.classList.remove('ct-pressed')
     base.style.left = ''
     base.style.top = ''
   }
@@ -70,7 +72,7 @@ export function createTouchPad(): TouchPad {
     if (stickId !== null) return
     e.preventDefault()
     stickId = e.pointerId
-    stick.classList.add('fs-pressed')
+    stick.classList.add('ct-pressed')
     ox = e.clientX
     oy = e.clientY
     const r = stick.getBoundingClientRect()
@@ -99,10 +101,12 @@ export function createTouchPad(): TouchPad {
   // --- botones de acción ---
   const held = new Map<InputAction, number>() // acción → pointerId que la mantiene
   const cleanups: (() => void)[] = []
-  for (const { cls, label, action } of BUTTONS) {
+  const buttons = new Map<PadButton, HTMLButtonElement>()
+  for (const { cls, action } of BUTTONS) {
+    const label = labels[action]
     const b = document.createElement('button')
     b.type = 'button'
-    b.className = `fs-btn ${cls}`
+    b.className = `ct-btn ${cls}`
     b.setAttribute('aria-label', label)
     b.textContent = label
     b.style.touchAction = 'none'
@@ -111,13 +115,13 @@ export function createTouchPad(): TouchPad {
     const down = (e: PointerEvent) => {
       e.preventDefault()
       held.set(action, e.pointerId)
-      b.classList.add('fs-pressed')
+      b.classList.add('ct-pressed')
       capture(b, e.pointerId)
     }
     const up = (e: PointerEvent) => {
       if (held.get(action) !== e.pointerId) return
       held.delete(action)
-      b.classList.remove('fs-pressed')
+      b.classList.remove('ct-pressed')
     }
     const noMenu = (e: Event) => e.preventDefault()
     b.addEventListener('pointerdown', down)
@@ -130,11 +134,18 @@ export function createTouchPad(): TouchPad {
       b.removeEventListener('pointercancel', up)
       b.removeEventListener('contextmenu', noMenu)
     })
+    buttons.set(action, b)
     actions.appendChild(b)
   }
 
   return {
     el,
+    setLabel(a, text) {
+      const b = buttons.get(a)
+      if (!b) return
+      b.textContent = text
+      b.setAttribute('aria-label', text)
+    },
     get(a) {
       switch (a) {
         case 'moveX': return mx
@@ -155,7 +166,7 @@ export function createTouchPad(): TouchPad {
       own.clear()
       cleanups.forEach((c) => c())
       held.clear()
-      actions.querySelectorAll('.fs-pressed').forEach((b) => b.classList.remove('fs-pressed'))
+      actions.querySelectorAll('.ct-pressed').forEach((b) => b.classList.remove('ct-pressed'))
       releaseStick()
       el.remove()
     },

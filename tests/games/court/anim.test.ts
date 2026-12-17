@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createStrideAnimator, KICK_MS, POSES, RUN_MIN_SPEED, STRIDE_STEP } from '../../../src/games/futsal/anim'
+import { createStrideAnimator, KICK_MS, POSES, RUN_MIN_SPEED, STRIDE_STEP } from '../../../src/games/court/anim'
 
 /** Mueve al muñeco a `speed` u/s en x durante `ms`, a 60 fps; devuelve los fotogramas vistos. */
 function run(anim: ReturnType<typeof createStrideAnimator>, speed: number, ms: number, start = { x: 100, y: 100, t: 0 }) {

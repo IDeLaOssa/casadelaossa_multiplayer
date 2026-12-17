@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
 import type { InputAction, InputSource } from '../../../src/core/contracts'
-import { createTouchPad, mergeInputs } from '../../../src/games/futsal/touch'
+import { createTouchPad, mergeInputs } from '../../../src/games/court/touch'
 
 function ptr(type: string, x = 0, y = 0, id = 1): PointerEvent {
   return new PointerEvent(type, { pointerId: id, clientX: x, clientY: y, bubbles: true })
@@ -10,7 +10,7 @@ const q = (pad: HTMLElement, cls: string) => pad.querySelector<HTMLElement>(cls)
 
 let pads: { destroy(): void }[] = []
 function mk() {
-  const pad = createTouchPad()
+  const pad = createTouchPad({ action1: 'Chutar', dribble: 'Regate', steal: 'Robar' })
   pads.push(pad)
   document.body.appendChild(pad.el)
   return pad
@@ -20,7 +20,7 @@ afterEach(() => { pads.forEach((p) => p.destroy()); pads = []; document.body.inn
 describe('joystick', () => {
   it('arrastrar 48 px a la derecha da moveX 1 y moveY 0; soltar vuelve a 0', () => {
     const pad = mk()
-    const stick = q(pad.el, '.fs-stick')
+    const stick = q(pad.el, '.ct-stick')
     stick.dispatchEvent(ptr('pointerdown', 100, 100))
     stick.dispatchEvent(ptr('pointermove', 148, 100))
     expect(pad.get('moveX')).toBe(1)
@@ -32,7 +32,7 @@ describe('joystick', () => {
 
   it('más allá del radio se acota a 1 y la diagonal queda normalizada', () => {
     const pad = mk()
-    const stick = q(pad.el, '.fs-stick')
+    const stick = q(pad.el, '.ct-stick')
     stick.dispatchEvent(ptr('pointerdown', 0, 0))
     stick.dispatchEvent(ptr('pointermove', 200, 0))
     expect(pad.get('moveX')).toBe(1)
@@ -43,7 +43,7 @@ describe('joystick', () => {
 
   it('dentro de la zona muerta (0,15) da 0', () => {
     const pad = mk()
-    const stick = q(pad.el, '.fs-stick')
+    const stick = q(pad.el, '.ct-stick')
     stick.dispatchEvent(ptr('pointerdown', 0, 0))
     stick.dispatchEvent(ptr('pointermove', 5, 0)) // 5/48 ≈ 0,10
     expect(pad.get('moveX')).toBe(0)
@@ -53,7 +53,7 @@ describe('joystick', () => {
 
   it('pointercancel suelta el joystick', () => {
     const pad = mk()
-    const stick = q(pad.el, '.fs-stick')
+    const stick = q(pad.el, '.ct-stick')
     stick.dispatchEvent(ptr('pointerdown', 0, 0))
     stick.dispatchEvent(ptr('pointermove', 0, 48))
     expect(pad.get('moveY')).toBe(1)
@@ -63,7 +63,7 @@ describe('joystick', () => {
 
   it('ignora el movimiento de otro puntero', () => {
     const pad = mk()
-    const stick = q(pad.el, '.fs-stick')
+    const stick = q(pad.el, '.ct-stick')
     stick.dispatchEvent(ptr('pointerdown', 0, 0, 1))
     stick.dispatchEvent(ptr('pointermove', 48, 0, 2))
     expect(pad.get('moveX')).toBe(0)
@@ -72,9 +72,9 @@ describe('joystick', () => {
 
 describe('botones', () => {
   const cases: [string, InputAction][] = [
-    ['.fs-btn-shoot', 'action1'],
-    ['.fs-btn-dribble', 'dribble'],
-    ['.fs-btn-steal', 'steal'],
+    ['.ct-btn-action1', 'action1'],
+    ['.ct-btn-dribble', 'dribble'],
+    ['.ct-btn-steal', 'steal'],
   ]
   for (const [cls, action] of cases) {
     it(`${cls}: mantener → ${action} 1 y al soltar 0`, () => {
@@ -90,7 +90,7 @@ describe('botones', () => {
 
   it('pointercancel suelta el botón', () => {
     const pad = mk()
-    const b = q(pad.el, '.fs-btn-shoot')
+    const b = q(pad.el, '.ct-btn-action1')
     b.dispatchEvent(ptr('pointerdown'))
     b.dispatchEvent(ptr('pointercancel'))
     expect(pad.get('action1')).toBe(0)
@@ -105,7 +105,16 @@ describe('botones', () => {
       expect(parseInt(b.style.minWidth)).toBeGreaterThanOrEqual(44)
       expect(parseInt(b.style.minHeight)).toBeGreaterThanOrEqual(44)
     }
-    expect(q(pad.el, '.fs-stick').style.touchAction).toBe('none')
+    expect(q(pad.el, '.ct-stick').style.touchAction).toBe('none')
+  })
+
+  it("setLabel('steal','Tapón') cambia el texto y el aria-label del botón", () => {
+    const pad = mk()
+    pad.setLabel('steal', 'Tapón')
+    const b = q(pad.el, '.ct-btn-steal')
+    expect(b.textContent).toBe('Tapón')
+    expect(b.getAttribute('aria-label')).toBe('Tapón')
+    expect(q(pad.el, '.ct-btn-dribble').textContent).toBe('Regate')
   })
 
   it('aim vale 0 y no hay puntero de apuntado', () => {
@@ -118,10 +127,10 @@ describe('botones', () => {
 
 describe('destroy', () => {
   it('quita los listeners y suelta todo', () => {
-    const pad = createTouchPad()
+    const pad = createTouchPad({ action1: 'Chutar', dribble: 'Regate', steal: 'Robar' })
     document.body.appendChild(pad.el)
-    const stick = q(pad.el, '.fs-stick')
-    const btn = q(pad.el, '.fs-btn-shoot')
+    const stick = q(pad.el, '.ct-stick')
+    const btn = q(pad.el, '.ct-btn-action1')
     stick.dispatchEvent(ptr('pointerdown', 0, 0))
     btn.dispatchEvent(ptr('pointerdown'))
     pad.destroy()
@@ -174,10 +183,10 @@ describe('el pad no se mezcla con el ratón del contenedor', () => {
     const onDoc = (e: Event) => seen.push(e.type)
     document.addEventListener('pointerdown', onDoc)
     document.addEventListener('pointerup', onDoc)
-    const btn = q(pad.el, '.fs-btn-shoot')
+    const btn = q(pad.el, '.ct-btn-action1')
     btn.dispatchEvent(ptr('pointerdown', 0, 0, 4))
     btn.dispatchEvent(ptr('pointerup', 0, 0, 4))
-    const stick = q(pad.el, '.fs-stick')
+    const stick = q(pad.el, '.ct-stick')
     stick.dispatchEvent(ptr('pointerdown', 0, 0, 5))
     stick.dispatchEvent(ptr('pointerup', 0, 0, 5))
     document.removeEventListener('pointerdown', onDoc)
@@ -190,7 +199,7 @@ describe('el pad no se mezcla con el ratón del contenedor', () => {
     const seen: string[] = []
     const onDoc = (e: Event) => seen.push(e.type)
     document.addEventListener('pointerup', onDoc)
-    q(pad.el, '.fs-btn-shoot').dispatchEvent(ptr('pointerup', 0, 0, 9))
+    q(pad.el, '.ct-btn-action1').dispatchEvent(ptr('pointerup', 0, 0, 9))
     document.removeEventListener('pointerup', onDoc)
     expect(seen).toEqual(['pointerup'])
   })
@@ -199,8 +208,8 @@ describe('el pad no se mezcla con el ratón del contenedor', () => {
 describe('joystick flotante', () => {
   it('la base aparece donde toca el dedo y vuelve a su sitio al soltar', () => {
     const pad = mk()
-    const stick = q(pad.el, '.fs-stick')
-    const base = q(pad.el, '.fs-stick-base')
+    const stick = q(pad.el, '.ct-stick')
+    const base = q(pad.el, '.ct-stick-base')
     expect(base.style.left).toBe('')
     stick.dispatchEvent(ptr('pointerdown', 80, 130))
     expect(base.style.left).toBe('80px')
@@ -214,23 +223,23 @@ describe('joystick flotante', () => {
 
   it('la zona del joystick está oculta al lector de pantalla (el teclado es la alternativa)', () => {
     const pad = mk()
-    expect(q(pad.el, '.fs-stick').getAttribute('aria-hidden')).toBe('true')
+    expect(q(pad.el, '.ct-stick').getAttribute('aria-hidden')).toBe('true')
   })
 })
 
 describe('marca de pulsado', () => {
-  it('el joystick y cada botón llevan fs-pressed solo mientras se pulsan', () => {
+  it('el joystick y cada botón llevan ct-pressed solo mientras se pulsan', () => {
     const pad = mk()
-    const stick = q(pad.el, '.fs-stick')
-    const btn = q(pad.el, '.fs-btn-steal')
+    const stick = q(pad.el, '.ct-stick')
+    const btn = q(pad.el, '.ct-btn-steal')
     stick.dispatchEvent(ptr('pointerdown', 0, 0, 1))
     btn.dispatchEvent(ptr('pointerdown', 0, 0, 2))
-    expect(stick.classList.contains('fs-pressed')).toBe(true)
-    expect(btn.classList.contains('fs-pressed')).toBe(true)
-    expect(q(pad.el, '.fs-btn-shoot').classList.contains('fs-pressed')).toBe(false)
+    expect(stick.classList.contains('ct-pressed')).toBe(true)
+    expect(btn.classList.contains('ct-pressed')).toBe(true)
+    expect(q(pad.el, '.ct-btn-action1').classList.contains('ct-pressed')).toBe(false)
     stick.dispatchEvent(ptr('pointerup', 0, 0, 1))
     btn.dispatchEvent(ptr('pointercancel', 0, 0, 2))
-    expect(stick.classList.contains('fs-pressed')).toBe(false)
-    expect(btn.classList.contains('fs-pressed')).toBe(false)
+    expect(stick.classList.contains('ct-pressed')).toBe(false)
+    expect(btn.classList.contains('ct-pressed')).toBe(false)
   })
 })
