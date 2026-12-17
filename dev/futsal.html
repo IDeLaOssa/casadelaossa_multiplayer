@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Fútbol sala · Banco de pruebas</title>
+    <style>
+      body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; background: #0a1f12; color: #eee; }
+      .dev-title { font-size: 1.2rem; margin: 0 0 8px; }
+      .dev-help { font-size: 0.85rem; margin: 0 0 8px; opacity: 0.8; }
+      .dev-keeper { display: inline-flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+      .dev-boards { display: flex; flex-wrap: wrap; gap: 24px; }
+      .dev-boards section { flex: 1 1 320px; min-width: 0; }
+      .dev-boards .dev-pitch { min-height: 200px; }
+      h2 { font-size: 1rem; margin: 8px 0; }
+      .dev-boards + h2 { margin-top: 24px; }
+      body.dev-match { padding: 0; background: var(--panel); font-family: var(--font, system-ui, sans-serif); }
+      .dev-hidden { position: absolute; left: -10000px; top: 0; width: 400px; }
+      /* En la app hay un solo pad, fijo abajo. Aquí: el del campo oculto no se ve y, con dos
+         campos, cada pad va bajo el suyo. */
+      .dev-hidden .fs-touchpad { display: none !important; }
+      .dev-boards .fs-touchpad { position: relative; inset: auto; height: 240px; }
+      .dev-boards .fs-touchpad .fs-stick { width: 50%; height: 100%; }
+      #log { font-family: ui-monospace, monospace; font-size: 0.85rem; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="../src/games/futsal/dev.ts"></script>
+  </body>
+</html>
