@@ -303,3 +303,113 @@ describe('drift', () => {
     expect(b).toEqual({ x: 250, y: 450, vx: 300, vy: 0 })
   })
 })
+
+/**
+ * Comprobación de «atravesar»: tras cada paso, la posición del disco relativa al mazo
+ * (r1) no puede quedar al lado contrario de la que tenía antes del paso (r0) si
+ * estaban cerca (r0·r1 < 0 con |r0| < SUM_R + 30), y la distancia disco–mazo nunca
+ * baja de SUM_R − 1 (con el disco suelto o contra una banda).
+ */
+const SUM_R = PUCK_R + MALLET_R
+function throughViolations(w0: World, targets: (i: number, w: World) => Record<Side, Vec>, ticks: number): string[] {
+  const out: string[] = []
+  let w = w0
+  for (let i = 0; i < ticks; i++) {
+    const before = w
+    const r = step(w, targets(i, w), DT)
+    if (r.goal) break
+    w = r.world
+    if (before.pauseMs > 0) continue
+    for (const side of ['host', 'guest'] as const) {
+      const m0 = before.mallets[side]
+      const m1 = w.mallets[side]
+      const r0 = { x: before.puck.x - m0.x, y: before.puck.y - m0.y }
+      const r1 = { x: w.puck.x - m1.x, y: w.puck.y - m1.y }
+      const d1 = Math.hypot(r1.x, r1.y)
+      if (d1 < SUM_R - 1) out.push(`tick ${i} ${side}: distancia ${d1.toFixed(1)}`)
+      if (Math.hypot(r0.x, r0.y) < SUM_R + 30 && r0.x * r1.x + r0.y * r1.y < 0)
+        out.push(`tick ${i} ${side}: el disco pasa al otro lado (${r0.x.toFixed(1)},${r0.y.toFixed(1)}) → (${r1.x.toFixed(1)},${r1.y.toFixed(1)})`)
+    }
+  }
+  return out
+}
+const hostTo = (t: Vec) => (_i: number, w: World): Record<Side, Vec> => ({ host: t, guest: { x: w.mallets.guest.x, y: w.mallets.guest.y } })
+const ANGLES = Array.from({ length: 24 }, (_, k) => k * 15)
+const C = { x: 250, y: 700 }
+const dirOf = (deg: number) => ({ x: Math.cos((deg * Math.PI) / 180), y: Math.sin((deg * Math.PI) / 180) })
+
+describe('el disco nunca atraviesa un mazo (sin red)', () => {
+  it.each(ANGLES)('mazo a MALLET_MAX_SPEED contra el disco parado, desde %i°', (deg) => {
+    const u = dirOf(deg)
+    const w = live({ x: C.x, y: C.y, vx: 0, vy: 0 }, { host: { x: C.x - u.x * 150, y: C.y - u.y * 150 } })
+    expect(throughViolations(w, hostTo({ x: C.x + u.x * 600, y: C.y + u.y * 600 }), 40)).toEqual([])
+  })
+  it.each(ANGLES)('mazo a MALLET_MAX_SPEED contra el disco a PUCK_MAX_SPEED de frente, desde %i°', (deg) => {
+    const u = dirOf(deg)
+    const w = live(
+      { x: C.x + u.x * 60, y: C.y + u.y * 60, vx: -u.x * PUCK_MAX_SPEED, vy: -u.y * PUCK_MAX_SPEED },
+      { host: { x: C.x - u.x * 100, y: C.y - u.y * 100 } },
+    )
+    expect(throughViolations(w, hostTo({ x: C.x + u.x * 600, y: C.y + u.y * 600 }), 40)).toEqual([])
+  })
+  it.each(ANGLES)('disco a PUCK_MAX_SPEED contra un mazo quieto, desde %i°', (deg) => {
+    const u = dirOf(deg)
+    const w = live({ x: C.x - u.x * 150, y: C.y - u.y * 150, vx: u.x * PUCK_MAX_SPEED, vy: u.y * PUCK_MAX_SPEED }, { host: { ...C } })
+    expect(throughViolations(w, hostTo(C), 30)).toEqual([])
+  })
+  it.each(ANGLES)('mazo que persigue al disco en su misma dirección, %i°', (deg) => {
+    const u = dirOf(deg)
+    const w = live({ x: C.x, y: C.y, vx: u.x * 600, vy: u.y * 600 }, { host: { x: C.x - u.x * 60, y: C.y - u.y * 60 } })
+    expect(throughViolations(w, hostTo({ x: C.x + u.x * 600, y: C.y + u.y * 600 }), 40)).toEqual([])
+  })
+  it.each(ANGLES)('mazo que «se teletransporta» (objetivo a 2000 u en un tick, al otro lado del disco), %i°', (deg) => {
+    const u = dirOf(deg)
+    const w = live({ x: C.x, y: C.y, vx: 0, vy: 0 }, { host: { x: C.x - u.x * 60, y: C.y - u.y * 60 } })
+    const far = (i: number, cur: World) =>
+      hostTo(i % 10 < 5 ? { x: C.x + u.x * 2000, y: C.y + u.y * 2000 } : { x: C.x - u.x * 2000, y: C.y - u.y * 2000 })(i, cur)
+    expect(throughViolations(w, far, 40)).toEqual([])
+  })
+
+  const POST_L = (TABLE_W - GOAL_W) / 2
+  it.each([
+    ['banda izquierda', { x: 40, y: 700 }, { x: 150, y: 700 }, { x: -100, y: 700 }],
+    ['banda derecha', { x: TABLE_W - 40, y: 690 }, { x: TABLE_W - 150, y: 700 }, { x: TABLE_W + 100, y: 700 }],
+    ['fondo junto a la esquina', { x: 30, y: TABLE_H - 40 }, { x: 60, y: TABLE_H - 150 }, { x: 60, y: TABLE_H + 100 }],
+    ['fondo', { x: 120, y: TABLE_H - 40 }, { x: 125, y: TABLE_H - 150 }, { x: 125, y: TABLE_H + 100 }],
+    ['esquina', { x: 40, y: TABLE_H - 40 }, { x: 140, y: TABLE_H - 140 }, { x: -100, y: TABLE_H + 100 }],
+    ['esquina derecha', { x: TABLE_W - 30, y: TABLE_H - 40 }, { x: TABLE_W - 140, y: TABLE_H - 140 }, { x: TABLE_W + 100, y: TABLE_H + 100 }],
+    ['poste de la portería', { x: POST_L - 20, y: TABLE_H - 30 }, { x: POST_L - 10, y: TABLE_H - 150 }, { x: POST_L - 10, y: TABLE_H + 100 }],
+    ['poste por dentro', { x: POST_L + 5, y: TABLE_H - 30 }, { x: POST_L + 40, y: TABLE_H - 150 }, { x: POST_L - 40, y: TABLE_H + 100 }],
+  ] as const)('el mazo aplasta el disco contra %s y no lo deja al otro lado', (_n, puck, mallet, target) => {
+    for (const off of [-30, -20, -10, 0, 10, 20, 30]) {
+      const along = puck.x <= 40 || puck.x >= TABLE_W - 40
+      const p = along && puck.y < TABLE_H - 50 ? { x: puck.x, y: puck.y + off } : { x: puck.x + off, y: puck.y }
+      const w = live({ ...p, vx: 0, vy: 0 }, { host: mallet })
+      expect(throughViolations(w, hostTo(target), 60), `desplazamiento ${off}`).toEqual([])
+    }
+  })
+
+  it('fuzz: 400 partidas de 300 ticks con empujones contra las bandas, sin cruces', () => {
+    const rand = rng(424242)
+    const bad: string[] = []
+    for (let g = 0; g < 400 && bad.length === 0; g++) {
+      const a = rand() * 2 * Math.PI
+      const s = rand() * PUCK_MAX_SPEED
+      const w = live({ x: 30 + rand() * 440, y: 470 + rand() * 400, vx: Math.cos(a) * s, vy: Math.sin(a) * s })
+      let tgt: Vec = { x: rand() * TABLE_W, y: TABLE_H / 2 + (rand() * TABLE_H) / 2 }
+      const pick = (_i: number, cur: World): Record<Side, Vec> => {
+        if (rand() < 0.1)
+          tgt = rand() < 0.3 ? { x: rand() < 0.5 ? -500 : 1000, y: rand() * 2000 - 500 } : { x: rand() * TABLE_W, y: TABLE_H / 2 + (rand() * TABLE_H) / 2 }
+        if (rand() < 0.3) {
+          // Empuja el disco por detrás, hacia la banda que tenga delante.
+          const p = cur.puck
+          const m = cur.mallets.host
+          tgt = { x: p.x + (p.x - m.x) * 3, y: p.y + (p.y - m.y) * 3 }
+        }
+        return { host: tgt, guest: { x: 250, y: 100 } }
+      }
+      bad.push(...throughViolations(w, pick, 300).map((v) => `partida ${g}: ${v}`))
+    }
+    expect(bad).toEqual([])
+  })
+})

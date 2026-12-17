@@ -56,6 +56,7 @@ const view = (over: Partial<View> = {}): View => ({
   mySide: 'host',
   waiting: false,
   transport: 'p2p',
+  rttMs: null,
   ...over,
 })
 
@@ -122,6 +123,70 @@ describe('módulo del air hockey', () => {
     const { container } = setup('host')
     ctl.onFrame!(view({ transport: 'p2p' }))
     expect(container.querySelector<HTMLElement>('.ah-root')!.hasAttribute('data-transport')).toBe(false)
+  })
+
+  describe('indicador de conexión', () => {
+    let now = 0
+    beforeEach(() => {
+      now = 1000
+      vi.spyOn(performance, 'now').mockImplementation(() => now)
+    })
+    afterEach(() => vi.restoreAllMocks())
+    const net = (c: HTMLElement) => c.querySelector<HTMLElement>('.ah-net')!
+
+    it('se ve siempre (también fuera de emuladores), sin aria-live, con «— ms» sin medida', () => {
+      vi.stubEnv('VITE_USE_EMULATORS', 'false')
+      const { container } = setup('host')
+      const n = net(container)
+      expect(n).not.toBeNull()
+      expect(n.hasAttribute('aria-live')).toBe(false)
+      expect(n.closest('[aria-live]')).toBeNull()
+      ctl.onFrame!(view({ transport: 'p2p', rttMs: null }))
+      expect(n.textContent).toBe('Directa · — ms')
+    })
+
+    it.each([
+      ['p2p', 40.4, 'Directa · 40 ms', ''],
+      ['relay', 280, 'Relé · 280 ms', 'ah-net-bad'],
+      ['store', 130, 'Firestore · 130 ms', 'ah-net-warn'],
+      ['p2p', 119.4, 'Directa · 119 ms', ''],
+      ['relay', 120, 'Relé · 120 ms', 'ah-net-warn'],
+      ['relay', 249, 'Relé · 249 ms', 'ah-net-warn'],
+      ['relay', 250, 'Relé · 250 ms', 'ah-net-bad'],
+    ] as const)('%s con %d ms → «%s» %s', (transport, rttMs, text, cls) => {
+      const { container } = setup('host')
+      ctl.onFrame!(view({ transport, rttMs }))
+      const n = net(container)
+      expect(n.textContent).toBe(text)
+      expect(n.classList.contains('ah-net-warn')).toBe(cls === 'ah-net-warn')
+      expect(n.classList.contains('ah-net-bad')).toBe(cls === 'ah-net-bad')
+    })
+
+    it('actualiza el texto como mucho 2 veces por segundo', () => {
+      const { container } = setup('host')
+      const n = net(container)
+      ctl.onFrame!(view({ rttMs: 40 }))
+      expect(n.textContent).toBe('Directa · 40 ms')
+      now += 100
+      ctl.onFrame!(view({ rttMs: 300, transport: 'relay' }))
+      now += 300
+      ctl.onFrame!(view({ rttMs: 300, transport: 'relay' }))
+      expect(n.textContent).toBe('Directa · 40 ms')
+      now += 100
+      ctl.onFrame!(view({ rttMs: 300, transport: 'relay' }))
+      expect(n.textContent).toBe('Relé · 300 ms')
+      expect(n.classList.contains('ah-net-bad')).toBe(true)
+    })
+
+    it('en modo emuladores conserva data-transport en cada frame', () => {
+      vi.stubEnv('VITE_USE_EMULATORS', 'true')
+      const { container } = setup('host')
+      const root = container.querySelector<HTMLElement>('.ah-root')!
+      ctl.onFrame!(view({ transport: 'p2p' }))
+      now += 10
+      ctl.onFrame!(view({ transport: 'relay' }))
+      expect(root.dataset.transport).toBe('relay')
+    })
   })
 
   it('crea la mesa en .ah-stage y le pasa cada frame cuando ya está cargada', async () => {

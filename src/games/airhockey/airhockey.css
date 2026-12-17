@@ -43,6 +43,17 @@
   white-space: nowrap;
 }
 
+/* Indicador de conexión, discreto bajo el marcador. */
+.ah-root .ah-net {
+  margin: -0.3rem 0 0;
+  font-size: 0.8rem;
+  line-height: 1.2;
+  color: var(--muted, #b4c4b8);
+  font-variant-numeric: tabular-nums;
+}
+.ah-root .ah-net.ah-net-warn { color: #fbbf24; }
+.ah-root .ah-net.ah-net-bad { color: #f87171; }
+
 /* La mesa (5:9) cabe a lo alto de la ventana y, en móvil, a lo ancho. */
 .ah-root .ah-stage {
   position: relative;
