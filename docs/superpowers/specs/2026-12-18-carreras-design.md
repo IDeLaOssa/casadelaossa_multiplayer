@@ -27,7 +27,7 @@ pensados para N jugadores, aunque solo se juegue 1v1.
 **Antiobjetivos** (fracaso aunque funcione)
 - Que gane el que tiene mejor conexión, o que los dos vean ganadores distintos.
 - Que un choque con lag lance tu coche fuera de la pista o lo bloquee contra un muro.
-- Atajos: que cuente una vuelta sin recorrer el circuito.
+- Atajos: que compense cortar por fuera de la pista, o que cuente una vuelta sin recorrerla.
 - Romper los otros juegos o el flujo de retos.
 
 ## Enfoques considerados
@@ -62,7 +62,13 @@ cuerpos rígidos para coches contra muros y un círculo/caja contra otro. (Llama
   desliza y deja marcas en el suelo).
 - **Suelos**: asfalto (agarre alto), tierra (agarre bajo, más derrape), hielo (casi sin
   agarre), hierba/arena fuera de pista (frena mucho y limita la velocidad).
-- **Muros**: rebotas y pierdes velocidad; nunca te quedas atascado dentro.
+- **Fuera de pista** (pedido por Iñigo, en lugar de puntos de control): a los lados de la pista
+  hay una franja de hierba/arena donde el coche va mucho más lento. Esa lentitud es lo que
+  quita las ganas de atajar: cortar por fuera nunca debe ser más rápido que ir por la pista.
+  Donde un atajo seguiría compensando (p. ej. el interior del óvalo), el trazado lo evita con
+  un muro o un obstáculo en medio.
+- **Muros** solo en el borde exterior del recinto y en esos obstáculos: rebotas y pierdes
+  velocidad; nunca te quedas atascado dentro.
 
 ### Choques entre coches (opción «A» de Iñigo)
 - Cada lado calcula el choque **en su coche** contra el coche rival tal como lo ve (posición
@@ -88,14 +94,17 @@ cuerpos rígidos para coches contra muros y un círculo/caja contra otro. (Llama
 4. **Puerto nevado** — asfalto con placas de hielo en algunas curvas.
 
 Cada circuito se define como datos (línea central como lista de puntos + anchura, tramos de
-suelo, posición de salida/meta, puntos de control), de los que salen muros, dibujo, minimapa
+suelo, posición de salida/meta), de los que salen muros, dibujo, minimapa
 y vista previa. Trazados originales (no copiados de juegos existentes).
 
 ### Reglas de la carrera
 - **3 vueltas.** Salida con los dos coches en parrilla, uno al lado del otro (anfitrión a la
   izquierda), y cuenta atrás 3-2-1-¡Ya! marcada por el anfitrión.
-- **Puntos de control** en orden a lo largo del circuito: una vuelta cuenta solo al cruzar la
-  meta tras pasar todos. Ir marcha atrás por la meta no cuenta.
+- **Sin puntos de control** (decisión de Iñigo). Por dentro, el juego sigue cuánto llevas
+  recorrido a lo largo de la pista (lo necesita igualmente para la posición 1.º/2.º y la
+  distancia al rival): una vuelta cuenta al cruzar la meta hacia delante habiendo recorrido
+  casi toda la vuelta, para que ir y volver por la meta no sume vueltas. No se ve nada de esto
+  en pantalla.
 - **Gana quien tenga menor tiempo de carrera**, medido por cada uno en su navegador desde la
   salida común. Cada uno avisa al anfitrión de su tiempo al terminar; el anfitrión decide y lo
   comunica (los dos ven el mismo ganador). Empate exacto (mismo ms) → empate.
@@ -103,7 +112,7 @@ y vista previa. Trazados originales (no copiados de juegos existentes).
   el primero.
 - Rendirse: botón como en los otros juegos (gana el otro). Abandono/recarga: como en el
   fútbol (el anfitrión manda en el estado de carrera; quien recarga vuelve a su coche donde
-  estaba, con su vuelta y sus puntos de control).
+  estaba, con su vuelta y su recorrido).
 - Si el coche queda volcado/atascado o muy lejos de la pista no hace falta reaparecer: los
   muros lo impiden. (Si al probar hace falta, se añade «volver a la pista».)
 
@@ -150,11 +159,12 @@ y vista previa. Trazados originales (no copiados de juegos existentes).
 ## Lo que queda al constructor
 - Valores de la física (velocidades, agarres, impulso máximo de los choques), anchura de
   pista, zoom y adelanto de la cámara: se ajustan probando.
-- Trazados concretos de cada circuito, número y colocación de puntos de control.
+- Trazados concretos de cada circuito, anchura de la franja de fuera de pista, qué tanto frena
+  y dónde hacen falta obstáculos contra atajos.
 - Formato de los mensajes de red, frecuencia de envío, interpolación del rival y su validación
   (como `protocol.ts` del fútbol); qué piezas de `src/games/court/` se reaprovechan (pad
   táctil, avatares, HUD de conexión).
-- Pruebas: unitarias de física, circuitos (cerrados, sin huecos en muros), vueltas y puntos de
-  control, clasificación, protocolo; e2e con emuladores como la del baloncesto (carrera corta
+- Pruebas: unitarias de física, circuitos (cerrados, sin huecos en muros), vueltas (incluido
+  que atajar por fuera no compense), clasificación, protocolo; e2e con emuladores como la del baloncesto (carrera corta
   con un parámetro de prueba de 1 vuelta, por WebRTC y por relé, móvil), y la vista previa en
   el reto.
