@@ -87,15 +87,19 @@ cuerpos rígidos para coches contra muros y un círculo/caja contra otro. (Llama
   con dos pulgares); en el ordenador no.
 - Bajo el juego, el mismo texto breve de controles que en los otros juegos.
 
-### Circuitos (4 originales)
-1. **Óvalo** — asfalto, rápido, para aprender.
-2. **Ciudad** — asfalto, curvas de 90° y una chicane, técnico.
+### Circuitos (nombres de Iñigo, inspirados en carreras reales)
+1. **Indianápolis** — óvalo de asfalto con cuatro curvas peraltadas, muy rápido, para aprender.
+2. **Mónaco** — callejero de asfalto: curvas de 90°, una horquilla muy cerrada, chicane junto
+   al puerto; estrecho y técnico.
 3. **Amorebieta** — tierra, curvas amplias para derrapar.
-4. **Puerto nevado** — asfalto con placas de hielo en algunas curvas.
+4. **Rovaniemi** — rally sobre nieve y hielo en Laponia (como el Rally Ártico de Finlandia):
+   pista nevada con placas de hielo en algunas curvas, entre bosque. (Nombre propuesto por
+   Claude a petición de Iñigo, que quería algo parecido a una carrera real.)
 
 Cada circuito se define como datos (línea central como lista de puntos + anchura, tramos de
 suelo, posición de salida/meta), de los que salen muros, dibujo, minimapa
-y vista previa. Trazados originales (no copiados de juegos existentes).
+y vista previa. Trazados propios, que recuerdan al lugar real (el óvalo, la horquilla de
+Mónaco) sin calcarlo, y nada copiado de juegos existentes.
 
 ### Reglas de la carrera
 - **3 vueltas.** Salida con los dos coches en parrilla, uno al lado del otro (anfitrión a la
@@ -125,7 +129,7 @@ y vista previa. Trazados originales (no copiados de juegos existentes).
 - Al retar a alguien a «Carreras», la opción «Circuito» se elige en una **fila de tarjetas**
   (no un desplegable): cada tarjeta dibuja el trazado en pequeño con la meta marcada y un
   cochecito dando vueltas, más el nombre, el suelo y «rápido» / «técnico». Una tarjeta
-  «Al azar» con un «?» al final. Preseleccionado el Óvalo.
+  «Al azar» con un «?» al final. Preseleccionado Indianápolis.
 - Quien recibe el reto ve también el circuito elegido (nombre y miniatura) en el aviso.
 - «Al azar» se resuelve en los dos navegadores a partir del id de la partida (misma semilla →
   mismo circuito), sin escribirlo en Firestore (las reglas exigen que las opciones de la
@@ -149,7 +153,7 @@ y vista previa. Trazados originales (no copiados de juegos existentes).
 
 ## Llamadas de Claude (Iñigo puede corregirlas)
 - Física propia en lugar de Matter.
-- Los 4 circuitos y sus suelos (Óvalo, Ciudad, Amorebieta, Puerto nevado).
+- Suelos de cada circuito y el nombre Rovaniemi.
 - En el móvil se acelera solo mientras no frenas.
 - 30 s de margen para el segundo; empate exacto = empate.
 - Minimapa en la esquina superior derecha.
