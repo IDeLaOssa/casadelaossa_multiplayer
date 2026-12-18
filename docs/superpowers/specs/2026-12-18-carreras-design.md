@@ -90,7 +90,7 @@ cuerpos rígidos para coches contra muros y un círculo/caja contra otro. (Llama
 ### Circuitos (4 originales)
 1. **Óvalo** — asfalto, rápido, para aprender.
 2. **Ciudad** — asfalto, curvas de 90° y una chicane, técnico.
-3. **Cantera** — tierra, curvas amplias para derrapar.
+3. **Amorebieta** — tierra, curvas amplias para derrapar.
 4. **Puerto nevado** — asfalto con placas de hielo en algunas curvas.
 
 Cada circuito se define como datos (línea central como lista de puntos + anchura, tramos de
@@ -149,7 +149,7 @@ y vista previa. Trazados originales (no copiados de juegos existentes).
 
 ## Llamadas de Claude (Iñigo puede corregirlas)
 - Física propia en lugar de Matter.
-- Los 4 circuitos y sus suelos (Óvalo, Ciudad, Cantera, Puerto nevado).
+- Los 4 circuitos y sus suelos (Óvalo, Ciudad, Amorebieta, Puerto nevado).
 - En el móvil se acelera solo mientras no frenas.
 - 30 s de margen para el segundo; empate exacto = empate.
 - Minimapa en la esquina superior derecha.
