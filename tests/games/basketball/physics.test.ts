@@ -151,6 +151,29 @@ describe('crossover y robo', () => {
     expect(w.players.guest.state).toBe('stunned')
     expect(w.players.guest.stateMs).toBeGreaterThan(STUN_MS - 40)
   })
+  it('con el propio tiro en el aire no hay crossover', () => {
+    let w = hold(owned(), 30, { shoot: true })
+    w = tick(w)
+    expect(w.shot?.by).toBe('host')
+    w = tick(w, { dribble: 1 })
+    expect(w.players.host.state).toBe('free')
+    expect(w.players.host.dribbleCd).toBe(0)
+  })
+})
+
+describe('reloj a 0 sin empate', () => {
+  it('no sale ningún tiro nuevo (la carga se cancela)', () => {
+    const w0 = owned()
+    w0.clockMs = 0
+    w0.score = { host: 2, guest: 0 }
+    let w = step(w0, { host: { ...idle, shoot: true }, guest: idle }, DT, { holdTimeUp: true })
+    for (let i = 0; i < 30; i++) w = step(w, { host: { ...idle, shoot: true }, guest: idle }, DT, { holdTimeUp: true })
+    w = step(w, { host: idle, guest: idle }, DT, { holdTimeUp: true })
+    expect(w.shot).toBeNull()
+    expect(w.over).toBeNull()
+    w = tick(w)
+    expect(w.over).toBe('host')
+  })
 })
 
 describe('regla de sacar (mustClear)', () => {

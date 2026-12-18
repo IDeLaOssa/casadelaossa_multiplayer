@@ -161,6 +161,12 @@ export function startBasketball(
   let myShot: { n: number; at: number } | null = null
   /** Último tiro del rival que ya terminó (fallado) en mi vista: un st atrasado con él no lo repite. */
   let doneShot: { by: Side; n: number } | null = null
+  /**
+   * Bocina (solo anfitrión): cuándo llegó su reloj a 0 y si ya llegó un tiro del invitado soltado
+   * después (entonces se termina sin esperar más). Ver `buzzerHold`.
+   */
+  let zeroAt: number | null = null
+  let buzzerLate = false
   /** Corrección que aún se dibuja en el balón. */
   let corr: Vec = { x: 0, y: 0 }
   let drawn = false
@@ -332,6 +338,33 @@ export function startBasketball(
     if (Math.hypot(corr.x, corr.y) > SNAP_ERR) corr = { x: 0, y: 0 }
   }
 
+  // ---- bocina ----
+
+  /** Margen por el retraso del reloj que ve el invitado: llega en st cada SEND_EVERY ticks. */
+  const buzzerTolMs = () => SEND_EVERY[transport()] * TICK_MS
+  /**
+   * El anfitrión no termina por tiempo (reloj en 0, sin empate) hasta 2·latencia + margen tras el
+   * 0: el invitado ve el reloj del anfitrión con una latencia de retraso, así que un tiro que
+   * soltó viendo aún tiempo puede soltarse hasta una latencia después del 0 y tarda otra en
+   * llegar. Cubre también «el rival está cargando»: pasado ese margen, lo que suelte ya es tarde.
+   * Con empate, canasta de oro como siempre.
+   */
+  function buzzerHold(now: number): boolean {
+    if (!isHost || buzzerLate || world.golden || world.score.host === world.score.guest) return false
+    return zeroAt === null || now - zeroAt <= 2 * latencyMs() + buzzerTolMs() + BLOCK_GRACE_MS
+  }
+  /**
+   * Tiro nuevo del invitado con el reloj del anfitrión ya en 0: ¿lo soltó viendo aún tiempo? Se
+   * soltó hacia `now − t − latencia` (reloj del anfitrión) y entonces el invitado veía el reloj de
+   * una latencia antes.
+   */
+  function lateBuzzerShot(s: ShotInFlight, now: number): boolean {
+    if (!isHost || zeroAt === null || world.golden) return false
+    if (world.shot && world.shot.by === s.by && world.shot.n === s.n) return false
+    const lat = latencyMs()
+    return now - s.t - 2 * lat > zeroAt + buzzerTolMs()
+  }
+
   /** Adelanta un balón suelto `ms`; se para si llega a mi jugador (lo tomará el paso siguiente). */
   function advanceLoose(b: Ball, ms: number): Ball {
     let p: Ball = { ...b, z: 0, vz: 0 }
@@ -357,6 +390,11 @@ export function startBasketball(
     const s = msg.shot
     if (s) {
       if (doneShot && doneShot.by === s.by && doneShot.n === s.n) return
+      if (lateBuzzerShot(s, clock.now())) {
+        // Soltado después de la bocina: no cuenta y la partida termina ya.
+        buzzerLate = true
+        return
+      }
       const cur = world.shot && world.shot.by === s.by && world.shot.n === s.n ? world.shot.t : 0
       const sh: ShotInFlight = { ...s, from: { ...s.from }, t: Math.max(cur, s.t + latencyMs()) }
       // Si el rival ya ha tirado, su pausa ha terminado: la mía también (si no, el vuelo no avanzaría).
@@ -443,17 +481,19 @@ export function startBasketball(
     const prev = world
     let events: StepEvent[] = []
     const blockMarginMs = latencyMs() + BLOCK_LAND_MARGIN_MS
-    let next = step(world, inputs, DT, { local: me, events, blockMarginMs })
+    const holdTimeUp = buzzerHold(now)
+    let next = step(world, inputs, DT, { local: me, events, blockMarginMs, holdTimeUp })
     const basket = events.find((e) => e.type === 'basket')
     if (basket && authority) return onOwnBasket(next, basket)
     if (basket && prev.shot) {
       // Canasta en mi estimación: la decide el dueño. El balón espera en el aro hasta su saque.
       const sh = prev.shot
       events = []
-      next = step({ ...prev, shot: { ...sh, t: Math.min(sh.t, sh.T - TICK_MS - 1e-3) } }, inputs, DT, { local: me, events, blockMarginMs })
+      next = step({ ...prev, shot: { ...sh, t: Math.min(sh.t, sh.T - TICK_MS - 1e-3) } }, inputs, DT, { local: me, events, blockMarginMs, holdTimeUp })
     }
     const shownBefore = visualBall(now)
     world = next
+    if (isHost && zeroAt === null && world.clockMs <= 0) zeroAt = now
     if (authority && world.owner === null && !world.shot) {
       path.push({ t: now, x: world.ball.x, y: world.ball.y })
       if (path.length > PATH_MAX) path.shift()
@@ -628,10 +668,13 @@ export function startBasketball(
     }
   }
 
-  /** En mi vista, mi jugador puede taponar: el rival carga o acaba de soltar, a mi alcance. */
+  /** En mi vista, mi jugador puede taponar: el rival carga o acaba de soltar, a mi alcance, y mi robo está listo. */
   function canBlock(): boolean {
     const r = world.players[rival]
-    if (dist(world.players[me], r) >= BLOCK_REACH) return false
+    const mp = world.players[me]
+    // Como `startActions`: sin robo en recarga ni descolocado, Q no hace nada.
+    if (mp.stealCd > 0 || mp.state === 'stunned' || world.pauseMs > 0) return false
+    if (dist(mp, r) >= BLOCK_REACH) return false
     const sh = world.shot
     // Misma regla que el tapón local en `step` (blockMarginMs).
     if (sh) return sh.by === rival && sh.t <= BLOCK_WINDOW_MS && sh.t + latencyMs() + BLOCK_LAND_MARGIN_MS <= sh.T

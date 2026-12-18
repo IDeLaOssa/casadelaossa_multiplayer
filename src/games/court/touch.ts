@@ -142,7 +142,8 @@ export function createTouchPad(labels: PadLabels): TouchPad {
     el,
     setLabel(a, text) {
       const b = buttons.get(a)
-      if (!b) return
+      // Se llama en cada fotograma: solo se toca el DOM si cambia.
+      if (!b || b.textContent === text) return
       b.textContent = text
       b.setAttribute('aria-label', text)
     },

@@ -277,7 +277,7 @@ function startActions(w: World, side: Side, input: PlayerInput) {
   const hasBall = w.owner === side
   if (p.state === 'stunned' || w.pauseMs > 0) return
 
-  if (dribblePressed && hasBall && p.dribbleCd <= 0) {
+  if (dribblePressed && hasBall && !w.shot && p.dribbleCd <= 0) {
     p.state = 'dribble'
     p.stateMs = DRIBBLE_MS
     p.dribbleCd = DRIBBLE_CD_MS
@@ -347,6 +347,12 @@ export type StepOptions = {
    * antes de que el balón entre: si no, el tapón se vería y luego se desharía).
    */
   blockMarginMs?: number
+  /**
+   * Con el reloj en 0, no terminar aún (ni pasar a canasta de oro). El anfitrión lo usa unos ms
+   * tras la bocina, por si llega un tiro del invitado soltado antes del 0 (latencia). Mientras,
+   * nadie puede soltar un tiro nuevo.
+   */
+  holdTimeUp?: boolean
 }
 
 /**
@@ -359,7 +365,8 @@ function updateShooting(w: World, side: Side, input: PlayerInput, dtMs: number):
   const p = w.players[side]
   const held = w.shootHeld[side]
   w.shootHeld[side] = input.shoot
-  const can = !w.shot && w.pauseMs <= 0 && canShoot(w, side)
+  // Con el reloj en 0 (fuera de la canasta de oro) ya no sale ningún tiro.
+  const can = !w.shot && w.pauseMs <= 0 && !(w.clockMs <= 0 && !w.golden) && canShoot(w, side)
   if (p.state === 'shooting') {
     if (can && input.shoot) {
       p.meterMs += dtMs
@@ -463,7 +470,7 @@ function stepRest(
       a.state = 'free'
       a.stateMs = 0
       opts.events?.push({ type: 'block', by: def, n: -1 })
-      return finishTick(blockShot(next, def), dtMs)
+      return finishTick(blockShot(next, def), dtMs, opts)
     }
   }
 
@@ -481,12 +488,12 @@ function stepRest(
         a.state = 'free'
         a.stateMs = 0
         opts.events?.push({ type: 'block', by: def, n: sh.n })
-        return finishTick(blockShot(next, def), dtMs)
+        return finishTick(blockShot(next, def), dtMs, opts)
       }
     }
     const r = advanceShot(next, dt)
     if (r.basket) opts.events?.push({ type: 'basket', by: r.basket.by, points: r.basket.points, n: sh.n })
-    return finishTick(r.world, dtMs)
+    return finishTick(r.world, dtMs, opts)
   }
 
   if (next.owner) {
@@ -513,14 +520,17 @@ function stepRest(
     }
   }
 
-  return finishTick(next, dtMs)
+  return finishTick(next, dtMs, opts)
 }
 
-/** Reloj y final por tiempo (no se decide con un tiro en el aire: se espera a que se resuelva). */
-function finishTick(next: World, dtMs: number): World {
+/**
+ * Reloj y final por tiempo (no se decide con un tiro en el aire: se espera a que se resuelva;
+ * ni con `holdTimeUp`: el reloj se queda en 0 sin terminar).
+ */
+function finishTick(next: World, dtMs: number, opts: StepOptions): World {
   if (next.over) return next
   next.clockMs = Math.max(0, next.clockMs - dtMs)
-  if (next.clockMs <= 0 && !next.golden && !next.shot) {
+  if (next.clockMs <= 0 && !next.golden && !next.shot && !opts.holdTimeUp) {
     if (next.score.host !== next.score.guest) {
       next.over = next.score.host > next.score.guest ? 'host' : 'guest'
     } else {

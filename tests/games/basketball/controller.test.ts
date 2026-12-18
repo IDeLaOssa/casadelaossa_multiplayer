@@ -365,6 +365,23 @@ describe('startBasketball: tapón con lag', () => {
     expect(lastOwn(guest)).toBe('guest')
   })
 
+  it('con el robo en recarga no se ofrece «Tapón» (Q no haría nada)', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup('relay', { clock, latency: 150 })
+    const w = () =>
+      liveWorld((w) => {
+        holding(w, 'host', 440, 350)
+        place(w, 'guest', 440, 410, { stealCd: 5000 })
+      })
+    start(host, clock, w())
+    start(guest, clock, w())
+    clock.advance(1000)
+    host.keys.action1 = 1
+    clock.advance(300)
+    expect(guest.last().world.players.host.state).toBe('shooting')
+    expect(guest.last().canBlock).toBe(false)
+  })
+
   /** Desde el primer fotograma del invitado sin tiro tras taponar, el tiro no vuelve a aparecer (no se deshace). */
   const blockStays = (s: SideSetup) => {
     const k = s.views.findIndex((v, i) => i > 0 && s.views[i - 1].world.shot && !v.world.shot && v.world.score.host === 0)
@@ -551,6 +568,69 @@ describe('startBasketball: final', () => {
     clock.advance(2000)
     expect(host.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '4-6' })
     expect(guest.finish).toHaveBeenCalledWith({ winner: 'me', score: '4-6' })
+  })
+
+  /** Anfitrión 2-0; el invitado tira un triple bueno desde (440, 350) a los 1000 ms (suelta ≈ 1500 ms). */
+  function buzzer(clockMs: number) {
+    const clock = fakeClock()
+    const { host, guest } = setup('relay', { clock, latency: 150 })
+    const w = () =>
+      liveWorld((w) => {
+        holding(w, 'guest', 440, 350)
+        place(w, 'host', 440, 520)
+        w.score = { host: 2, guest: 0 }
+        w.clockMs = clockMs
+      })
+    start(host, clock, w())
+    start(guest, clock, w())
+    clock.advance(1000)
+    shoot(guest, clock)
+    clock.advance(3000)
+    const shotOk = guest.views.some((v) => v.world.shot?.by === 'guest' && v.world.shot.make && v.world.shot.points === 3)
+    return { host, guest, shotOk }
+  }
+
+  it.each([1300, 1400, 1450])(
+    'triple del invitado sobre la bocina con 150 ms (reloj del anfitrión %i ms): llega tras el 0 y cuenta, 2-3',
+    (clockMs) => {
+      const { host, guest, shotOk } = buzzer(clockMs)
+      expect(shotOk).toBe(true)
+      // Cuando el invitado suelta, su marcador aún muestra tiempo.
+      expect(host.finish).toHaveBeenCalledTimes(1)
+      expect(host.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '2-3' })
+      expect(guest.finish).toHaveBeenCalledWith({ winner: 'me', score: '2-3' })
+    },
+  )
+
+  it.each([900, 1080])(
+    'triple del invitado soltado tras la bocina (reloj del anfitrión %i ms): no cuenta, 2-0',
+    (clockMs) => {
+      const { host, guest } = buzzer(clockMs)
+      expect(host.finish).toHaveBeenCalledTimes(1)
+      expect(host.finish).toHaveBeenCalledWith({ winner: 'me', score: '2-0' })
+      expect(guest.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '2-0' })
+      expect(maxScore(host, 'guest')).toBe(0)
+    },
+  )
+
+  it('con el reloj del anfitrión en 0 (margen de la bocina) el anfitrión no puede soltar un tiro', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup('relay', { clock, latency: 150 })
+    const w = () =>
+      liveWorld((w) => {
+        holding(w, 'host', 440, 350)
+        place(w, 'guest', 440, 520)
+        w.score = { host: 0, guest: 2 }
+        w.clockMs = 700
+      })
+    start(host, clock, w())
+    start(guest, clock, w())
+    clock.advance(400)
+    // El reloj llega a 0 hacia los 870 ms; suelta hacia los 950 ms, dentro del margen.
+    shoot(host, clock, 550)
+    clock.advance(3000)
+    expect(host.views.some((v) => v.world.shot !== null)).toBe(false)
+    expect(host.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '0-2' })
   })
 
   it('el invitado no puede terminar la partida ni cambiar el reloj por su cuenta', () => {

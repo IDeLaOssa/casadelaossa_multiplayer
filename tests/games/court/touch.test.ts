@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { InputAction, InputSource } from '../../../src/core/contracts'
 import { createTouchPad, mergeInputs } from '../../../src/games/court/touch'
 
@@ -115,6 +115,18 @@ describe('botones', () => {
     expect(b.textContent).toBe('Tapón')
     expect(b.getAttribute('aria-label')).toBe('Tapón')
     expect(q(pad.el, '.ct-btn-dribble').textContent).toBe('Regate')
+  })
+
+  it('setLabel con el mismo texto no toca el DOM', () => {
+    const pad = mk()
+    pad.setLabel('steal', 'Tapón')
+    const b = q(pad.el, '.ct-btn-steal')
+    const spy = vi.spyOn(b, 'setAttribute')
+    pad.setLabel('steal', 'Tapón')
+    expect(spy).not.toHaveBeenCalled()
+    pad.setLabel('steal', 'Robar')
+    expect(spy).toHaveBeenCalledWith('aria-label', 'Robar')
+    expect(b.textContent).toBe('Robar')
   })
 
   it('aim vale 0 y no hay puntero de apuntado', () => {

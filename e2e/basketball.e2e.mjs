@@ -166,7 +166,7 @@ async function newPlayer(browser, opts, email) {
 }
 
 /**
- * A (desde el menú) reta a B al fútbol sala con «Porteros: Fáciles»; B acepta. Los dos ven el VS
+ * A (desde el menú) reta a B al baloncesto; B acepta. Los dos ven el VS
  * y después un canvas en .bc-stage. Devuelve el id de la partida.
  */
 async function startMatch(a, b) {
