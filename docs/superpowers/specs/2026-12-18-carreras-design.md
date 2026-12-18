@@ -72,9 +72,12 @@ cuerpos rígidos para coches contra muros y un círculo/caja contra otro. (Llama
 - Se acepta que, con lag, uno note un toque que el otro vio algo distinto.
 
 ### Controles
-- Ordenador: acelerar W/↑, frenar y marcha atrás S/↓, girar A/D o ←/→.
+- Ordenador: acelerar W/↑, frenar y marcha atrás S/↓, girar A/D o ←/→, **freno de mano
+  Espacio** (pedido por Iñigo): mientras se mantiene, las ruedas traseras pierden agarre y el
+  coche frena un poco y gira más, para derrapar combinándolo con el giro; al soltar recupera
+  el agarre poco a poco. Deja marcas en el suelo.
 - Móvil: dos botones a la izquierda para girar (◀ ▶) y a la derecha «Frenar» (mantener: frena
-  y, parado, marcha atrás). **En el móvil el coche acelera solo** mientras no frenas (así basta
+  y, parado, marcha atrás) y «Derrapar» (freno de mano). **En el móvil el coche acelera solo** mientras no frenas (así basta
   con dos pulgares); en el ordenador no.
 - Bajo el juego, el mismo texto breve de controles que en los otros juegos.
 
