@@ -78,6 +78,28 @@ export function offscreenArrow(
   return { x: viewW / 2 + sx * k, y: viewH / 2 + sy * k, angle: Math.atan2(sy, sx) }
 }
 
+export type Box = { x0: number; y0: number; x1: number; y1: number }
+/** Medio tamaño (px) de la flecha con su texto, para que no pise otras cajas. */
+const ARROW_HALF = { w: 30, h: 26 }
+
+/**
+ * Aparta el punto de la flecha de las cajas del HUD y del minimapa: elige el sitio libre más
+ * cercano (dentro de la vista con margen) tocando solo un eje. Sin sitio libre, se queda donde está.
+ */
+export function avoidBoxes(pos: { x: number; y: number }, boxes: Box[], viewW: number, viewH: number): { x: number; y: number } {
+  const { w, h } = ARROW_HALF
+  const hits = (x: number, y: number) => boxes.some((b) => x + w > b.x0 && x - w < b.x1 && y + h > b.y0 && y - h < b.y1)
+  if (!hits(pos.x, pos.y)) return pos
+  const cands: { x: number; y: number }[] = []
+  for (const b of boxes) {
+    cands.push({ x: b.x0 - w, y: pos.y }, { x: b.x1 + w, y: pos.y }, { x: pos.x, y: b.y0 - h }, { x: pos.x, y: b.y1 + h })
+  }
+  const ok = cands
+    .filter((c) => c.x >= w && c.x <= viewW - w && c.y >= h && c.y <= viewH - h && !hits(c.x, c.y))
+    .sort((a, b) => Math.hypot(a.x - pos.x, a.y - pos.y) - Math.hypot(b.x - pos.x, b.y - pos.y))
+  return ok[0] ?? pos
+}
+
 export type RaceRenderer = { draw(v: RcView): void; destroy(): void }
 
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0')
@@ -166,8 +188,8 @@ export function createRaceRenderer(
     if (Math.hypot(w.l.x - prev.l.x, w.l.y - prev.l.y) > 60) return
     const list = marks[team]
     list.push({ x1: prev.l.x, y1: prev.l.y, x2: w.l.x, y2: w.l.y, t: now })
-    emitDust(team, c, w, now)
     list.push({ x1: prev.r.x, y1: prev.r.y, x2: w.r.x, y2: w.r.y, t: now })
+    emitDust(team, c, w, now)
     if (list.length > SKID_MAX) list.splice(0, list.length - SKID_MAX)
   }
 
@@ -282,6 +304,18 @@ export function createRaceRenderer(
     updateArrow(v)
   }
 
+  /** Cajas del HUD y del minimapa (hermanos del escenario) en px del escenario. */
+  function overlayBoxes(): Box[] {
+    const stage = parent.getBoundingClientRect()
+    const out: Box[] = []
+    for (const e of parent.parentElement?.querySelectorAll<HTMLElement>('.rc-hud, .rc-minimap') ?? []) {
+      const r = e.getBoundingClientRect()
+      if (r.width === 0 && r.height === 0) continue
+      out.push({ x0: r.left - stage.left, y0: r.top - stage.top, x1: r.right - stage.left, y1: r.bottom - stage.top })
+    }
+    return out
+  }
+
   /** Flecha DOM al borde hacia el rival fuera de la vista, con la diferencia de tiempo. */
   function updateArrow(v: RcView) {
     if (!arrowEl || !arrowGap || !cam) return
@@ -290,8 +324,9 @@ export function createRaceRenderer(
     const a = rival && live ? offscreenArrow(cam, cssW(), cssH(), rival.car) : null
     arrowEl.hidden = a === null
     if (!a) return
-    arrowEl.style.left = `${a.x.toFixed(1)}px`
-    arrowEl.style.top = `${a.y.toFixed(1)}px`
+    const pos = avoidBoxes(a, overlayBoxes(), cssW(), cssH())
+    arrowEl.style.left = `${pos.x.toFixed(1)}px`
+    arrowEl.style.top = `${pos.y.toFixed(1)}px`
     arrowEl.style.setProperty('--rc-arrow-angle', `${a.angle}rad`)
     const text = v.gapMs === null ? '' : formatGap(v.gapMs)
     if (arrowGap.textContent !== text) arrowGap.textContent = text

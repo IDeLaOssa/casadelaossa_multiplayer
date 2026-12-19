@@ -116,6 +116,7 @@ function timeAt(trace: number[], dist: number): number | null {
   const a = trace[k]
   if (a === undefined) return null
   const b = trace[k + 1]
+  // Aún no se ha pasado al siguiente escalón: no se puede interpolar; el escalón anterior es una cota (≤ TRACE_STEP antes).
   if (b === undefined) return a
   return a + ((dist - k * TRACE_STEP) / TRACE_STEP) * (b - a)
 }

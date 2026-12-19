@@ -5,7 +5,7 @@ import { newCar, type Car } from '../../../src/games/racing/car'
 import { MAX_SPEED } from '../../../src/games/racing/config'
 import type { RcView } from '../../../src/games/racing/controller'
 import { newProgress } from '../../../src/games/racing/race'
-import { CAR_COLORS, PARTICLE_COLORS, PARTICLE_MAX, SKID_COLOR, cameraFor, createRaceRenderer, offscreenArrow } from '../../../src/games/racing/render'
+import { CAR_COLORS, PARTICLE_COLORS, PARTICLE_MAX, SKID_COLOR, cameraFor, avoidBoxes, createRaceRenderer, offscreenArrow } from '../../../src/games/racing/render'
 import { surfaceAt, pointAt, type Surface, type Track } from '../../../src/games/racing/track'
 import { TRACKS } from '../../../src/games/racing/tracks'
 
@@ -331,6 +331,51 @@ describe('flecha al rival en el renderizador', () => {
     expect(arrow.querySelector('.rc-arrow-gap')!.textContent).toBe('')
     r.draw(view({ phase: 'countdown' }, { x: 0, y: 0 }, { x: 4000, y: 0 }))
     expect(arrow.hidden).toBe(true)
+  })
+})
+
+describe('la flecha no pisa el HUD ni el minimapa', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  const rect = (x0: number, y0: number, x1: number, y1: number) =>
+    ({ left: x0, top: y0, right: x1, bottom: y1, width: x1 - x0, height: y1 - y0, x: x0, y: y0 }) as DOMRect
+
+  it('con el rival arriba a la izquierda o a la derecha, la caja de la flecha queda fuera de las dos cajas', () => {
+    const f = fakePhaser()
+    const box = document.createElement('div')
+    const parent = document.createElement('div')
+    const hud = document.createElement('div')
+    hud.className = 'rc-hud'
+    const mini = document.createElement('div')
+    mini.className = 'rc-minimap'
+    box.append(parent, hud, mini)
+    vi.spyOn(parent, 'getBoundingClientRect').mockReturnValue(rect(0, 0, 800, 500))
+    vi.spyOn(hud, 'getBoundingClientRect').mockReturnValue(rect(8, 8, 180, 120))
+    vi.spyOn(mini, 'getBoundingClientRect').mockReturnValue(rect(630, 8, 792, 110))
+    const r = createRaceRenderer(f.Phaser as never, parent, track)
+    f.create()
+    const arrow = parent.querySelector<HTMLElement>('.rc-arrow')!
+    for (const rx of [-4000, 4000, -900, 900, 0]) {
+      r.draw(view({}, { x: 0, y: 0 }, { x: rx, y: -3000 }))
+      expect(arrow.hidden).toBe(false)
+      const x = parseFloat(arrow.style.left)
+      const y = parseFloat(arrow.style.top)
+      for (const [x0, y0, x1, y1] of [[8, 8, 180, 120], [630, 8, 792, 110]]) {
+        const inside = x + 30 > x0! && x - 30 < x1! && y + 26 > y0! && y - 26 < y1!
+        expect(inside, `rival en x=${rx}: flecha en ${x},${y}`).toBe(false)
+      }
+    }
+  })
+
+  it('avoidBoxes deja igual lo que no choca y no se sale de la vista', () => {
+    expect(avoidBoxes({ x: 400, y: 30 }, [{ x0: 8, y0: 8, x1: 180, y1: 120 }], 800, 500)).toEqual({ x: 400, y: 30 })
+    const p = avoidBoxes({ x: 40, y: 30 }, [{ x0: 8, y0: 8, x1: 180, y1: 120 }], 800, 500)
+    expect(p.x).toBeGreaterThanOrEqual(30)
+    expect(p.y).toBeGreaterThanOrEqual(26)
+    expect(p.x >= 210 || p.y >= 146).toBe(true)
   })
 })
 
