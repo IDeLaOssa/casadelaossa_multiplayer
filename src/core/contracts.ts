@@ -40,10 +40,14 @@ export type GameOption = {
   display?: 'select' | 'cards'
 }
 
+/** Estadísticas de la partida desde mi perspectiva (valores ya formateados). Solo locales. */
+export type MatchStats = { rows: { label: string; me: string; opp: string }[] }
+
 export type MatchResult = {
   winner: 'me' | 'opponent' | 'draw'
   score?: string
   reason?: 'normal' | 'abandon' | 'timeout' | 'resign'
+  stats?: MatchStats
 }
 
 export interface MatchSession {

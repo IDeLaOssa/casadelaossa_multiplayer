@@ -219,4 +219,22 @@ describe('pantalla de resultado', () => {
     vi.advanceTimersByTime(3000)
     expect(eloNum().textContent).toBe('1218')
   })
+
+  it('con estadísticas guardadas pinta la tabla Tú / Rival', () => {
+    sessionStorage.setItem('match-stats:m1', JSON.stringify({ rows: [{ label: 'Goles', me: '3', opp: '1' }, { label: 'Tiros', me: '5', opp: '4' }] }))
+    mount(applied('me'))
+    const t = c.querySelector('.result-stats') as HTMLElement
+    expect(t).not.toBeNull()
+    expect(t.textContent).toContain('Tú')
+    expect(t.textContent).toContain('Rival')
+    expect(t.querySelectorAll('tbody tr')).toHaveLength(2)
+    expect(t.textContent).toContain('Goles')
+    sessionStorage.clear()
+  })
+
+  it('sin estadísticas no hay tabla', () => {
+    sessionStorage.clear()
+    mount(applied('me'))
+    expect(c.querySelector('.result-stats')).toBeNull()
+  })
 })

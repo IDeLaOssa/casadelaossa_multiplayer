@@ -1,3 +1,4 @@
+import { loadMatchStats } from '../../core/match-stats'
 import { listMatchesOf, watchMatch } from '../../core/matches'
 import type { MatchDoc, UserDoc } from '../../core/types'
 import { ratingOf, watchUsers } from '../../core/users'
@@ -34,8 +35,26 @@ export function render(container: HTMLElement, params: ResultParams): Cleanup {
   const players = h('div', { class: 'result-players' })
   const rematch = h('button', { class: 'btn btn-primary', type: 'button', hidden: true }, 'Revancha')
   const ranking = h('a', { class: 'btn btn-ghost', href: routeHash('rankings'), hidden: true }, 'Ver clasificación')
-  const card = h('section', { class: 'result-card' }, title, streakBadge, sub, players, h('div', { class: 'row-actions' }, rematch, ranking))
+  const statsBox = h('div', { class: 'result-stats-wrap' })
+  const card = h('section', { class: 'result-card' }, title, streakBadge, sub, players, statsBox, h('div', { class: 'row-actions' }, rematch, ranking))
   container.replaceChildren(h('main', { class: 'screen screen-result' }, card))
+
+  // Estadísticas guardadas por la sesión al terminar; sin ellas (historial, otra pestaña) no hay tabla.
+  const stats = loadMatchStats(id)
+  if (stats && stats.rows.length > 0) {
+    statsBox.replaceChildren(
+      h(
+        'table',
+        { class: 'result-stats' },
+        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, ''), h('th', { scope: 'col' }, 'Tú'), h('th', { scope: 'col' }, 'Rival'))),
+        h(
+          'tbody',
+          {},
+          ...stats.rows.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.label), h('td', {}, r.me), h('td', {}, r.opp))),
+        ),
+      ),
+    )
+  }
 
   const name = (u: string): string => users.get(u)?.name ?? '…'
 
