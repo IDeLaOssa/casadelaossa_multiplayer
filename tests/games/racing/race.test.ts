@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { FINISH_GRACE_MS, TRACE_STEP } from '../../../src/games/racing/config'
 import { type Car, newCar } from '../../../src/games/racing/car'
-import { type Progress, decide, gapMs, newProgress, standings, updateProgress } from '../../../src/games/racing/race'
+import { type Progress, decide, formatRaceTime, gapMs, newProgress, standings, updateProgress } from '../../../src/games/racing/race'
 import { type Track, type Vec, buildTrack, pointAt } from '../../../src/games/racing/track'
 
 function ring(): Track {
@@ -126,5 +126,15 @@ describe('decide', () => {
   })
   it('nadie terminó', () => {
     expect(decide({ a: null, b: null }, null, 1e9)).toEqual({ winner: null, done: false })
+  })
+})
+
+describe('formatRaceTime', () => {
+  it('m:ss.d, con las décimas truncadas', () => {
+    expect(formatRaceTime(83_456)).toBe('1:23.4')
+    expect(formatRaceTime(83_499)).toBe('1:23.4')
+    expect(formatRaceTime(0)).toBe('0:00.0')
+    expect(formatRaceTime(9_050)).toBe('0:09.0')
+    expect(formatRaceTime(600_000)).toBe('10:00.0')
   })
 })

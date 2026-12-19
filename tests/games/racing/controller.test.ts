@@ -1,0 +1,438 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { GameModule, InputAction, InputSource, MatchResult, MatchSession } from '../../../src/core/contracts'
+import { COUNTDOWN_MS, FINISH_GRACE_MS, TICK_HZ } from '../../../src/games/racing/config'
+import { createInputReader, startRacing, type RcView } from '../../../src/games/racing/controller'
+import { formatRaceTime } from '../../../src/games/racing/race'
+import { pointAt, project } from '../../../src/games/racing/track'
+import { TRACKS } from '../../../src/games/racing/tracks'
+import { createLocalSession } from '../../../src/games/local-session'
+
+const TICK = 1000 / TICK_HZ
+const GAME: GameModule = { id: 'racing', name: 'Carreras', mode: 'realtime', mount: () => ({ destroy() {} }) }
+const MATCH = 'local-racing'
+const TRACK = TRACKS.indianapolis
+
+/** Reloj falso: `advance` dispara los intervalos en orden. */
+function fakeClock() {
+  let t = 0
+  let ids = 0
+  const timers = new Map<number, { ms: number; fn: () => void; due: number }>()
+  const every = (ms: number, fn: () => void) => {
+    const id = ++ids
+    timers.set(id, { ms, fn, due: t + ms })
+    return () => void timers.delete(id)
+  }
+  return {
+    now: () => t,
+    every,
+    after(ms: number, fn: () => void) {
+      const cancel = every(ms, () => {
+        cancel()
+        fn()
+      })
+    },
+    advance(ms: number) {
+      const end = t + ms
+      for (;;) {
+        let next: { ms: number; fn: () => void; due: number } | null = null
+        for (const tm of timers.values()) if (tm.due <= end && (!next || tm.due < next.due)) next = tm
+        if (!next) break
+        t = next.due
+        next.due += next.ms
+        next.fn()
+      }
+      t = end
+    },
+    /** Avanza hasta que se cumpla `cond` (o `max` ms). */
+    until(cond: () => boolean, max = 120_000) {
+      const end = t + max
+      do this.advance(TICK)
+      while (!cond() && t < end)
+    },
+    pending: () => timers.size,
+  }
+}
+type Clock = ReturnType<typeof fakeClock>
+
+type SideSetup = {
+  session: MatchSession
+  keys: Partial<Record<InputAction, number>>
+  sent: unknown[]
+  views: RcView[]
+  times: number[]
+  finish: ReturnType<typeof vi.fn<(r: MatchResult) => void>>
+  drop?: (d: unknown) => boolean
+  /** Piloto automático: sigue la línea central. `waitMs`: no acelera hasta esos ms de carrera. */
+  pilot?: { waitMs: number }
+  last(): RcView
+}
+
+/** Par de lados sobre una sesión local síncrona; con `latency`, cada mensaje llega `latency` ms después. */
+function setup(transport: 'p2p' | 'relay' = 'p2p', net: { clock?: Clock; latency?: number } = {}) {
+  const pair = createLocalSession(GAME, { sync: true, hostName: 'Ana', guestName: 'Beto' })
+  const wrap = (base: MatchSession): SideSetup => {
+    const s = {} as SideSetup
+    s.keys = {}
+    s.sent = []
+    s.views = []
+    s.times = []
+    s.finish = vi.fn<(r: MatchResult) => void>()
+    s.session = {
+      ...base,
+      input: { get: (a: InputAction) => s.keys[a] ?? 0, destroy() {} },
+      net: {
+        ...base.net,
+        send: (d: unknown) => {
+          s.sent.push(d)
+          if (s.drop?.(d)) return
+          if (net.clock && net.latency) net.clock.after(net.latency, () => base.net.send(d))
+          else base.net.send(d)
+        },
+        transport: () => transport,
+      },
+      finish: s.finish,
+    }
+    s.last = () => s.views[s.views.length - 1]!
+    return s
+  }
+  return { pair, host: wrap(pair.host), guest: wrap(pair.guest) }
+}
+
+/** Teclas del piloto automático para la vista `v` (apunta a la línea central 160 u por delante). */
+function pilotKeys(s: SideSetup, v: RcView) {
+  if (!s.pilot) return
+  const c = v.me.car
+  if (v.raceMs < s.pilot.waitMs) {
+    s.keys = {}
+    return
+  }
+  const { s: at } = project(TRACK, c, v.me.progress.i)
+  const tg = pointAt(TRACK, (at + 160) % TRACK.length)
+  let d = Math.atan2(tg.y - c.y, tg.x - c.x) - c.angle
+  while (d > Math.PI) d -= 2 * Math.PI
+  while (d < -Math.PI) d += 2 * Math.PI
+  const fast = Math.hypot(c.vx, c.vy) > 250
+  s.keys = { moveX: Math.max(-1, Math.min(1, d * 3)), moveY: Math.abs(d) > 0.5 && fast ? 1 : -1 }
+}
+
+function start(s: SideSetup, clock: Clock, { ready = true, laps = 1 } = {}) {
+  const c = startRacing(
+    s.session,
+    'indianapolis',
+    (v) => {
+      // El circuito es grande y no cambia: no se copia.
+      const { track, ...rest } = v
+      s.views.push({ ...structuredClone(rest), track })
+      s.times.push(clock.now())
+      pilotKeys(s, v)
+    },
+    clock,
+    { laps },
+  )
+  if (ready) c.ready()
+  return c
+}
+
+beforeEach(() => sessionStorage.clear())
+afterEach(() => vi.restoreAllMocks())
+
+type Msg = Record<string, any>
+const ofType = (msgs: unknown[], t: string) => msgs.filter((m) => (m as { t: string }).t === t) as Msg[]
+const moved = (v: RcView, from: { x: number; y: number }) => Math.hypot(v.me.car.x - from.x, v.me.car.y - from.y) > 1e-6
+const finishedOf = (s: SideSetup) => s.views.find((v) => v.phase === 'finished' || v.phase === 'over')
+const scoreRe = /^\d+:\d\d\.\d-(\d+:\d\d\.\d|DNF)$/
+
+describe('createInputReader', () => {
+  const src = (keys: Partial<Record<InputAction, number>>): InputSource => ({ get: (a) => keys[a] ?? 0, destroy() {} })
+
+  it('W/↑ (moveY −1) acelera, S/↓ frena, moveX gira y action1 es el freno de mano', () => {
+    const keys: Partial<Record<InputAction, number>> = { moveY: -1, moveX: 0.5 }
+    const read = createInputReader(src(keys))
+    expect(read()).toEqual({ throttle: 1, steer: 0.5, handbrake: false })
+    keys.moveY = 1
+    keys.action1 = 1
+    expect(read()).toEqual({ throttle: -1, steer: 0.5, handbrake: true })
+  })
+
+  it('sin entrada todo es 0 (no −0)', () => {
+    const r = createInputReader(src({ moveX: -0, moveY: -0 }))()
+    expect(Object.is(r.throttle, 0) && Object.is(r.steer, 0)).toBe(true)
+  })
+
+  it('con el pad táctil en uso acelera solo mientras no frena', () => {
+    const keys: Partial<Record<InputAction, number>> = {}
+    let touch = true
+    const read = createInputReader(src(keys), () => touch)
+    expect(read().throttle).toBe(1)
+    keys.moveY = 1
+    expect(read().throttle).toBe(-1)
+    keys.moveY = 0
+    touch = false
+    expect(read().throttle).toBe(0)
+  })
+})
+
+describe('startRacing: arranque', () => {
+  it('ningún lado manda nada antes de ready(), y se espera hasta oír al rival', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    const h = start(host, clock, { ready: false })
+    start(guest, clock, { ready: false })
+    clock.advance(1000)
+    expect(host.sent).toHaveLength(0)
+    expect(host.last().phase).toBe('waiting')
+    expect(host.last()).toMatchObject({ me: { name: 'Ana', side: 'host' }, rivals: [{ name: 'Beto', side: 'guest' }], laps: 1 })
+    h.ready()
+    clock.advance(100)
+    expect(host.sent.length).toBeGreaterThan(0)
+  })
+
+  it.each([
+    ['p2p', 2],
+    ['relay', 4],
+  ] as const)('con %s cada lado manda un st cada %i ticks', (transport, every) => {
+    const clock = fakeClock()
+    const { pair, host } = setup(transport)
+    start(host, clock)
+    pair.inject('guest', { t: 'hi', ts: 0 })
+    clock.advance(TICK * 24 + 1)
+    expect(ofType(host.sent, 'st')).toHaveLength(24 / every)
+    expect(host.last()).toMatchObject({ transport })
+  })
+
+  it('con 150 ms por relé nadie se mueve antes del ¡Ya! y los dos arrancan con ≤ 20 ms de diferencia (latencias simétricas)', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup('relay', { clock, latency: 150 })
+    // Los dos pisan el acelerador desde el principio.
+    host.keys = { moveY: -1 }
+    guest.keys = { moveY: -1 }
+    start(host, clock)
+    start(guest, clock)
+    clock.advance(COUNTDOWN_MS + 2000)
+    const grid = { host: host.views[0]!.me.car, guest: guest.views[0]!.me.car }
+    const firstMove = (s: SideSetup, from: { x: number; y: number }) => s.times[s.views.findIndex((v) => moved(v, from))]!
+    const hMove = firstMove(host, grid.host)
+    const gMove = firstMove(guest, grid.guest)
+    // Hubo cuenta atrás en los dos, y en ella nadie se mueve.
+    for (const s of [host, guest]) {
+      const cd = s.views.filter((v) => v.phase === 'countdown')
+      expect(cd.length).toBeGreaterThan(60)
+      expect(Math.max(...cd.map((v) => v.countdownMs))).toBeGreaterThan(COUNTDOWN_MS - 600)
+    }
+    for (const v of host.views.filter((v) => v.phase !== 'racing')) expect(moved(v, grid.host)).toBe(false)
+    for (const v of guest.views.filter((v) => v.phase !== 'racing')) expect(moved(v, grid.guest)).toBe(false)
+    // El ¡Ya! del anfitrión: su primera vista en carrera.
+    const hGo = host.times[host.views.findIndex((v) => v.phase === 'racing')]!
+    expect(hMove).toBeGreaterThanOrEqual(hGo)
+    expect(gMove).toBeGreaterThanOrEqual(hGo - 20)
+    expect(Math.abs(hMove - gMove)).toBeLessThanOrEqual(20)
+    // Cada uno cuenta su tiempo desde su salida: los dos relojes de carrera casi iguales.
+    expect(Math.abs(host.last().raceMs - guest.last().raceMs)).toBeLessThanOrEqual(20)
+  })
+})
+
+describe('startRacing: llegada', () => {
+  it('el invitado gana por 1 s con 150 ms de lag: los dos reciben finish con el mismo ganador y score con los dos tiempos', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup('relay', { clock, latency: 150 })
+    host.pilot = { waitMs: 1000 }
+    guest.pilot = { waitMs: 0 }
+    start(host, clock)
+    start(guest, clock)
+    clock.until(() => host.finish.mock.calls.length > 0 && guest.finish.mock.calls.length > 0)
+    expect(host.finish).toHaveBeenCalledTimes(1)
+    expect(guest.finish).toHaveBeenCalledTimes(1)
+    const hr = host.finish.mock.calls[0]![0]
+    const gr = guest.finish.mock.calls[0]![0]
+    expect(hr.winner).toBe('opponent')
+    expect(gr.winner).toBe('me')
+    expect(hr.score).toBe(gr.score)
+    expect(hr.score).toMatch(scoreRe)
+    const times = host.last().result && host.last().finishTimes
+    expect(times).toEqual(guest.last().finishTimes)
+    const { host: th, guest: tg } = times as { host: number; guest: number }
+    expect(hr.score).toBe(`${formatRaceTime(th)}-${formatRaceTime(tg)}`)
+    expect(th - tg).toBeGreaterThan(700)
+    expect(th - tg).toBeLessThan(1300)
+    expect(host.last()).toMatchObject({ phase: 'over', result: { winner: 'guest', done: true } })
+    expect(guest.last()).toMatchObject({ phase: 'over', result: { winner: 'guest', done: true } })
+  })
+
+  it('durante la carrera la vista da posición y diferencia con signo', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    host.pilot = { waitMs: 1000 }
+    guest.pilot = { waitMs: 0 }
+    start(host, clock)
+    start(guest, clock)
+    clock.until(() => host.last().raceMs > 6000)
+    const h = host.last()
+    const g = guest.last()
+    expect(h.order).toEqual(['guest', 'host'])
+    expect(g.order).toEqual(['guest', 'host'])
+    // El anfitrión va detrás (positivo) y el invitado delante (negativo), ≈ 1 s.
+    expect(h.gapMs!).toBeGreaterThan(600)
+    expect(h.gapMs!).toBeLessThan(1400)
+    expect(g.gapMs!).toBeLessThan(-600)
+    expect(g.gapMs!).toBeGreaterThan(-1400)
+    // El rival se ve donde está (interpolado unos ms por detrás).
+    const hr = h.rivals[0]!.car
+    expect(Math.hypot(hr.x - g.me.car.x, hr.y - g.me.car.y)).toBeLessThan(80)
+  })
+
+  it.each([
+    ['recarga antes de que llegue su fin', 'reload'],
+    ['con el fin perdido 3 veces', 'lose3'],
+  ] as const)('el invitado termina primero (%s): el anfitrión recibe su tiempo y el resultado no cambia', (_n, mode) => {
+    const clock = fakeClock()
+    const { host, guest } = setup('relay', { clock, latency: 150 })
+    host.pilot = { waitMs: 1000 }
+    guest.pilot = { waitMs: 0 }
+    let lost = 0
+    guest.drop = (d) => (d as Msg).t === 'fin' && (mode === 'reload' || lost++ < 3)
+    start(host, clock)
+    const g1 = start(guest, clock)
+    clock.until(() => guest.last().phase === 'finished')
+    const myTime = guest.last().finishTimes.guest!
+    expect(myTime).toBeGreaterThan(5000)
+    if (mode === 'reload') {
+      clock.advance(100)
+      g1.stop()
+      guest.drop = undefined
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+      guest.views.length = 0
+      guest.times.length = 0
+      start(guest, clock)
+      clock.advance(TICK)
+      // Vuelve donde estaba: ya ha terminado, con su tiempo.
+      expect(guest.last()).toMatchObject({ phase: 'finished', finishTimes: { guest: myTime } })
+    }
+    clock.until(() => host.finish.mock.calls.length > 0 && guest.finish.mock.calls.length > 0)
+    if (mode === 'lose3') expect(lost).toBeGreaterThan(3)
+    expect(host.finish).toHaveBeenCalledTimes(1)
+    expect(guest.finish).toHaveBeenCalledTimes(1)
+    const hr = host.finish.mock.calls[0]![0]
+    const gr = guest.finish.mock.calls[0]![0]
+    expect(hr.winner).toBe('opponent')
+    expect(gr.winner).toBe('me')
+    expect(hr.score).toBe(gr.score)
+    expect(host.last().finishTimes.guest).toBe(myTime)
+    expect(hr.score!.split('-')[1]).toBe(formatRaceTime(myTime))
+    expect(sessionStorage.getItem(`rc-fin:${MATCH}`)).toBeNull()
+  })
+
+  it("el segundo no termina: a los 30 s del primero, finish con winner del primero y score 'm:ss.d-DNF'", () => {
+    const clock = fakeClock()
+    const { host, guest } = setup('relay', { clock, latency: 150 })
+    host.pilot = { waitMs: 0 }
+    start(host, clock)
+    start(guest, clock)
+    clock.until(() => host.last().phase === 'finished')
+    const t = host.last().finishTimes.host!
+    const at = clock.now()
+    // Durante la gracia el que terminó sigue en «finished».
+    clock.advance(FINISH_GRACE_MS - 2000)
+    expect(host.finish).not.toHaveBeenCalled()
+    expect(host.last().phase).toBe('finished')
+    clock.until(() => guest.finish.mock.calls.length > 0)
+    expect(clock.now() - at).toBeLessThan(FINISH_GRACE_MS + 1000)
+    const score = `${formatRaceTime(t)}-DNF`
+    expect(host.finish).toHaveBeenCalledWith({ winner: 'me', score })
+    expect(guest.finish).toHaveBeenCalledWith({ winner: 'opponent', score })
+    expect(guest.last().finishTimes).toEqual({ host: t, guest: null })
+  })
+
+  it('tiempos iguales al ms → draw', () => {
+    const clock = fakeClock()
+    const { pair, host, guest } = setup()
+    host.pilot = { waitMs: 0 }
+    start(host, clock)
+    start(guest, clock)
+    clock.until(() => host.last().phase === 'finished')
+    const t = host.last().finishTimes.host!
+    // El invitado (inyectado) avisa de exactamente el mismo tiempo.
+    pair.inject('guest', { t: 'fin', ms: t })
+    clock.advance(200)
+    const score = `${formatRaceTime(t)}-${formatRaceTime(t)}`
+    expect(host.finish).toHaveBeenCalledWith({ winner: 'draw', score })
+    expect(guest.finish).toHaveBeenCalledWith({ winner: 'draw', score })
+    expect(host.last().result).toEqual({ winner: 'draw', done: true })
+  })
+})
+
+describe('startRacing: recarga del anfitrión', () => {
+  it('recarga del anfitrión en plena carrera: sigue la carrera con la misma salida', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup('relay', { clock, latency: 150 })
+    host.pilot = { waitMs: 0 }
+    guest.pilot = { waitMs: 0 }
+    const h1 = start(host, clock)
+    start(guest, clock)
+    clock.until(() => host.last().raceMs > 5000)
+    const before = host.last()
+    h1.stop()
+    host.sent.length = 0
+    host.views.length = 0
+    host.times.length = 0
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+    start(host, clock)
+    clock.advance(TICK)
+    // Mi coche vuelve donde estaba, con su recorrido.
+    expect(host.last().me.car.x).toBeCloseTo(before.me.car.x, 3)
+    expect(host.last().me.progress.dist).toBeCloseTo(before.me.progress.dist, 3)
+    clock.until(() => host.last().phase === 'racing', 5000)
+    expect(ofType(guest.sent, 'resume').length).toBeGreaterThan(0)
+    // Misma salida: los relojes de carrera de los dos siguen casi iguales.
+    expect(Math.abs(host.last().raceMs - guest.last().raceMs)).toBeLessThanOrEqual(40)
+    expect(host.last().raceMs).toBeGreaterThan(before.raceMs)
+    // No hay una cuenta atrás nueva.
+    expect(host.views.some((v) => v.phase === 'countdown')).toBe(false)
+    clock.until(() => host.finish.mock.calls.length > 0 && guest.finish.mock.calls.length > 0)
+    expect(host.finish.mock.calls[0]![0].score).toBe(guest.finish.mock.calls[0]![0].score)
+    expect(host.finish.mock.calls[0]![0].score).toMatch(scoreRe)
+    expect(finishedOf(host)).toBeDefined()
+  })
+
+  it('un resume en una partida nueva se ignora', () => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    start(host, clock)
+    clock.advance(100)
+    pair.inject('guest', { t: 'resume', phase: 'racing', goAgoMs: 40_000, finish: { host: null, guest: 1000 } })
+    pair.inject('guest', { t: 'st', seq: 1, car: { x: 0, y: 0, vx: 0, vy: 0, angle: 0, skid: 0 }, lap: 0, dist: 0 })
+    clock.advance(100)
+    expect(host.last().phase).toBe('countdown')
+    expect(host.last().finishTimes.guest).toBeNull()
+  })
+})
+
+describe('startRacing: stop', () => {
+  it('stop() a mitad de carrera (lo que pasa al pulsar «Abandonar») cancela temporizadores y escuchas', () => {
+    const clock = fakeClock()
+    const { pair, host, guest } = setup()
+    host.pilot = { waitMs: 0 }
+    const h = start(host, clock)
+    start(guest, clock)
+    clock.until(() => host.last().raceMs > 2000)
+    const before = clock.pending()
+    h.stop()
+    expect(clock.pending()).toBeLessThan(before)
+    const views = host.views.length
+    const sent = host.sent.length
+    pair.inject('guest', { t: 'hi', ts: 1 })
+    pair.inject('guest', { t: 'fin', ms: 100 })
+    clock.advance(2000)
+    expect(host.views.length).toBe(views)
+    expect(host.sent.length).toBe(sent)
+    expect(host.finish).not.toHaveBeenCalled()
+  })
+
+  it('stop deja el reloj sin temporizadores', () => {
+    const clock = fakeClock()
+    const { host } = setup()
+    const c = start(host, clock)
+    clock.advance(500)
+    c.stop()
+    expect(clock.pending()).toBe(0)
+  })
+})

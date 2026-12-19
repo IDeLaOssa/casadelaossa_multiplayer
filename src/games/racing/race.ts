@@ -73,3 +73,11 @@ export function decide(finish: Record<string, number | null>, firstFinishHostMs:
   const tied = times.filter((e) => e[1] === best)
   return { winner: tied.length > 1 ? 'draw' : tied[0]![0], done: true }
 }
+
+/** Tiempo de carrera «m:ss.d» (décimas truncadas): 83 456 ms → «1:23.4». */
+export function formatRaceTime(ms: number): string {
+  const d = Math.floor(Math.max(0, ms) / 100)
+  const m = Math.floor(d / 600)
+  const s = Math.floor((d % 600) / 10)
+  return `${m}:${String(s).padStart(2, '0')}.${d % 10}`
+}
