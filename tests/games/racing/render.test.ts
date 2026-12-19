@@ -26,6 +26,7 @@ function view(over: Partial<RcView> = {}, me: Partial<Car> = {}, rival: Partial<
     rttMs: 40,
     result: null,
     finishTimes: { host: null, guest: null },
+    rivalSilent: false,
     ...over,
   }
 }

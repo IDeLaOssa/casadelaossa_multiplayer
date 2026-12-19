@@ -18,8 +18,8 @@
  * carrera acaba cuando Ana cruza la meta tras 1 vuelta y pasan los 30 s de gracia (gana Ana).
  * Si el bot se atasca (sin avanzar 6 s) se da marcha atrás un momento.
  *
- * «Esperando al rival…» (`.rc-wait`) solo sale antes de la salida, así que el paso de la pestaña
- * cerrada cierra a Beto nada más aceptar (no a mitad de carrera). Al acabar, la pantalla de partida
+ * Pestaña del rival cerrada: tras SILENCE_MS (3 s) sin oírle en plena carrera, `rivalSilent` pasa a
+ * true y sale la tira «Esperando al rival…»; la carrera de A no se para. Al acabar, la pantalla de partida
  * desmonta el juego y `__rcView` desaparece: el bot guarda la última vista que vio.
  *
  * Aviso de fiabilidad: Chromium sin GPU de la nube va a ~14 fps; el bot sigue la línea con
@@ -50,7 +50,7 @@ const PORT = 5199
 const BASE = `http://127.0.0.1:${PORT}/casadelaossa_multiplayer/`
 
 const ANA = 'ana@example.com'
-const BEA = 'beto@example.com'
+const BETO = 'beto@example.com'
 
 const DESKTOP = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }
 const IPHONE = { ...devices['iPhone 13'], deviceScaleFactor: 2 }
@@ -69,7 +69,7 @@ async function http(method, url, body) {
 async function seed() {
   await http('DELETE', `http://127.0.0.1:8080/emulator/v1/projects/${PROJECT}/databases/(default)/documents`)
   await http('DELETE', `http://127.0.0.1:9099/emulator/v1/projects/${PROJECT}/accounts`)
-  const emails = [ANA, BEA]
+  const emails = [ANA, BETO]
   const arr = (list) => ({ arrayValue: { values: list.map((e) => ({ stringValue: e })) } })
   await http('PATCH', `http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/config/allowlist`, {
     fields: { emails: arr(emails), admins: arr([]) },
@@ -182,7 +182,7 @@ async function newPlayer(browser, opts, email) {
  * A (desde el menú) reta a B a las carreras con el circuito «Indianápolis»; B acepta. Comprueba las
  * 5 tarjetas y el nombre en el aviso de B. Devuelve el id de la partida.
  */
-async function startMatch(a, b, { closeBAtVs = false } = {}) {
+async function startMatch(a, b) {
   await go(a, '#/menu')
   await a.locator('.screen-menu').waitFor()
   await a.getByRole('button', { name: 'Retar a beto' }).click()
@@ -201,7 +201,6 @@ async function startMatch(a, b, { closeBAtVs = false } = {}) {
   if (!toast.includes('Indianápolis')) throw new Error('el aviso de B no dice «Indianápolis»: ' + toast)
   await b.locator('.toast-accept').click()
   await Promise.all([a.locator('.vs-screen').waitFor(), b.locator('.vs-screen').waitFor()])
-  if (closeBAtVs) return null
   await Promise.all([a.locator('.rc-stage canvas').waitFor({ timeout: 30_000 }), b.locator('.rc-stage canvas').waitFor({ timeout: 30_000 })])
   const m = /#\/match\/([^/?]+)/.exec(new URL(a.url()).hash)
   if (!m) throw new Error('A no está en #/match/<id>: ' + a.url())
@@ -307,11 +306,15 @@ async function playRace(a, b, want, shots) {
     if (tb) seenB.add(tb)
   }
   await sample()
-  // Cuenta atrás: los dos ven «countdown» y luego «racing».
+  // Los dos pasan por «countdown» (se comprueba abajo con las fases anotadas) y llegan a «racing».
   await Promise.all([
     a.waitForFunction(() => window.__rcView?.phase === 'racing', null, { timeout: 30_000 }),
     b.waitForFunction(() => window.__rcView?.phase === 'racing', null, { timeout: 30_000 }),
   ])
+  for (const [name, p] of [['A', a], ['B', b]]) {
+    const ph = await phasesOf(p)
+    if (!ph.includes('countdown')) throw new Error(`${name} no ha pasado por la cuenta atrás (fases vistas: ${ph})`)
+  }
   if (shots) {
     await a.screenshot({ path: join(SHOTS, 'carreras-salida-anfitrion.png') })
     await b.screenshot({ path: join(SHOTS, 'carreras-salida-invitado.png') })
@@ -353,16 +356,29 @@ async function playRace(a, b, want, shots) {
   return { id, status, driveMs: r.ms, raceMs: fin.finish.host }
 }
 
+/** Anota las fases vistas en `window.__phases` (el juego se monta y desmonta; la cuenta atrás dura 3 s a ~14 fps). */
+const recordPhases = (ctx) =>
+  ctx.addInitScript(() => {
+    window.__phases = []
+    setInterval(() => {
+      const ph = window.__rcView?.phase
+      if (ph && window.__phases[window.__phases.length - 1] !== ph) window.__phases.push(ph)
+    }, 30)
+  })
+const phasesOf = (page) => page.evaluate(() => window.__phases ?? [])
+
 // ------------------------------------------------------------------ recorrido
 
 async function run(browser) {
   const ctxA = await browser.newContext(DESKTOP)
   const ctxB = await browser.newContext(DESKTOP)
+  await recordPhases(ctxA)
+  await recordPhases(ctxB)
   const a = await ctxA.newPage()
   const b = await ctxB.newPage()
 
   await step('A y B entran; una vuelta (rc-laps = 1)', async () => {
-    await signIn(b, BEA)
+    await signIn(b, BETO)
     await signIn(a, ANA)
     for (const p of [a, b]) await setFlags(p, { 'rc-laps': '1', 'net-force-relay': null })
   })
@@ -378,17 +394,25 @@ async function run(browser) {
     console.log(`     partida ${r.id}: ${r.status}, tiempo de A ${r.raceMs} ms, bot ${(r.driveMs / 1000).toFixed(0)} s`)
   })
 
-  // «Esperando al rival…» solo sale antes de la salida (la carrera ya en marcha no se para por el rival).
-  await step('B cierra la pestaña nada más aceptar: A ve «Esperando al rival…» en menos de 5 s; A abandona', async () => {
+  // Mitad de carrera: si el rival calla ≥ 3 s, A ve el aviso «Esperando al rival…» y su coche sigue (la carrera no se para).
+  await step('B cierra la pestaña a mitad de carrera: A ve «Esperando al rival…» en menos de 5 s y sigue en «racing»; A abandona', async () => {
     for (const p of [a, b]) await setFlags(p, { 'net-force-relay': null })
-    await startMatch(a, b, { closeBAtVs: true })
-    await a.locator('.rc-root').waitFor({ timeout: 30_000 })
+    await startMatch(a, b)
+    await Promise.all([
+      a.waitForFunction(() => window.__rcView?.phase === 'racing', null, { timeout: 30_000 }),
+      b.waitForFunction(() => window.__rcView?.phase === 'racing', null, { timeout: 30_000 }),
+    ])
+    await sleep(1500)
+    if (await a.locator('.rc-wait').isVisible()) throw new Error('el aviso ya se veía con B conectado')
+    if (await a.evaluate(() => window.__rcView.rivalSilent)) throw new Error('rivalSilent con B conectado')
     const t0 = Date.now()
     await ctxB.close()
     await a.locator('.rc-wait').waitFor({ state: 'visible', timeout: 5_000 })
     const sec = ((Date.now() - t0) / 1000).toFixed(1)
     if ((await text(a, '.rc-wait')) !== 'Esperando al rival…') throw new Error('texto de espera: ' + (await text(a, '.rc-wait')))
-    console.log(`     aviso a los ${sec} s`)
+    const v = await a.evaluate(() => ({ phase: window.__rcView.phase, silent: window.__rcView.rivalSilent }))
+    if (v.phase !== 'racing' || !v.silent) throw new Error(`con el rival en silencio se esperaba racing + rivalSilent: ${JSON.stringify(v)}`)
+    console.log(`     aviso a los ${sec} s; A sigue en «racing»`)
     await a.screenshot({ path: join(SHOTS, 'carreras-esperando.png') })
     // Se cierra la partida para poder empezar otra: A abandona.
     await a.locator('.btn-leave').click()
@@ -397,7 +421,7 @@ async function run(browser) {
   })
 
   await step('Móvil (iPhone 13) para B: se ve el pad y, al tocar ◀, el coche acelera solo y gira', async () => {
-    const m = await newPlayer(browser, IPHONE, BEA)
+    const m = await newPlayer(browser, IPHONE, BETO)
     await setFlags(m.page, { 'rc-laps': '1', 'net-force-relay': null })
     await go(a, '#/menu')
     await startMatch(a, m.page)
@@ -416,13 +440,21 @@ async function run(browser) {
     const cdp = await m.ctx.newCDPSession(m.page)
     const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
     await touch('touchStart', cx, cy)
-    await sleep(2500)
-    const mid = await viewOf(m.page)
+    // Giro acumulado con pasos cortos (a ~14 fps cada paso es pequeño y el ángulo no se ambigua al envolver).
+    let prev = before.angle
+    let turned = 0
+    let mid = before
+    for (let k = 0; k < 20; k++) {
+      await sleep(125)
+      mid = await viewOf(m.page)
+      turned += Math.atan2(Math.sin(mid.angle - prev), Math.cos(mid.angle - prev))
+      prev = mid.angle
+    }
     await m.page.screenshot({ path: join(SHOTS, 'carreras-movil-pad.png') })
     await touch('touchEnd', cx, cy)
-    const turned = Math.abs(Math.atan2(Math.sin(mid.angle - before.angle), Math.cos(mid.angle - before.angle)))
+    // Ángulo creciente = giro a la derecha en pantalla: ◀ debe dar un cambio negativo.
     if (mid.speed < 20) throw new Error(`el coche de B no ha acelerado solo (velocidad ${mid.speed.toFixed(1)})`)
-    if (turned < 0.15) throw new Error(`◀ no ha girado el coche (${turned.toFixed(2)} rad)`)
+    if (turned > -0.15) throw new Error(`◀ debía girar a la izquierda (cambio de ángulo negativo) y dio ${turned.toFixed(2)} rad`)
     console.log(`     velocidad ${mid.speed.toFixed(0)} u/s, giro ${turned.toFixed(2)} rad`)
     await m.ctx.close()
   })

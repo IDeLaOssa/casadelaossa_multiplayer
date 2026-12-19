@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GameModule, InputAction, InputSource, MatchResult, MatchSession } from '../../../src/core/contracts'
-import { COUNTDOWN_MS, FINISH_GRACE_MS, TICK_HZ } from '../../../src/games/racing/config'
+import { COUNTDOWN_MS, FINISH_GRACE_MS, SILENCE_MS, TICK_HZ } from '../../../src/games/racing/config'
 import { createInputReader, startRacing, type RcView } from '../../../src/games/racing/controller'
 import { formatRaceTime } from '../../../src/games/racing/race'
 import { pointAt, project } from '../../../src/games/racing/track'
@@ -228,6 +228,40 @@ describe('startRacing: arranque', () => {
     expect(Math.abs(hMove - gMove)).toBeLessThanOrEqual(20)
     // Cada uno cuenta su tiempo desde su salida: los dos relojes de carrera casi iguales.
     expect(Math.abs(host.last().raceMs - guest.last().raceMs)).toBeLessThanOrEqual(20)
+  })
+})
+
+describe('startRacing: rival en silencio', () => {
+  it('si el rival deja de mandar a mitad de carrera, rivalSilent pasa a true tras SILENCE_MS, mi coche sigue y vuelve a false al oírle', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup('p2p', { clock })
+    start(host, clock)
+    start(guest, clock)
+    clock.until(() => host.last().phase === 'racing')
+    clock.advance(1500)
+    expect(host.last().rivalSilent).toBe(false)
+    guest.drop = () => true // Beto cierra la pestaña: no llega nada más
+    host.keys = { moveY: -1 }
+    const x0 = host.last().me.car.x
+    const y0 = host.last().me.car.y
+    clock.advance(SILENCE_MS - 1200)
+    expect(host.last().rivalSilent).toBe(false)
+    clock.advance(1500 + 2000)
+    const v = host.last()
+    expect(v.rivalSilent).toBe(true)
+    expect(v.phase).toBe('racing')
+    expect(Math.hypot(v.me.car.x - x0, v.me.car.y - y0)).toBeGreaterThan(50)
+    guest.drop = undefined
+    clock.advance(1200)
+    expect(host.last().rivalSilent).toBe(false)
+  })
+
+  it('en la cuenta atrás y sin carrera en marcha no hay aviso de silencio', () => {
+    const clock = fakeClock()
+    const { host } = setup('p2p', { clock })
+    start(host, clock)
+    clock.advance(500)
+    expect(host.last().rivalSilent).toBe(false)
   })
 })
 

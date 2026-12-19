@@ -174,7 +174,9 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
     setHidden(countdown, cd === '')
     if (cd) setText(countdown, cd)
     countdown.classList.toggle('rc-go', cd === '¡YA!')
-    setHidden(wait, v.phase !== 'waiting')
+    // Antes de la salida el aviso va centrado; en plena carrera es una tira pequeña arriba.
+    setHidden(wait, v.phase !== 'waiting' && !v.rivalSilent)
+    wait.classList.toggle('rc-wait-race', v.phase !== 'waiting')
     showResult(v)
     showNet(v)
     minimap.draw(v.me.car, v.rivals.map((r) => r.car))

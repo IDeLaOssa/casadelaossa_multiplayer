@@ -10,6 +10,8 @@ export const LAP_MIN_FRACTION = 0.9
 /** Si el segundo no llega tanto después del primero, gana el primero. */
 export const FINISH_GRACE_MS = 30_000
 export const COUNTDOWN_MS = 3000
+/** Sin oír al rival este tiempo (ms) en plena carrera, se avisa «Esperando al rival…» (la carrera no se para). Igual que en el fútbol. */
+export const SILENCE_MS = 3000
 
 // Coche. Las velocidades de MAX_SPEED/OFF_MAX_SPEED hacen que atajar nunca compense.
 export const MAX_SPEED = 600 // u/s sobre pista

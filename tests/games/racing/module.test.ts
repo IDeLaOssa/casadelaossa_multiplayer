@@ -69,6 +69,7 @@ function view(over: Partial<RcView> = {}): RcView {
     rttMs: 40,
     result: null,
     finishTimes: { host: null, guest: null },
+    rivalSilent: false,
     ...over,
   }
 }
@@ -177,6 +178,17 @@ describe('módulo de las carreras', () => {
     expect(wait.hidden).toBe(false)
     expect(wait.textContent).toBe('Esperando al rival…')
     ctl.onFrame!(view({ phase: 'racing' }))
+    expect(wait.hidden).toBe(true)
+  })
+
+  it('aviso «Esperando al rival…» no bloqueante mientras el rival calla en plena carrera', () => {
+    const { container } = setup('host')
+    const wait = q(container, '.rc-wait')
+    ctl.onFrame!(view({ phase: 'racing', rivalSilent: true }))
+    expect(wait.hidden).toBe(false)
+    expect(wait.textContent).toBe('Esperando al rival…')
+    expect(wait.classList.contains('rc-wait-race')).toBe(true)
+    ctl.onFrame!(view({ phase: 'racing', rivalSilent: false }))
     expect(wait.hidden).toBe(true)
   })
 

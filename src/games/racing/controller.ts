@@ -1,6 +1,6 @@
 import type { MatchSession } from '../../core/contracts'
 import { bumpCar, newCar, stepCar, type Car, type CarInput } from './car'
-import { COUNTDOWN_MS, TICK_HZ, TRACE_STEP, raceLaps } from './config'
+import { COUNTDOWN_MS, SILENCE_MS, TICK_HZ, TRACE_STEP, raceLaps } from './config'
 import { createInputReader } from './input'
 import { createCarTrack, RIVAL_DELAY_MS } from './interp'
 import { MAX_RACE_MS, PLAYERS, parseMsg, stWire, type Phase, type ResumeMsg, type Side, type StMsg, type Times } from './protocol'
@@ -31,6 +31,8 @@ export type RcView = {
   rttMs: number | null
   result: RaceOutcome | null
   finishTimes: Record<string, number | null>
+  /** En cuenta atrás, carrera o tras mi llegada: hace ≥ SILENCE_MS que no se oye al rival. Mi coche sigue igual. */
+  rivalSilent: boolean
 }
 
 export type Clock = { now(): number; every(ms: number, fn: () => void): () => void }
@@ -184,6 +186,7 @@ export function startRacing(
 
   // ---- latencia ----
   let rtt: number | null = null
+  let lastHeard: number | null = null
   let firstHiAt: number | null = null
   const latencyMs = () => (rtt === null ? 0 : Math.min(MAX_LATENCY_MS, Math.max(0, rtt / 2)))
 
@@ -444,6 +447,7 @@ export function startRacing(
       rttMs: rtt === null ? null : Math.round(rtt),
       result: result ? { winner: result.winner, done: true } : null,
       finishTimes: times,
+      rivalSilent: (ph === 'countdown' || ph === 'racing' || ph === 'finished') && lastHeard !== null && now - lastHeard >= SILENCE_MS,
     }
   }
 
@@ -472,6 +476,7 @@ export function startRacing(
       const msg = parseMsg(data)
       if (!msg) return
       const now = clock.now()
+      lastHeard = now
       switch (msg.t) {
         case 'hi':
           if (active()) send({ t: 'ho', ts: msg.ts })

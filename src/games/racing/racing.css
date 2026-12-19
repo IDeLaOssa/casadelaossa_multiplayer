@@ -126,6 +126,14 @@
   border-left: 4px solid var(--amber, #ffd23f);
   font-weight: 700;
 }
+.rc-root .rc-wait.rc-wait-race {
+  /* Mitad de carrera: tira pequeña pegada arriba, lejos del coche (que está en el centro). */
+  top: 0.5rem;
+  transform: translateX(-50%);
+  padding: 0.25rem 0.7rem;
+  font-size: 0.8rem;
+  pointer-events: none;
+}
 .rc-root .rc-result {
   /* Arriba en el centro: al terminar, la cámara enseña el circuito entero y la meta (abajo en
      los cuatro circuitos) con el rival que llega. Tapa el HUD si no cabe al lado: lo repite. */
