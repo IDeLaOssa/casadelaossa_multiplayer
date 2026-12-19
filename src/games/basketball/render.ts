@@ -31,6 +31,7 @@ import {
 } from './config'
 import type { BcView } from './controller'
 import { GREEN_CENTER, greenHalfWidth, isContested, meterValue } from './shot'
+import { prefersReducedMotion } from '../../ui/motion'
 import type { Player, Side, Vec, World } from './types'
 
 type PhaserLib = typeof PhaserNS
@@ -83,6 +84,14 @@ const METER_H = 90
 const LIFT = 0.5
 const SHOOT_WARN = 'Saca de la línea de 3'
 
+/** Cuánto se ve el rótulo «+2/+3» (ms), cuánto sube (u) y colores según de quién es la canasta. */
+export const BASKET_TEXT_MS = 1300
+const BASKET_RISE = 56
+const BASKET_FADE_MS = 400
+const BASKET_T_COLORS = { mine: '#facc15', rival: '#f87171' }
+/** Puntos del arco del tiro (el último cae en el aro). */
+export const ARC_DOTS = 12
+
 type Placed = Vec & { depth: number }
 export type SceneLayout = { players: Record<Team, Placed>; ball: Placed & { z: number } }
 
@@ -107,6 +116,38 @@ export function sceneLayout(v: BcView, mySide: Side): SceneLayout {
   return { players, ball }
 }
 
+/** Franja verde (0..1) del medidor de `side`, según lo que se ve: distancia al aro y si está defendido. */
+export function meterBand(w: World, side: Side): { g0: number; g1: number } {
+  const p = w.players[side]
+  const hw = greenHalfWidth(Math.hypot(RIM.x - p.x, RIM.y - p.y), isContested(w, side))
+  return { g0: Math.max(0, GREEN_CENTER - hw), g1: Math.min(1, GREEN_CENTER + hw) }
+}
+
+/** ¿Está la aguja de `side` dentro de la franja verde (soltar ahora sería un tiro «perfecto»)? */
+export function needleInGreen(w: World, side: Side): boolean {
+  const { g0, g1 } = meterBand(w, side)
+  const m = meterValue(w.players[side].meterMs)
+  return m >= g0 && m <= g1
+}
+
+/**
+ * Arco punteado del tiro, de las manos (`from`) al aro (`to`), en coordenadas de pista: una parábola
+ * hacia arriba en pantalla, con los puntos más grandes en el medio para sugerir la altura.
+ */
+export function shotArc(from: Vec, to: Vec, dots = ARC_DOTS): (Vec & { r: number })[] {
+  const height = Math.min(140, 40 + 0.25 * Math.hypot(to.x - from.x, to.y - from.y))
+  const out: (Vec & { r: number })[] = []
+  for (let i = 1; i <= dots; i++) {
+    const t = i / dots
+    out.push({
+      x: from.x + (to.x - from.x) * t,
+      y: from.y + (to.y - from.y) * t - height * 4 * t * (1 - t),
+      r: 2.5 + 3.5 * Math.sin(Math.PI * t),
+    })
+  }
+  return out
+}
+
 export type CourtRenderer = { draw(v: BcView): void; destroy(): void }
 
 /**
@@ -126,6 +167,10 @@ export function createCourtRenderer(
   let ballG: G | null = null
   let overlay: G | null = null
   let warn: PhaserNS.GameObjects.Text | null = null
+  /** Rótulo «+2/+3» (un único objeto, reutilizado), última canasta mostrada y cuándo empezó. */
+  let basketText: PhaserNS.GameObjects.Text | null = null
+  let basketSeen = 0
+  let basketAt: number | null = null
   const bodies: Partial<Record<Team, Img>> = {}
   const anims: Record<Team, StrideAnimator> = { mine: createStrideAnimator(), rival: createStrideAnimator() }
   /** Si cada jugador estaba en «shooting» en el fotograma anterior (para el gesto al soltar). */
@@ -215,16 +260,12 @@ export function createCourtRenderer(
   /** Medidor vertical junto al tirador: franja verde de SU tiro (según lo que se ve) y la aguja. */
   function drawMeter(o: G, w: World, side: Side, at: Vec) {
     const p = w.players[side]
-    const dist = Math.hypot(RIM.x - p.x, RIM.y - p.y)
-    const contested = isContested(w, side)
-    const hw = greenHalfWidth(dist, contested)
+    const { g0, g1 } = meterBand(w, side)
     const x = at.x + PLAYER_R + 14
     const bottom = at.y
     const top = bottom - METER_H
     const y = (m: number) => bottom - m * METER_H
     o.fillStyle(C.meterBack, 0.85).fillRect(x - 2, top - 2, METER_W + 4, METER_H + 4)
-    const g0 = Math.max(0, GREEN_CENTER - hw)
-    const g1 = Math.min(1, GREEN_CENTER + hw)
     o.fillStyle(C.meterGreen).fillRect(x, y(g1), METER_W, y(g0) - y(g1))
     const m = y(meterValue(p.meterMs))
     o.fillStyle(C.needle).fillRect(x - 4, m - 2, METER_W + 8, 4)
@@ -257,6 +298,38 @@ export function createCourtRenderer(
       }
     }
     if (shooting) drawMeter(ov, w, side, at)
+    // Arco del tiro (solo el mío): verde si la aguja está en la franja, blanco si no.
+    if (shooting && team === 'mine') {
+      const color = needleInGreen(w, side) ? C.meterGreen : C.needle
+      for (const d of shotArc({ x: at.x, y: at.y - AVATAR_H * 0.7 }, { x: RIM.x, y: RIM.y - 8 })) {
+        ov.fillStyle(color, 0.9).fillCircle(d.x, d.y, d.r)
+      }
+    }
+  }
+
+  /** «+2»/«+3» sobre el aro al cambiar `lastBasket`; con movimiento reducido no sube ni se desvanece. */
+  function drawBasketText(v: BcView, now: number) {
+    const b = v.lastBasket
+    if (b && b.n !== basketSeen) {
+      basketSeen = b.n
+      basketAt = now
+      basketText?.setText(`+${b.points}`).setColor(b.by === mySide ? BASKET_T_COLORS.mine : BASKET_T_COLORS.rival)
+    }
+    if (!basketText) return
+    const age = basketAt === null ? Infinity : now - basketAt
+    if (age >= BASKET_TEXT_MS) {
+      basketAt = null
+      basketText.setVisible(false)
+      return
+    }
+    basketText.setVisible(true)
+    const y = RIM.y + MT - 44
+    if (prefersReducedMotion()) {
+      basketText.setPosition(RIM.x + MX, y).setAlpha(1)
+      return
+    }
+    basketText.setPosition(RIM.x + MX, y - BASKET_RISE * Math.min(1, age / (BASKET_TEXT_MS - BASKET_FADE_MS)))
+    basketText.setAlpha(age > BASKET_TEXT_MS - BASKET_FADE_MS ? (BASKET_TEXT_MS - age) / BASKET_FADE_MS : 1)
   }
 
   /** Anillo de recarga del crossover (solo el propio): se cierra cuando vuelve a estar listo. */
@@ -296,6 +369,7 @@ export function createCourtRenderer(
     const show = w.mustClear === mySide
     warn?.setVisible(show)
     if (show) warn?.setPosition(l.players.mine.x + MX, l.players.mine.y + MT - AVATAR_H - 10)
+    drawBasketText(v, now)
   }
 
   const game = new Phaser.Game({
@@ -337,6 +411,17 @@ export function createCourtRenderer(
           .setOrigin(0.5, 1)
           .setDepth(6000)
           .setVisible(false)
+        basketText = this.add
+          .text(RIM.x + MX, RIM.y + MT - 44, '+2', {
+            fontFamily: 'Anton, Impact, sans-serif',
+            fontSize: '64px',
+            color: BASKET_T_COLORS.mine,
+            stroke: '#000000',
+            strokeThickness: 8,
+          })
+          .setOrigin(0.5)
+          .setDepth(6000)
+          .setVisible(false)
         if (pending) paint(pending)
         onReady?.()
       },
@@ -350,7 +435,7 @@ export function createCourtRenderer(
     },
     destroy() {
       courtG = ground = ballG = overlay = null
-      warn = null
+      warn = basketText = null
       pending = null
       game.destroy(true)
     },

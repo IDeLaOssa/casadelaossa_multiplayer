@@ -1,17 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Avatar } from '../../../src/core/types'
 import { FRAMES } from '../../../src/games/court/anim'
-import { BALL_R, COURT_H, COURT_W, PLAYER_R } from '../../../src/games/basketball/config'
+import { BALL_R, COURT_H, COURT_W, PLAYER_R, RIM } from '../../../src/games/basketball/config'
 import type { BcView } from '../../../src/games/basketball/controller'
 import { initialWorld } from '../../../src/games/basketball/physics'
 import {
+  ARC_DOTS,
   AVATAR_H,
+  BASKET_TEXT_MS,
   COURT_MARGIN,
   COURT_COLORS,
   ballScale,
   createCourtRenderer,
   defaultAvatar,
   sceneLayout,
+  shotArc,
 } from '../../../src/games/basketball/render'
 import type { Side } from '../../../src/games/basketball/types'
 
@@ -83,7 +86,7 @@ function fakeGraphics(log: Call[]) {
   return chain
 }
 type FakeImage = { id: string; key: string; x: number; y: number; depth: number; alpha: number; rotation: number; originY: number; displayHeight: number }
-type FakeText = { text: string; visible: boolean; x: number; y: number }
+type FakeText = { text: string; visible: boolean; x: number; y: number; alpha: number; color: string }
 function fakePhaser() {
   const textures: string[] = []
   const images: FakeImage[] = []
@@ -95,13 +98,15 @@ function fakePhaser() {
     add: {
       graphics: () => fakeGraphics(log),
       text: (x: number, y: number, text: string) => {
-        const t: FakeText = { text, visible: true, x, y }
+        const t: FakeText = { text, visible: true, x, y, alpha: 1, color: '' }
         const api = {
           setOrigin: () => api,
           setDepth: () => api,
           setVisible(v: boolean) { t.visible = v; return api },
           setPosition(x2: number, y2: number) { t.x = x2; t.y = y2; return api },
           setText(s: string) { t.text = s; return api },
+          setAlpha(a: number) { t.alpha = a; return api },
+          setColor(c: string) { t.color = c; return api },
         }
         texts.push(t)
         return api
@@ -227,6 +232,123 @@ describe('createCourtRenderer con Phaser simulado', () => {
     expect(warn().visible).toBe(false)
     r.draw(view('host', (w) => { w.mustClear = 'host' }))
     expect(warn().visible).toBe(true)
+  })
+
+  describe('arco del tiro', () => {
+    // Puntos del arco: círculos que no son el balón.
+    const dots = (log: Call[]) => {
+      const out: { color: number; r: number }[] = []
+      let color = -1
+      for (const c of log) {
+        if (c[0] === 'fillStyle') color = c[1] as number
+        else if (c[0] === 'fillCircle' && color !== COURT_COLORS.ball && color !== COURT_COLORS.shadow) out.push({ color, r: c[3] as number })
+      }
+      return out
+    }
+    const setup = () => {
+      const f = fakePhaser()
+      const r = createCourtRenderer(f.Phaser as never, document.createElement('div'), 'host')
+      f.create()
+      const draw = (f2: (w: BcView['world']) => void) => {
+        f.log.length = 0
+        r.draw(view('host', f2))
+        return dots(f.log)
+      }
+      return { f, r, draw }
+    }
+    // A (440, 350) la franja verde ronda 0,8 ± ~0,1: 480 ms de medidor = 0,8 (dentro); 60 ms = 0,1 (fuera).
+    const shooting = (meterMs: number, side: Side = 'host') => (w: BcView['world']) => {
+      w.players[side] = { ...w.players[side], x: 440, y: 350, state: 'shooting', meterMs }
+    }
+
+    it('solo se ve cargando el tiro, y solo el mío', () => {
+      const { draw } = setup()
+      expect(draw(() => {})).toHaveLength(0)
+      expect(draw(shooting(480))).toHaveLength(ARC_DOTS)
+      expect(draw(shooting(480, 'guest'))).toHaveLength(0)
+    })
+
+    it('es verde con la aguja en la franja y blanco fuera de ella', () => {
+      const { draw } = setup()
+      expect(new Set(draw(shooting(480)).map((d) => d.color))).toEqual(new Set([COURT_COLORS.meterGreen]))
+      expect(new Set(draw(shooting(60)).map((d) => d.color))).toEqual(new Set([COURT_COLORS.needle]))
+    })
+
+    it('los puntos son más grandes en el medio y el último cae en el aro', () => {
+      const { draw } = setup()
+      const rs = draw(shooting(480)).map((d) => d.r)
+      expect(rs[Math.floor(rs.length / 2)]).toBeGreaterThan(rs[0])
+      expect(rs[Math.floor(rs.length / 2)]).toBeGreaterThan(rs[rs.length - 1])
+      const arc = shotArc({ x: 440, y: 300 }, { x: RIM.x, y: RIM.y })
+      expect(arc[arc.length - 1]).toMatchObject({ x: RIM.x, y: RIM.y })
+      expect(Math.min(...arc.map((p) => p.y))).toBeLessThan(300)
+    })
+
+    it('no deja nada al soltar y no crea objetos de Phaser por fotograma', () => {
+      const { f, draw } = setup()
+      const imgs = f.images.length
+      const txts = f.texts.length
+      for (let i = 0; i < 20; i++) draw(shooting(480))
+      expect(draw(() => {})).toHaveLength(0)
+      expect(f.images).toHaveLength(imgs)
+      expect(f.texts).toHaveLength(txts)
+    })
+  })
+
+  describe('rótulo «+2/+3»', () => {
+    const setup = () => {
+      const f = fakePhaser()
+      const r = createCourtRenderer(f.Phaser as never, document.createElement('div'), 'host')
+      f.create()
+      const now = vi.spyOn(performance, 'now')
+      const label = () => f.texts.find((t) => /^\+[23]$/.test(t.text))!
+      const draw = (t: number, lastBasket: BcView['lastBasket']) => {
+        now.mockReturnValue(t)
+        r.draw({ ...view('host'), lastBasket })
+      }
+      return { f, label, draw }
+    }
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('«+3» tras un triple y «+2» tras una de dos; desaparece pasado su tiempo', () => {
+      const { label, draw } = setup()
+      draw(0, null)
+      expect(label().visible).toBe(false)
+      draw(100, { n: 1, by: 'host', points: 3 })
+      expect(label().text).toBe('+3')
+      expect(label().visible).toBe(true)
+      draw(100 + BASKET_TEXT_MS - 1, { n: 1, by: 'host', points: 3 })
+      expect(label().visible).toBe(true)
+      draw(100 + BASKET_TEXT_MS, { n: 1, by: 'host', points: 3 })
+      expect(label().visible).toBe(false)
+      draw(5000, { n: 2, by: 'guest', points: 2 })
+      expect(label().text).toBe('+2')
+      expect(label().visible).toBe(true)
+    })
+
+    it('sube y se desvanece; sin acumular objetos (un único rótulo reutilizado)', () => {
+      const { f, label, draw } = setup()
+      const n = f.texts.length
+      draw(0, { n: 1, by: 'host', points: 2 })
+      const y0 = label().y
+      draw(500, { n: 1, by: 'host', points: 2 })
+      expect(label().y).toBeLessThan(y0)
+      draw(BASKET_TEXT_MS - 100, { n: 1, by: 'host', points: 2 })
+      expect(label().alpha).toBeLessThan(1)
+      for (let i = 2; i < 12; i++) draw(i * 3000, { n: i, by: 'host', points: 3 })
+      expect(f.texts).toHaveLength(n)
+    })
+
+    it('con movimiento reducido no sube ni se desvanece, pero se ve', () => {
+      vi.stubGlobal('matchMedia', () => ({ matches: true }))
+      const { label, draw } = setup()
+      draw(0, { n: 1, by: 'host', points: 3 })
+      const y0 = label().y
+      draw(900, { n: 1, by: 'host', points: 3 })
+      expect(label().visible).toBe(true)
+      expect(label().y).toBe(y0)
+      expect(label().alpha).toBe(1)
+    })
   })
 
   it('destroy() destruye el juego', () => {
