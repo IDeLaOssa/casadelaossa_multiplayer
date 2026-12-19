@@ -1,0 +1,75 @@
+// Progreso de carrera: vueltas, clasificación, diferencias y reglas del final.
+// Todo indexado por id de jugador (pensado para N), sin puntos de control.
+
+import { FINISH_GRACE_MS, LAP_MIN_FRACTION, TRACE_STEP } from './config'
+import type { Car } from './car'
+import { type Track, project } from './track'
+
+export type Progress = { lap: number; s: number; i: number; dist: number; finishMs: number | null; trace: number[] }
+
+export type RaceOutcome = { winner: string | 'draw' | null; done: boolean }
+
+export function newProgress(t: Track, car: Car): Progress {
+  const { s, i } = project(t, car)
+  // La parrilla está detrás de la meta (s cerca de length): dist ligeramente negativo.
+  const dist = s > t.length / 2 ? s - t.length : s
+  return { lap: 0, s, i, dist, finishMs: null, trace: [] }
+}
+
+/**
+ * Avanza el progreso con la posición actual. `dist` es el recorrido total con signo, así que
+ * ir y volver sobre la meta o dar la vuelta marcha atrás no suma nada. Una vuelta solo cuenta
+ * al cruzar la meta hacia delante habiendo recorrido ≥ LAP_MIN_FRACTION de la vuelta.
+ */
+export function updateProgress(p: Progress, t: Track, car: Car, raceMs: number, laps: number): Progress {
+  if (p.finishMs !== null) return p
+  const { s, i } = project(t, car, p.i)
+  let delta = s - p.s
+  if (delta > t.length / 2) delta -= t.length
+  else if (delta < -t.length / 2) delta += t.length
+  const dist = p.dist + delta
+  let lap = p.lap
+  // Cruce hacia delante de la meta de la vuelta siguiente.
+  while (dist >= (lap + 1) * t.length && dist - lap * t.length >= LAP_MIN_FRACTION * t.length) lap++
+  let trace = p.trace
+  const k = Math.floor(dist / TRACE_STEP)
+  if (k >= trace.length) {
+    trace = trace.slice()
+    while (trace.length <= k) trace.push(raceMs)
+  }
+  const finishMs = lap >= laps ? raceMs : null
+  return { lap, s, i, dist, finishMs, trace }
+}
+
+/** Terminados primero por menor tiempo; después, por más recorrido. */
+export function standings(ps: Record<string, Pick<Progress, 'dist' | 'finishMs'>>): string[] {
+  return Object.keys(ps).sort((a, b) => {
+    const pa = ps[a]!
+    const pb = ps[b]!
+    if (pa.finishMs !== null && pb.finishMs !== null) return pa.finishMs - pb.finishMs
+    if (pa.finishMs !== null) return -1
+    if (pb.finishMs !== null) return 1
+    return pb.dist - pa.dist
+  })
+}
+
+/** Ms que `behind` va por detrás de `ahead` (compara cuándo pasó cada uno por el mismo punto). */
+export function gapMs(ahead: Progress, behind: Progress, nowMs: number): number {
+  const k = Math.min(Math.floor(ahead.dist / TRACE_STEP), ahead.trace.length - 1)
+  if (k < 0) return 0
+  const tb = behind.trace[k]
+  const ta = ahead.trace[k]!
+  // Si el de detrás aún no llegó al punto, al menos le saca lo que lleva esperando.
+  return Math.max(0, (tb ?? nowMs) - ta)
+}
+
+export function decide(finish: Record<string, number | null>, firstFinishHostMs: number | null, hostNowMs: number): RaceOutcome {
+  const times = Object.entries(finish).filter((e): e is [string, number] => e[1] !== null)
+  if (times.length === 0) return { winner: null, done: false }
+  const all = times.length === Object.keys(finish).length
+  const graceOver = firstFinishHostMs !== null && hostNowMs - firstFinishHostMs >= FINISH_GRACE_MS
+  if (!all && !graceOver) return { winner: null, done: false }
+  const best = Math.min(...times.map((e) => e[1]))
+  const tied = times.filter((e) => e[1] === best)
+  return { winner: tied.length > 1 ? 'draw' : tied[0]![0], done: true }
+}

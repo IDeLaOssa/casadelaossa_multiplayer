@@ -55,3 +55,6 @@ export function raceLaps(): number {
     return LAPS
   }
 }
+
+/** Paso (u) de la traza de progreso con la que se calculan las diferencias en segundos. */
+export const TRACE_STEP = 50

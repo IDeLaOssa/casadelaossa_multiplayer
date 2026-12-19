@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest'
+import { FINISH_GRACE_MS, TRACE_STEP } from '../../../src/games/racing/config'
+import { type Car, newCar } from '../../../src/games/racing/car'
+import { type Progress, decide, gapMs, newProgress, standings, updateProgress } from '../../../src/games/racing/race'
+import { type Track, type Vec, buildTrack, pointAt } from '../../../src/games/racing/track'
+
+function ring(): Track {
+  const center: Vec[] = []
+  for (let i = 0; i < 120; i++) {
+    const a = (i / 120) * Math.PI * 2
+    center.push({ x: Math.cos(a) * 3000, y: Math.sin(a) * 3000 })
+  }
+  return buildTrack({ id: 'indianapolis', name: 'Prueba', tagline: '', center, width: 400, runoff: 300, base: 'asphalt', obstacles: [], theme: 'oval' })
+}
+
+const at = (t: Track, s: number): Car => {
+  const p = pointAt(t, s)
+  return { x: p.x, y: p.y, vx: 0, vy: 0, angle: p.angle, skid: 0 }
+}
+
+/** Mueve el coche a lo largo de la línea central de s0 a s1 en pasos de 20 u; 1 ms por unidad. */
+function drive(t: Track, pr: Progress, s0: number, s1: number, laps = 3, ms0 = 0): Progress {
+  const dir = Math.sign(s1 - s0)
+  let p = pr
+  for (let s = s0; dir > 0 ? s <= s1 : s >= s1; s += dir * 20) {
+    p = updateProgress(p, t, at(t, s), ms0 + Math.abs(s - s0), laps)
+  }
+  return p
+}
+
+describe('progreso y vueltas', () => {
+  const t = ring()
+  const L = t.length
+
+  it('3 vueltas por la línea central → lap 3 y finishMs', () => {
+    let p = newProgress(t, newCar(t, 0))
+    expect(p.dist).toBeLessThan(0)
+    p = drive(t, p, -100, 3 * L + 100)
+    expect(p.lap).toBe(3)
+    expect(p.finishMs).not.toBeNull()
+    const f = p.finishMs
+    p = updateProgress(p, t, at(t, 5), 999999, 3)
+    expect(p.finishMs).toBe(f)
+  })
+
+  it('la salida desde la parrilla no cuenta la primera cruzada como vuelta', () => {
+    let p = newProgress(t, at(t, -100))
+    p = drive(t, p, -100, 100)
+    expect(p.lap).toBe(0)
+    p = drive(t, p, 100, L + 100)
+    expect(p.lap).toBe(1)
+  })
+
+  it('ir y volver 10 veces sobre la meta no suma vueltas', () => {
+    let p = newProgress(t, at(t, -100))
+    for (let k = 0; k < 10; k++) {
+      p = drive(t, p, -100, 100, 3, k * 1000)
+      p = drive(t, p, 100, -100, 3, k * 1000 + 500)
+    }
+    expect(p.lap).toBe(0)
+    p = drive(t, p, 0, 0 + 40)
+    expect(p.lap).toBe(0)
+  })
+
+  it('dar una vuelta entera marcha atrás no suma', () => {
+    let p = newProgress(t, at(t, 100))
+    p = drive(t, p, 100, 100 - L - 200)
+    expect(p.lap).toBe(0)
+    expect(p.dist).toBeLessThan(0)
+    expect(p.finishMs).toBeNull()
+  })
+
+  it('traza: dist alcanza k·TRACE_STEP en ms crecientes', () => {
+    let p = newProgress(t, at(t, -100))
+    p = drive(t, p, -100, 1000)
+    expect(p.trace.length).toBeGreaterThan(5)
+    expect(p.trace[2]! - p.trace[1]!).toBeGreaterThanOrEqual(0)
+  })
+})
+
+const P = (dist: number, finishMs: number | null = null) => ({ dist, finishMs })
+
+describe('standings', () => {
+  it('terminado antes que no terminado', () => {
+    expect(standings({ a: P(5000), b: P(100, 90000) })).toEqual(['b', 'a'])
+  })
+  it('entre no terminados, más dist primero', () => {
+    expect(standings({ a: P(100), b: P(900) })).toEqual(['b', 'a'])
+  })
+  it('con 4 jugadores ordena bien', () => {
+    expect(standings({ a: P(300), b: P(10, 95000), c: P(900), d: P(1, 91000) })).toEqual(['d', 'b', 'c', 'a'])
+  })
+})
+
+describe('gapMs', () => {
+  it('el de detrás pasa por un punto 1400 ms después', () => {
+    const t = ring()
+    let a = newProgress(t, at(t, 0))
+    let b = newProgress(t, at(t, 0))
+    for (let s = 0; s <= 1000; s += 10) {
+      a = updateProgress(a, t, at(t, s), s * 10, 3)
+      b = updateProgress(b, t, at(t, s), s * 10 + 1400, 3)
+    }
+    expect(a.trace.length).toBeGreaterThan(TRACE_STEP > 0 ? 3 : 0)
+    expect(gapMs(a, b, 10000 + 1400)).toBeCloseTo(1400, -1)
+  })
+  it('si el de detrás aún no llegó, crece con el reloj', () => {
+    const t = ring()
+    let a = newProgress(t, at(t, 0))
+    const b = newProgress(t, at(t, 0))
+    for (let s = 0; s <= 1000; s += 10) a = updateProgress(a, t, at(t, s), s * 10, 3)
+    expect(gapMs(a, b, 12000)).toBeGreaterThanOrEqual(2000)
+  })
+})
+
+describe('decide', () => {
+  it('menor tiempo gana', () => {
+    expect(decide({ a: 90000, b: 91000 }, 0, 0)).toEqual({ winner: 'a', done: true })
+  })
+  it('empate exacto', () => {
+    expect(decide({ a: 90000, b: 90000 }, 0, 0)).toEqual({ winner: 'draw', done: true })
+  })
+  it('plazo de gracia de 30 s', () => {
+    expect(decide({ a: 90000, b: null }, 100000, 100000 + FINISH_GRACE_MS - 1000)).toEqual({ winner: null, done: false })
+    expect(decide({ a: 90000, b: null }, 100000, 100000 + FINISH_GRACE_MS)).toEqual({ winner: 'a', done: true })
+  })
+  it('nadie terminó', () => {
+    expect(decide({ a: null, b: null }, null, 1e9)).toEqual({ winner: null, done: false })
+  })
+})
