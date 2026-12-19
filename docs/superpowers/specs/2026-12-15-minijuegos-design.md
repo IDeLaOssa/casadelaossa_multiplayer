@@ -11,7 +11,7 @@ Se aloja gratis: frontend estático en GitHub Pages y Firebase (plan gratuito Sp
 ## 2. Objetivos, no-objetivos y anti-objetivos
 
 **Objetivos**
-- Siete juegos 1v1 online: ajedrez, fútbol sala, baloncesto, carreras, air hockey, billar (bola 8) y fútbol de cartas (estrategia en tiempo real).
+- Cinco juegos 1v1 online: ajedrez, fútbol sala, baloncesto, carreras y air hockey. (El billar y el fútbol de cartas, previstos al principio, se descartaron el 2026-12-18.)
 - ELO por juego + ranking global.
 - Lista de amigos conectados con estado (libre / jugando) y retos directos.
 - Avatar personalizable una única vez para fútbol y baloncesto.
@@ -164,12 +164,16 @@ Todas las duraciones y valores son iniciales y se ajustan probando.
 - El anfitrión sigue siendo la autoridad del marcador, del final y de la reanudación tras recargar: los goles en la portería de arriba los ve el invitado y se los avisa al anfitrión, que los suma una sola vez.
 - Velocidad máxima del disco: 1150 u/s.
 
-### 9.6 Billar (bola 8)
+### 9.6 Billar (bola 8) — DESCARTADO
+> **Descartado** por decisión de Iñigo (2026-12-18): no se hará. Se quita del catálogo; el id sigue en `GameId` y en las reglas. Lo de abajo queda solo como histórico.
+
 - Reglas de bola 8 simplificadas: lisas / rayadas, falta por meter la blanca, la 8 al final.
 - Apuntar con el ratón, fuerza arrastrando, efecto opcional.
 - Física propia determinista para que el tiro se reproduzca igual en ambos clientes; el anfitrión manda el estado final para corregir diferencias.
 
-### 9.7 Fútbol de cartas (estrategia en tiempo real)
+### 9.7 Fútbol de cartas (estrategia en tiempo real) — DESCARTADO
+> **Descartado** por decisión de Iñigo (2026-12-18): no se hará. Se quita del catálogo; el id sigue en `GameId` y en las reglas. Lo de abajo queda solo como histórico.
+
 - Juego original del género "estrategia de cartas en tiempo real": nombre, personajes, cartas y aspecto propios, sin copiar juegos existentes. Nombre definitivo pendiente (provisional: "Fútbol de cartas").
 - Campo visto desde arriba, un balón y una portería por lado. Partido de 3 minutos; empate → gol de oro.
 - Barra de energía de 0 a 10 que sube 1 cada 2 s (doble velocidad en el último minuto).
@@ -230,8 +234,8 @@ Coordinación: `sistema-online` define el contrato (`src/core/contracts.ts`); lo
 1. **Base:** proyecto, despliegue, Auth + lista blanca, avatar, lobby con presencia, retos, ELO, rankings + **ajedrez** (valida todo el flujo sin red en tiempo real).
 2. **Air hockey:** valida la red en tiempo real con el juego más simple.
 3. **Fútbol sala y baloncesto.**
-4. **Carreras y billar.**
-5. **Fútbol de cartas.**
+4. **Carreras** (el billar se descartó el 2026-12-18; ver `2026-12-18-carreras-design.md`).
+5. ~~**Fútbol de cartas.**~~ Descartada (2026-12-18).
 6. **Móvil:** adaptador táctil con joystick flotante y botones; interfaz adaptable.
 
 ## 13. Decisiones dejadas al constructor

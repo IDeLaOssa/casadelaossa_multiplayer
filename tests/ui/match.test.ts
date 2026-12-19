@@ -6,7 +6,7 @@ const h = vi.hoisted(() => ({
   finish: vi.fn(),
   mount: vi.fn(),
   preload: vi.fn(async () => ({})),
-  mode: 'turns' as 'turns' | 'realtime',
+  mode: 'turns' as 'turns' | 'realtime' | 'racing',
   setPlaying: vi.fn(async () => {}),
 }))
 vi.mock('../../src/core/matches', () => ({
@@ -33,12 +33,17 @@ vi.mock('../../src/core/users', () => ({
 vi.mock('../../src/core/session', () => ({
   createMatchSession: () => ({ finish: h.finish, net: { close() {} } }),
 }))
-vi.mock('../../src/games/registry', () => ({
-  getGame: () =>
-    h.mode === 'turns'
-      ? { id: 'chess', name: 'Ajedrez', mode: 'turns', mount: h.mount }
-      : { id: 'airhockey', name: 'Air hockey', mode: 'realtime', mount: h.mount, preload: h.preload },
-}))
+vi.mock('../../src/games/registry', async () => {
+  const { raceScoreFits } = await import('../../src/games/racing/race')
+  return {
+    getGame: () =>
+      h.mode === 'turns'
+        ? { id: 'chess', name: 'Ajedrez', mode: 'turns', mount: h.mount }
+        : h.mode === 'racing'
+          ? { id: 'racing', name: 'Carreras', mode: 'realtime', mount: h.mount, preload: h.preload, checkScore: raceScoreFits }
+          : { id: 'airhockey', name: 'Air hockey', mode: 'realtime', mount: h.mount, preload: h.preload },
+  }
+})
 vi.mock('../../src/input/keyboard-mouse', () => ({
   createKeyboardMouseInput: () => ({ get: () => 0, destroy() {} }),
 }))
@@ -370,6 +375,47 @@ describe('pantalla de partida: el rival registró el final (juegos en tiempo rea
     expect(host.textContent).toContain(NOTICE)
     expect(confirmBtn()).toBeUndefined()
     stop()
+  })
+
+  describe('carreras: marcador de tiempos «m:ss.d-m:ss.d» (anfitrión primero), DNF quien no terminó', () => {
+    const rcBase = (reports: MatchDoc['reports']): MatchDoc => ({ ...base(reports), game: 'racing' }) as MatchDoc
+    beforeEach(() => {
+      h.mode = 'racing'
+    })
+
+    it.each([
+      ['el invitado ganó con mejor tiempo', 'a', 'b', '1:24.0-1:23.4', 'Bea dice que ha ganado 1:24.0-1:23.4', 'opponent'],
+      ['el anfitrión ganó y yo (invitado) no terminé', 'b', 'a', '1:23.4-DNF', 'Ana dice que ha ganado 1:23.4-DNF', 'opponent'],
+      ['el rival me da por ganador: yo (anfitrión) terminé y él no', 'a', 'a', '0:58.2-DNF', 'Bea dice que has ganado 0:58.2-DNF', 'me'],
+      ['el anfitrión ganó por menos de una décima (mismo marcador)', 'b', 'a', '1:23.4-1:23.4', 'Ana dice que ha ganado 1:23.4-1:23.4', 'opponent'],
+    ] as const)('ofrece confirmarlo si %s', (_n, uid, winner, score, text, mine) => {
+      const opp = uid === 'a' ? 'b' : 'a'
+      const stop = render(host, { id: 'm1', uid })
+      h.match!(rcBase({}))
+      h.match!(rcBase({ [opp]: { winner, reason: 'normal', score } }))
+      vi.advanceTimersByTime(4100)
+      expect(panel()!.hidden).toBe(false)
+      expect(panel()!.textContent).toContain(text)
+      confirmBtn()!.click()
+      expect(h.finish).toHaveBeenCalledWith({ winner: mine, score })
+      stop()
+    })
+
+    it.each([
+      ['el tiempo del ganador es peor', { winner: 'b', reason: 'normal', score: '1:20.0-1:23.4' }],
+      ['el ganador no terminó', { winner: 'b', reason: 'normal', score: '1:20.0-DNF' }],
+      ['nadie terminó', { winner: 'b', reason: 'normal', score: 'DNF-DNF' }],
+      ['el formato no es de tiempos', { winner: 'b', reason: 'normal', score: '3-7' }],
+      ['los segundos pasan de 59', { winner: 'b', reason: 'normal', score: '1:99.0-1:23.4' }],
+    ] as const)('sin panel y con el aviso de disputa si %s', (_n, report) => {
+      const stop = render(host, { id: 'm1', uid: 'a' })
+      h.match!(rcBase({}))
+      h.match!(rcBase({ b: report }))
+      vi.advanceTimersByTime(5000)
+      expect(confirmBtn()).toBeUndefined()
+      expect(host.textContent).toContain(NOTICE)
+      stop()
+    })
   })
 
   it('el ajedrez (turns) no cambia: aviso de siempre y sin panel', () => {

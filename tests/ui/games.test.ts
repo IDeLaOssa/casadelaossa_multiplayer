@@ -38,6 +38,7 @@ vi.mock('../../src/ui/router', async () => {
 })
 
 import { render } from '../../src/ui/screens/games'
+import { games } from '../../src/games/registry'
 
 const rating = (elo: number, games: number): Rating => ({ elo, games, wins: games, losses: 0, draws: 0 })
 const u = (uid: string, name: string, ratings: Record<string, Rating> = {}): UserDoc =>
@@ -81,38 +82,38 @@ describe('pantalla Juegos', () => {
   it('estado inicial: sin juego, con juego válido y con juego inválido', () => {
     mount()
     expect(q('.jc-name').textContent).toBe('Ajedrez')
-    expect(pos()).toBe('JUEGO 1 DE 7')
+    expect(pos()).toBe('JUEGO 1 DE 5')
     stop()
-    mount('billiards')
-    expect(q('.jc-name').textContent).toBe('Billar')
-    expect(pos()).toBe('JUEGO 6 DE 7')
+    mount('racing')
+    expect(q('.jc-name').textContent).toBe('Carreras')
+    expect(pos()).toBe('JUEGO 4 DE 5')
     stop()
     mount('nope')
     expect(q('.jc-name').textContent).toBe('Ajedrez')
     stop()
   })
 
-  it('flechas: › avanza y ‹ desde el primero va al séptimo; cada cambio navega con replace', () => {
+  it('flechas: › avanza y ‹ desde el primero va al quinto; cada cambio navega con replace', () => {
     mount()
     q('button[aria-label="Juego siguiente"]').click()
-    expect(pos()).toBe('JUEGO 2 DE 7')
+    expect(pos()).toBe('JUEGO 2 DE 5')
     expect(h.navigate).toHaveBeenLastCalledWith('#/juegos/futsal', { replace: true })
     q('button[aria-label="Juego anterior"]').click()
     q('button[aria-label="Juego anterior"]').click()
-    expect(pos()).toBe('JUEGO 7 DE 7')
-    expect(h.navigate).toHaveBeenLastCalledWith('#/juegos/cardsoccer', { replace: true })
+    expect(pos()).toBe('JUEGO 5 DE 5')
+    expect(h.navigate).toHaveBeenLastCalledWith('#/juegos/airhockey', { replace: true })
     stop()
   })
 
   it('teclado, miniatura y región aria-live', () => {
     mount()
     key('ArrowRight')
-    expect(pos()).toBe('JUEGO 2 DE 7')
+    expect(pos()).toBe('JUEGO 2 DE 5')
     key('ArrowLeft')
     key('ArrowLeft')
-    expect(pos()).toBe('JUEGO 7 DE 7')
+    expect(pos()).toBe('JUEGO 5 DE 5')
     root.querySelectorAll<HTMLButtonElement>('.jc-thumb')[3].click()
-    expect(pos()).toBe('JUEGO 4 DE 7')
+    expect(pos()).toBe('JUEGO 4 DE 5')
     expect(q('.jc-thumb.is-sel').getAttribute('aria-label')).toBe('Carreras')
     expect(q('[aria-live]').textContent).toBe('Carreras')
     expect(h.navigate).toHaveBeenLastCalledWith('#/juegos/racing', { replace: true })
@@ -127,7 +128,7 @@ describe('pantalla Juegos', () => {
     const prevented = new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true })
     prevented.preventDefault()
     document.dispatchEvent(prevented)
-    expect(pos()).toBe('JUEGO 1 DE 7')
+    expect(pos()).toBe('JUEGO 1 DE 5')
     expect(h.navigate).not.toHaveBeenCalled()
     stop()
   })
@@ -137,13 +138,13 @@ describe('pantalla Juegos', () => {
     q('.jc-play').click()
     expect(document.querySelector('dialog[open]')).not.toBeNull()
     key('ArrowRight')
-    expect(pos()).toBe('JUEGO 1 DE 7')
+    expect(pos()).toBe('JUEGO 1 DE 5')
     document.querySelector('dialog')!.remove()
     const other = document.createElement('dialog')
     other.setAttribute('open', '')
     document.body.append(other)
     key('ArrowRight')
-    expect(pos()).toBe('JUEGO 1 DE 7')
+    expect(pos()).toBe('JUEGO 1 DE 5')
     stop()
   })
 
@@ -153,7 +154,7 @@ describe('pantalla Juegos', () => {
     expect(document.querySelector('dialog.jc-modal')).not.toBeNull()
     q('button[aria-label="Juego siguiente"]').click()
     expect(document.querySelector('dialog.jc-modal')).toBeNull()
-    expect(pos()).toBe('JUEGO 2 DE 7')
+    expect(pos()).toBe('JUEGO 2 DE 5')
     stop()
   })
 
@@ -186,18 +187,25 @@ describe('pantalla Juegos', () => {
     const figs = [...root.querySelectorAll('.jc-fig')].map((f) => f.textContent)
     expect(figs).toEqual(['1300TU ELO', '9PARTIDAS', '2RIVALES LIBRES'])
     stop()
-    mount('billiards')
+    mount('racing')
     expect(q('.jc-fig-val').textContent).toBe('—')
     expect(q('.jc-fig:nth-child(2) .jc-fig-val').textContent).toBe('0')
     stop()
   })
 
   it('un juego sin módulo muestra PRÓXIMAMENTE desactivado', () => {
-    mount('racing')
-    const b = q<HTMLButtonElement>('.jc-play')
-    expect(b.textContent).toBe('PRÓXIMAMENTE')
-    expect(b.disabled).toBe(true)
-    stop()
+    // Hoy todos los juegos del catálogo tienen módulo: se quita uno del registro para la prueba.
+    const i = games.findIndex((g) => g.id === 'racing')
+    const [racing] = games.splice(i, 1)
+    try {
+      mount('racing')
+      const b = q<HTMLButtonElement>('.jc-play')
+      expect(b.textContent).toBe('PRÓXIMAMENTE')
+      expect(b.disabled).toBe(true)
+      stop()
+    } finally {
+      games.splice(i, 0, racing!)
+    }
   })
 
   it('JUGAR abre el selector con los libres y elegir a uno inicia el reto con el juego', () => {
@@ -236,11 +244,11 @@ describe('pantalla Juegos', () => {
   it('deslizar 60 px a la izquierda avanza; 20 px no hace nada', () => {
     mount()
     swipe(200, 140)
-    expect(pos()).toBe('JUEGO 2 DE 7')
+    expect(pos()).toBe('JUEGO 2 DE 5')
     swipe(200, 180)
-    expect(pos()).toBe('JUEGO 2 DE 7')
+    expect(pos()).toBe('JUEGO 2 DE 5')
     swipe(100, 170)
-    expect(pos()).toBe('JUEGO 1 DE 7')
+    expect(pos()).toBe('JUEGO 1 DE 5')
     stop()
   })
 

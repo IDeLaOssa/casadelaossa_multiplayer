@@ -65,10 +65,10 @@ describe('pantalla Clasificación', () => {
     document.body.replaceChildren(root)
   })
 
-  it('tiene 8 pestañas con Global la primera y la activa marcada', () => {
+  it('tiene 6 pestañas con Global la primera y la activa marcada', () => {
     paint('chess')
     const tabs = [...root.querySelectorAll<HTMLAnchorElement>('.tab')]
-    expect(tabs).toHaveLength(8)
+    expect(tabs).toHaveLength(6)
     expect(tabs[0].textContent).toBe('Global')
     expect(tabs[0].getAttribute('href')).toBe('#/rankings')
     expect(tabs[1].getAttribute('href')).toBe('#/rankings/chess')

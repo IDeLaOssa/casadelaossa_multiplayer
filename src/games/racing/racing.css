@@ -1,0 +1,284 @@
+.rc-root {
+  /* Alto que ocupa lo que hay por encima y por debajo del juego (cabecera, partida, ayuda). */
+  --rc-reserve: 300px;
+  /* Proporción del juego en escritorio (ancho / alto). */
+  --rc-ar: 1.6;
+  --rc-bg: #3c7436;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  color: var(--chalk, #f3ecdc);
+  font-family: var(--font, 'Barlow', system-ui, sans-serif);
+}
+.rc-root[data-theme='city'] { --rc-bg: #5d626b; }
+.rc-root[data-theme='dirt'] { --rc-bg: #5b8a39; }
+.rc-root[data-theme='snow'] { --rc-bg: #e4edf4; }
+
+/* El juego: el lienzo de Phaser y, encima, HUD, minimapa y avisos (DOM). */
+.rc-root .rc-box {
+  position: relative;
+  width: min(100%, 1100px, calc((100dvh - var(--rc-reserve)) * var(--rc-ar)));
+  min-width: 160px;
+  aspect-ratio: 16 / 10;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--rc-bg);
+  box-shadow: 0 0 0 3px var(--board-line, #333), 0 10px 30px rgba(0, 0, 0, 0.45);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.rc-root .rc-stage { position: absolute; inset: 0; }
+.rc-root .rc-stage canvas { display: block; }
+.rc-root .rc-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 1rem;
+  text-align: center;
+  color: #f3ecdc;
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+/* HUD arriba a la izquierda. */
+.rc-root .rc-hud {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 128px;
+  padding: 0.35rem 0.6rem 0.4rem;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.72);
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.rc-root .rc-hud-row { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; }
+.rc-root .rc-lap { font-weight: 700; font-size: 0.85rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted, #b4c4b8); }
+.rc-root .rc-time { font-family: var(--font-display, 'Anton', Impact, sans-serif); font-size: 1.15rem; letter-spacing: 0.04em; }
+.rc-root .rc-pos { font-family: var(--font-display, 'Anton', Impact, sans-serif); font-size: 1.6rem; color: var(--amber, #ffd23f); }
+.rc-root .rc-gap { font-weight: 700; font-size: 0.95rem; }
+.rc-root .rc-gap[data-sign='behind'] { color: #fca5a5; }
+.rc-root .rc-gap[data-sign='ahead'] { color: #86efac; }
+.rc-root .rc-gap[hidden] { display: none; }
+.rc-root .rc-names { list-style: none; margin: 2px 0 0; padding: 0; font-size: 0.8rem; }
+.rc-root .rc-name { display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
+.rc-root .rc-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 9rem; }
+.rc-root .rc-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid #111; }
+.rc-root .rc-name.rc-me .rc-dot { background: #facc15; }
+.rc-root .rc-name.rc-rival .rc-dot { background: #ef4444; }
+.rc-root .rc-name.rc-me { color: #fde68a; }
+.rc-root .rc-net { margin: 2px 0 0; font-size: 0.72rem; color: var(--muted, #b4c4b8); }
+.rc-root .rc-net[data-level='warn'] { color: #fbbf24; }
+.rc-root .rc-net[data-level='bad'] { color: #f87171; }
+
+/* Minimapa arriba a la derecha. */
+.rc-root .rc-minimap {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+}
+.rc-root .rc-minimap canvas { display: block; width: 150px; height: auto; }
+
+/* Avisos en el centro: cuenta atrás, espera y resultado. */
+.rc-root .rc-countdown {
+  position: absolute;
+  /* Por encima del coche (que va en el centro), sin taparlo. */
+  top: 24%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-display, 'Anton', Impact, sans-serif);
+  font-size: clamp(2.6rem, 10vmin, 5.5rem);
+  line-height: 1;
+  color: var(--amber, #ffd23f);
+  -webkit-text-stroke: 3px #111;
+  text-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+.rc-root .rc-countdown.rc-go { color: #4ade80; }
+.rc-root .rc-countdown[hidden],
+.rc-root .rc-wait[hidden],
+.rc-root .rc-result[hidden] { display: none; }
+.rc-root .rc-wait {
+  position: absolute;
+  top: 30%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  margin: 0;
+  padding: 0.45rem 0.9rem;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.85);
+  border-left: 4px solid var(--amber, #ffd23f);
+  font-weight: 700;
+}
+.rc-root .rc-wait.rc-wait-race {
+  /* Mitad de carrera: tira pequeña pegada arriba, lejos del coche (que está en el centro). */
+  top: 0.5rem;
+  transform: translateX(-50%);
+  padding: 0.25rem 0.7rem;
+  font-size: 0.8rem;
+  pointer-events: none;
+}
+.rc-root .rc-result {
+  /* Arriba en el centro: al terminar, la cámara enseña el circuito entero y la meta (abajo en
+     los cuatro circuitos) con el rival que llega. Tapa el HUD si no cabe al lado: lo repite. */
+  position: absolute;
+  top: 8px;
+  z-index: 2;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 200px;
+  padding: 0.7rem 1.1rem 0.8rem;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.82);
+  border: 2px solid var(--amber, #ffd23f);
+  text-align: center;
+  pointer-events: none;
+}
+.rc-root .rc-result p { margin: 0.15rem 0; }
+.rc-root .rc-result-title {
+  font-family: var(--font-display, 'Anton', Impact, sans-serif);
+  font-size: 1.7rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--amber, #ffd23f);
+}
+.rc-root .rc-result-line { display: flex; justify-content: space-between; gap: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rc-root .rc-result-line.rc-me .rc-result-name { color: #facc15; }
+.rc-root .rc-result-line.rc-rival .rc-result-name { color: #f87171; }
+.rc-root .rc-result-wait { color: var(--muted, #b4c4b8); font-size: 0.9rem; }
+
+/* Texto de los controles bajo el juego. */
+.rc-root .rc-help {
+  margin: 0;
+  max-width: 100%;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--muted, #b4c4b8);
+}
+.rc-root .rc-help-touch { display: none; }
+
+/* Pad táctil: solo con pantalla táctil. ◀ ▶ a la izquierda; Frenar y Derrapar a la derecha. */
+.rc-root .rc-pad {
+  display: none;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 calc(6px + env(safe-area-inset-right, 0px)) 0 calc(6px + env(safe-area-inset-left, 0px));
+  box-sizing: border-box;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.rc-root .rc-pad-steer,
+.rc-root .rc-pad-pedals { display: flex; gap: 12px; align-items: center; }
+.rc-root .rc-btn {
+  width: 78px;
+  height: 78px;
+  border: 2px solid rgba(0, 0, 0, 0.45);
+  border-radius: 999px;
+  font: 700 0.85rem var(--font, 'Barlow', system-ui, sans-serif);
+  color: #0b1220;
+  background: #e5e7eb;
+  opacity: 0.85;
+  transition: opacity 80ms linear, transform 80ms linear;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.rc-root .rc-btn-left,
+.rc-root .rc-btn-right { font-size: 1.7rem; background: #facc15; }
+.rc-root .rc-btn-brake { background: #f87171; }
+.rc-root .rc-btn-drift { background: #38bdf8; }
+.rc-root .rc-btn.rc-pressed { opacity: 1; transform: scale(0.94); }
+
+@media (max-width: 640px) {
+  .rc-root .rc-minimap canvas { width: 104px; }
+  .rc-root .rc-hud { min-width: 0; padding: 0.25rem 0.45rem 0.3rem; }
+  .rc-root .rc-pos { font-size: 1.3rem; }
+  .rc-root .rc-time { font-size: 1rem; }
+  .rc-root .rc-names { font-size: 0.72rem; }
+  .rc-root .rc-name-text { max-width: 6rem; }
+}
+
+@media (pointer: coarse) {
+  /* Vertical: el juego a todo lo ancho, con el alto que dejan cabecera, partida, ayuda y pad. */
+  .rc-root { --rc-reserve: 226px; --rc-pad-h: 96px; gap: 0.3rem; }
+  .rc-root .rc-box {
+    width: 100%;
+    aspect-ratio: auto;
+    height: max(240px, calc(100dvh - var(--rc-reserve) - var(--rc-pad-h)));
+  }
+  .rc-root .rc-help { font-size: 0.75rem; }
+  .rc-root .rc-help-keys { display: none; }
+  .rc-root .rc-help-touch { display: inline; }
+  .rc-root .rc-pad { display: flex; height: var(--rc-pad-h); }
+  /* Esto toca clases de la pantalla de partida (src/ui/screens/match.ts y styles.css) desde el
+     CSS del juego, como el baloncesto: va contra la regla de que un juego no toca nada fuera de
+     su carpeta (spec §11), y se deja así a sabiendas. Solo con las carreras montadas en una
+     pantalla táctil: quita el relleno de la página para que el juego y el pad quepan sin
+     desplazar. Si cambian esas clases, hay que revisarlo. */
+  .app-outlet:has(.rc-root) { padding: 0.25rem 0.5rem 0; }
+  .screen-match:has(.rc-root) .match-head { margin-bottom: 0.3rem; }
+}
+
+/* Horizontal: el juego en el centro con todo el alto; ◀ ▶ en la franja de la izquierda y
+   Frenar y Derrapar en la de la derecha, fuera del circuito. */
+@media (pointer: coarse) and (orientation: landscape) {
+  .rc-root {
+    --rc-reserve: 124px;
+    --rc-side: 84px;
+    display: grid;
+    grid-template-columns: var(--rc-side) 1fr var(--rc-side);
+    align-items: center;
+    column-gap: 0.4rem;
+  }
+  .rc-root .rc-box {
+    grid-column: 2;
+    grid-row: 1;
+    height: calc(100dvh - var(--rc-reserve));
+    min-height: 180px;
+  }
+  .rc-root .rc-help { display: none; }
+  .rc-root .rc-pad { display: contents; }
+  .rc-root .rc-pad-steer,
+  .rc-root .rc-pad-pedals { flex-direction: column; gap: 14px; grid-row: 1; align-self: end; margin-bottom: 8px; }
+  .rc-root .rc-pad-steer { grid-column: 1; justify-self: start; margin-left: env(safe-area-inset-left, 0px); }
+  .rc-root .rc-pad-pedals { grid-column: 3; justify-self: end; margin-right: env(safe-area-inset-right, 0px); }
+  .rc-root .rc-btn { width: 70px; height: 70px; }
+  .rc-root .rc-btn-left,
+  .rc-root .rc-btn-right { font-size: 1.5rem; }
+  .rc-root .rc-minimap canvas { width: 96px; }
+  /* HUD compacto: el alto es escaso. */
+  .rc-root .rc-hud { top: 4px; left: 4px; padding: 0.15rem 0.4rem 0.2rem; gap: 0; }
+  .rc-root .rc-lap { font-size: 0.7rem; }
+  .rc-root .rc-time { font-size: 0.9rem; }
+  .rc-root .rc-pos { font-size: 1.1rem; }
+  .rc-root .rc-gap { font-size: 0.8rem; }
+  .rc-root .rc-names { font-size: 0.68rem; }
+  .rc-root .rc-net { font-size: 0.64rem; }
+  .rc-root .rc-minimap { top: 4px; right: 4px; padding: 2px; }
+  /* Mismo aviso que arriba (toca la pantalla de partida). En horizontal el alto es escaso: se
+     ocultan las tarjetas de jugador (los nombres ya están en el HUD) y «Carreras · VS ·
+     Abandonar» va en una sola fila. */
+  .screen-match:has(.rc-root) .match-player { display: none; }
+  .screen-match:has(.rc-root) .match-head { display: flex; justify-content: center; margin-bottom: 0.2rem; }
+  .screen-match:has(.rc-root) .match-vs { flex-direction: row; gap: 0.75rem; }
+  .screen-match:has(.rc-root) .match-vs .btn-leave { margin-top: 0; }
+}
