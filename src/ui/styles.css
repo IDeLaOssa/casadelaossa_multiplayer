@@ -838,7 +838,7 @@ body:has(.ticker:not([hidden])) .toasts { bottom: calc(44px + 1rem); }
 .field-cards .legend { font-weight: 600; }
 /* Tarjetas de opción con miniatura (circuitos): en móvil se desplazan en horizontal. */
 .option-cards { display: flex; gap: 0.45rem; overflow-x: auto; padding: 0.15rem 0.15rem 0.5rem; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
-.option-card { cursor: pointer; flex: 0 0 auto; scroll-snap-align: start; }
+.option-card { cursor: pointer; flex: 0 0 auto; scroll-snap-align: start; display: flex; } /* tarjetas igual de altas */
 .option-card-face {
   display: flex;
   flex-direction: column;

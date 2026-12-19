@@ -38,6 +38,7 @@ vi.mock('../../src/ui/router', async () => {
 })
 
 import { render } from '../../src/ui/screens/games'
+import { games } from '../../src/games/registry'
 
 const rating = (elo: number, games: number): Rating => ({ elo, games, wins: games, losses: 0, draws: 0 })
 const u = (uid: string, name: string, ratings: Record<string, Rating> = {}): UserDoc =>
@@ -193,11 +194,18 @@ describe('pantalla Juegos', () => {
   })
 
   it('un juego sin módulo muestra PRÓXIMAMENTE desactivado', () => {
-    mount('racing')
-    const b = q<HTMLButtonElement>('.jc-play')
-    expect(b.textContent).toBe('PRÓXIMAMENTE')
-    expect(b.disabled).toBe(true)
-    stop()
+    // Hoy todos los juegos del catálogo tienen módulo: se quita uno del registro para la prueba.
+    const i = games.findIndex((g) => g.id === 'racing')
+    const [racing] = games.splice(i, 1)
+    try {
+      mount('racing')
+      const b = q<HTMLButtonElement>('.jc-play')
+      expect(b.textContent).toBe('PRÓXIMAMENTE')
+      expect(b.disabled).toBe(true)
+      stop()
+    } finally {
+      games.splice(i, 0, racing!)
+    }
   })
 
   it('JUGAR abre el selector con los libres y elegir a uno inicia el reto con el juego', () => {
