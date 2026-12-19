@@ -227,24 +227,25 @@ function contar(fen: string): Record<'w' | 'b', Record<PieceSymbol, number>> {
 }
 
 /**
- * Piezas que ha capturado cada color, ordenadas p, n, b, r, q: lo que le falta
- * al rival respecto al material inicial. Una pieza «de más» (promoción) tapa un
- * peón ausente: ese peón no fue capturado, se convirtió.
+ * Piezas que ha capturado cada color, ordenadas p, n, b, r, q, sacadas del
+ * historial de jugadas (así una dama de promoción capturada cuenta como dama).
+ * `fen` opcional: posición inicial si no es la estándar.
  */
-export function capturedBy(fen: string): { white: PieceSymbol[]; black: PieceSymbol[] } {
-  const n = contar(fen)
-  const faltan = (lado: 'w' | 'b'): PieceSymbol[] => {
-    const falta = (t: PieceSymbol) => Math.max(0, INICIAL[t] - n[lado][t])
-    const promociones = ORDEN.filter((t) => t !== 'p')
-      .reduce((a, t) => a + Math.max(0, n[lado][t] - INICIAL[t]), 0)
-    const out: PieceSymbol[] = []
-    for (const t of ORDEN) {
-      const cuantas = t === 'p' ? Math.max(0, falta('p') - promociones) : falta(t)
-      for (let i = 0; i < cuantas; i++) out.push(t)
+export function capturedBy(sans: string[], fen?: string): { white: PieceSymbol[]; black: PieceSymbol[] } {
+  const chess = fen ? new Chess(fen) : new Chess()
+  const out: Record<Color, PieceSymbol[]> = { white: [], black: [] }
+  for (const san of sans) {
+    const lado: Color = chess.turn() === 'w' ? 'white' : 'black'
+    let m
+    try {
+      m = chess.move(san)
+    } catch {
+      break
     }
-    return out
+    if (m.captured) out[lado].push(m.captured)
   }
-  return { white: faltan('b'), black: faltan('w') }
+  for (const l of ['white', 'black'] as const) out[l].sort((x, y) => ORDEN.indexOf(x) - ORDEN.indexOf(y))
+  return out
 }
 
 /** Material de las blancas menos el de las negras, según lo que hay en el tablero. */
@@ -254,19 +255,19 @@ export function materialDiff(fen: string): number {
   return total('w') - total('b')
 }
 
-/** «+N» / «-N» / «0» desde el punto de vista de quien va `delta` por delante. */
-const signed = (d: number): string => (d > 0 ? `+${d}` : d < 0 ? `-${-d}` : '0')
+/** «+N» para quien va por delante y «0» para el resto. */
+const ventaja = (d: number): string => (d > 0 ? `+${d}` : '0')
 
 /** Estadísticas de la partida desde mi perspectiva (jugadas, capturas, material). */
 export function chessStats(s: ChessState, me: Color): MatchStats {
   const mias = s.sans.filter((_, i) => (i % 2 === 0) === (me === 'white')).length
-  const caps = capturedBy(s.chess.fen())
+  const caps = capturedBy(s.sans)
   const delta = materialDiff(s.chess.fen()) * (me === 'white' ? 1 : -1)
   return {
     rows: [
       { label: 'Jugadas', me: String(mias), opp: String(s.sans.length - mias) },
       { label: 'Capturas', me: String(caps[me].length), opp: String(caps[other(me)].length) },
-      { label: 'Material', me: signed(delta), opp: signed(-delta) },
+      { label: 'Material', me: ventaja(delta), opp: ventaja(-delta) },
     ],
   }
 }

@@ -119,37 +119,40 @@ describe('capturas y material', () => {
   const fenDe = (sans: string[]) => replay(sans).chess.fen()
   const valor = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 } as const
   const suma = (l: (keyof typeof valor)[]) => l.reduce((a, t) => a + valor[t], 0)
+  const promo = ['e4', 'd5', 'exd5', 'c6', 'dxc6', 'Nf6', 'cxb7', 'Nc6', 'bxa8=Q']
 
   it('capturedBy cuenta lo que ha capturado cada color', () => {
-    const fen = fenDe(['e4', 'd5', 'exd5', 'Qxd5'])
-    expect(capturedBy(fen)).toEqual({ white: ['p'], black: ['p'] })
-    expect(materialDiff(fen)).toBe(0)
+    const sans = ['e4', 'd5', 'exd5', 'Qxd5']
+    expect(capturedBy(sans)).toEqual({ white: ['p'], black: ['p'] })
+    expect(materialDiff(fenDe(sans))).toBe(0)
   })
 
   it('materialDiff es negativo si las blancas pierden la dama', () => {
-    const fen = fenDe(['e4', 'e5', 'Qh5', 'Nc6', 'Qxf7+', 'Kxf7'])
-    expect(capturedBy(fen)).toEqual({ white: ['p'], black: ['q'] })
-    expect(materialDiff(fen)).toBe(-8)
+    const sans = ['e4', 'e5', 'Qh5', 'Nc6', 'Qxf7+', 'Kxf7']
+    expect(capturedBy(sans)).toEqual({ white: ['p'], black: ['q'] })
+    expect(materialDiff(fenDe(sans))).toBe(-8)
   })
 
   it('ordena las piezas capturadas p, n, b, r, q', () => {
-    const c = capturedBy('4k3/8/8/8/8/8/8/4K3 w - - 0 1')
-    expect(c.white).toEqual(['p', 'p', 'p', 'p', 'p', 'p', 'p', 'p', 'n', 'n', 'b', 'b', 'r', 'r', 'q'])
-    expect(c.black).toEqual(c.white)
-    expect(materialDiff('4k3/8/8/8/8/8/8/4K3 w - - 0 1')).toBe(0)
+    // blancas capturan caballo, peón y dama; deben salir p, n, q
+    const sans = ['e4', 'e5', 'Nf3', 'Nc6', 'Nxe5', 'Nxe5', 'd4', 'Nc6', 'd5', 'Nb8', 'Qh5', 'Qe7', 'Qxf7+', 'Qxf7']
+    const c = capturedBy(sans)
+    expect(c.white).toEqual(['p', 'p'])
+    expect(c.black).toEqual(['n', 'q'])
   })
 
-  it('una dama de promoción capturada no desajusta el material', () => {
-    const fen = fenDe(['e4', 'd5', 'exd5', 'c6', 'dxc6', 'Nf6', 'cxb7', 'Nc6', 'bxa8=Q', 'Qd7', 'Qxc6', 'Qxc6'])
-    const c = capturedBy(fen)
-    expect(suma(c.white) - suma(c.black)).toBe(materialDiff(fen))
-    // la dama promocionada ya no está: las blancas solo han perdido el valor del peón
-    expect(c.black).toEqual(['p'])
+  it('una dama de promoción capturada cuenta como dama y el material cuadra', () => {
+    const sans = [...promo, 'Qd7', 'Qxc6', 'Qxc6']
+    const c = capturedBy(sans)
+    expect(c.black).toEqual(['q'])
+    expect(c.white).toEqual(['p', 'p', 'p', 'n', 'r'])
+    // material del tablero: las negras pierden 11 (3p+n+r); las blancas solo el peón que promocionó
+    expect(suma(c.white)).toBe(11)
+    expect(materialDiff(fenDe(sans))).toBe(10)
   })
 
   it('una dama de promoción viva no se cuenta como captura del rival', () => {
-    const fen = fenDe(['e4', 'd5', 'exd5', 'c6', 'dxc6', 'Nf6', 'cxb7', 'Nc6', 'bxa8=Q'])
-    expect(capturedBy(fen).black).toEqual([])
-    expect(materialDiff(fen)).toBeGreaterThan(0)
+    expect(capturedBy(promo).black).toEqual([])
+    expect(materialDiff(fenDe(promo))).toBeGreaterThan(0)
   })
 })

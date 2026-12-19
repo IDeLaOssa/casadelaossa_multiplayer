@@ -349,7 +349,7 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
   function renderCaptured() {
     const fen = state.chess.fen()
     if (capturedEls.white.dataset.fen === fen) return
-    const caps = capturedBy(fen)
+    const caps = capturedBy(state.sans)
     const diff = materialDiff(fen)
     for (const c of ['white', 'black'] as const) {
       const box = capturedEls[c]
