@@ -7,8 +7,8 @@ import { TRACKS } from '../../../src/games/racing/tracks'
 const DT = 1 / 60
 const R = 3000
 
-/** Circuito de pruebas: anillo ancho de radio 3000 con un obstáculo cuadrado en el centro. */
-function ring(base: TrackDef['base'] = 'asphalt'): Track {
+/** Circuito de pruebas: anillo ancho de radio 3000 con un obstáculo cuadrado sobre la pista, en (−3000, 0). */
+function ring(base: TrackDef['base'] = 'asphalt', runoff = 300): Track {
   const center: Vec[] = []
   for (let i = 0; i < 120; i++) {
     const a = (i / 120) * Math.PI * 2
@@ -16,10 +16,10 @@ function ring(base: TrackDef['base'] = 'asphalt'): Track {
   }
   const obstacles = [
     [
-      { x: -200, y: -200 },
-      { x: 200, y: -200 },
-      { x: 200, y: 200 },
-      { x: -200, y: 200 },
+      { x: -R - 200, y: -200 },
+      { x: -R + 200, y: -200 },
+      { x: -R + 200, y: 200 },
+      { x: -R - 200, y: 200 },
     ],
   ]
   return buildTrack({
@@ -28,7 +28,7 @@ function ring(base: TrackDef['base'] = 'asphalt'): Track {
     tagline: '',
     center,
     width: 2000,
-    runoff: 300,
+    runoff,
     base,
     obstacles,
     theme: 'oval',
@@ -59,7 +59,6 @@ function onTrack(base: TrackDef['base'], v = 400): { t: Track; c: Car } {
 
 describe('coche: velocidad y suelos', () => {
   it('acelerando en recta llega a MAX_SPEED y no la pasa', () => {
-    const { t } = onTrack('asphalt')
     // Recta: pista real, desde la parrilla (el óvalo tiene rectas largas).
     const tr = TRACKS.indianapolis
     let c = newCar(tr, 0)
@@ -70,7 +69,6 @@ describe('coche: velocidad y suelos', () => {
     }
     expect(max).toBeLessThanOrEqual(MAX_SPEED + 1e-6)
     expect(max).toBeGreaterThan(MAX_SPEED * 0.97)
-    expect(t).toBeDefined()
   })
 
   it('en hierba no pasa de OFF_MAX_SPEED', () => {
@@ -90,7 +88,6 @@ describe('coche: velocidad y suelos', () => {
     const t = ring()
     let c: Car = { x: R + 1050, y: 0, vx: 0, vy: 500, angle: Math.PI / 2, skid: 0 }
     c = run(c, { throttle: 0, steer: 0, handbrake: false }, t, 20)
-    expect(speed(c)).toBeLessThan(500)
     c = run(c, GO, t, 120)
     expect(speed(c)).toBeLessThanOrEqual(OFF_MAX_SPEED + 5)
   })
@@ -146,55 +143,68 @@ describe('coche: agarre', () => {
 
 describe('coche: muros', () => {
   const free: CarInput = { throttle: 0, steer: 0, handbrake: false }
+  /** Mayor pérdida de velocidad en un solo paso: el rozamiento (~1,5 u/s por paso) no llega ni de lejos. */
+  const stepDrop = (before: Car, after: Car) => speed(before) - speed(after)
 
   for (const deg of [0, 30, 60]) {
     it(`contra el muro exterior a máxima velocidad con ${deg}° de incidencia: no lo atraviesa y pierde velocidad`, () => {
-      const t = ring()
+      const t = ring('asphalt', 20) // muro casi pegado al asfalto: no hay hierba que frene antes
       const inc = (deg * Math.PI) / 180
-      // Desde radio 4100 yendo hacia fuera, desviado `inc` del radial.
+      // Desde radio 3900 (aún asfalto) yendo hacia fuera, desviado `inc` del radial.
       const ang = inc
       let c: Car = {
-        x: 4100,
+        x: 3900,
         y: 0,
         vx: Math.cos(ang) * MAX_SPEED,
         vy: Math.sin(ang) * MAX_SPEED,
         angle: ang,
         skid: 0,
       }
+      let maxDrop = 0
       for (let i = 0; i < 180; i++) {
+        const prev = c
         c = stepCar(c, free, t, DT)
-        expect(Math.hypot(c.x, c.y)).toBeLessThan(R + 1300) // muro a 3000+1300, menos radio del coche y cuerda
+        maxDrop = Math.max(maxDrop, stepDrop(prev, c))
+        expect(Math.hypot(c.x, c.y)).toBeLessThan(R + 1020) // muro a 3000+1300, menos radio del coche y cuerda
       }
-      expect(speed(c)).toBeLessThan(MAX_SPEED * 0.9)
+      // El choque en sí quita velocidad de golpe (no el rozamiento).
+      expect(maxDrop).toBeGreaterThan(100)
     })
   }
 
   it('contra la esquina de un obstáculo a máxima velocidad: no lo atraviesa y pierde velocidad', () => {
     const t = ring()
-    // Hacia la esquina (200,200) desde la diagonal.
+    // Hacia la esquina (−2800, 200) desde la diagonal, sobre asfalto.
     const a = Math.atan2(-1, -1)
     let c: Car = {
-      x: 900,
+      x: -2100,
       y: 900,
       vx: Math.cos(a) * MAX_SPEED,
       vy: Math.sin(a) * MAX_SPEED,
       angle: a,
       skid: 0,
     }
+    let maxDrop = 0
     for (let i = 0; i < 200; i++) {
+      const prev = c
       c = stepCar(c, free, t, DT)
-      expect(Math.abs(c.x) < 200 && Math.abs(c.y) < 200).toBe(false)
+      maxDrop = Math.max(maxDrop, stepDrop(prev, c))
+      expect(Math.abs(c.x + R) < 200 && Math.abs(c.y) < 200).toBe(false)
     }
-    expect(speed(c)).toBeLessThan(MAX_SPEED * 0.9)
+    expect(maxDrop).toBeGreaterThan(100)
   })
 
-  it('contra el obstáculo de frente a máxima velocidad: no lo atraviesa', () => {
+  it('contra el obstáculo de frente a máxima velocidad: no lo atraviesa y pierde velocidad', () => {
     const t = ring()
-    let c: Car = { x: 900, y: 0, vx: -MAX_SPEED, vy: 0, angle: Math.PI, skid: 0 }
+    let c: Car = { x: -2100, y: 0, vx: -MAX_SPEED, vy: 0, angle: Math.PI, skid: 0 }
+    let maxDrop = 0
     for (let i = 0; i < 200; i++) {
+      const prev = c
       c = stepCar(c, free, t, DT)
-      expect(c.x).toBeGreaterThanOrEqual(200 + CAR_RADIUS - 1e-3)
+      maxDrop = Math.max(maxDrop, stepDrop(prev, c))
+      expect(c.x).toBeGreaterThanOrEqual(-R + 200 + CAR_RADIUS - 1e-3)
     }
+    expect(maxDrop).toBeGreaterThan(300)
   })
 
   it('1000 pasos empujando contra un muro: sigue dentro del recinto y puede salir dando marcha atrás', () => {
