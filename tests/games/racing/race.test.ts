@@ -232,9 +232,9 @@ describe('formatGap y raceStats', () => {
     ])
   })
 
-  it('sin vueltas ni tiempo del rival: «—» y mi DNF', () => {
+  it('sin vueltas y ninguno terminó: DNF los dos, vueltas «—»', () => {
     expect(raceStats(null, null, []).rows).toEqual([
-      { label: 'Tiempo', me: 'DNF', opp: '—' },
+      { label: 'Tiempo', me: 'DNF', opp: 'DNF' },
       { label: 'Mejor vuelta', me: '—', opp: '—' },
     ])
   })

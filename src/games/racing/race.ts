@@ -144,14 +144,14 @@ export function bestLast(laps: number[]): { best: number; last: number } | null 
 }
 
 /**
- * Filas de la pantalla de resultado desde mi perspectiva. El rival «—» en lo que no se conoce: de
- * él solo llega el tiempo final, no sus vueltas.
+ * Filas de la pantalla de resultado desde mi perspectiva (con el resultado ya decidido: un tiempo
+ * null es «DNF» para los dos). El rival «—» en sus vueltas: de él solo llega el tiempo final.
  */
 export function raceStats(myMs: number | null, rivalMs: number | null, laps: number[]): MatchStats {
   const best = bestLast(laps)
   return {
     rows: [
-      { label: 'Tiempo', me: myMs === null ? 'DNF' : formatRaceTime(myMs), opp: rivalMs === null ? '—' : formatRaceTime(rivalMs) },
+      { label: 'Tiempo', me: myMs === null ? 'DNF' : formatRaceTime(myMs), opp: rivalMs === null ? 'DNF' : formatRaceTime(rivalMs) },
       { label: 'Mejor vuelta', me: best ? formatRaceTime(best.best) : '—', opp: '—' },
       ...laps.map((ms, i) => ({ label: `Vuelta ${i + 1}`, me: formatRaceTime(ms), opp: '—' })),
     ],

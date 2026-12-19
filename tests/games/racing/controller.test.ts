@@ -384,8 +384,9 @@ describe('startRacing: llegada', () => {
     expect(clock.now() - at).toBeLessThan(FINISH_GRACE_MS + 1000)
     const score = `${formatRaceTime(t)}-DNF`
     expect(host.finish).toHaveBeenCalledWith({ winner: 'me', score, stats: expect.anything() })
-    // El rival no terminó: su tiempo es «—» (no se inventa).
-    expect(host.finish.mock.calls[0]![0].stats!.rows[0]!.opp).toBe('—')
+    // El rival no terminó: «DNF», igual que en su pantalla.
+    expect(host.finish.mock.calls[0]![0].stats!.rows[0]!.opp).toBe('DNF')
+    expect(guest.finish.mock.calls[0]![0].stats!.rows[0]!.me).toBe('DNF')
     expect(guest.finish).toHaveBeenCalledWith({ winner: 'opponent', score, stats: expect.anything() })
     expect(guest.last().finishTimes).toEqual({ host: t, guest: null })
   })

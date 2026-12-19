@@ -16,7 +16,7 @@ import { cameraFor, type Camera } from './camera'
 import type { Car } from './car'
 import type { RcView } from './controller'
 import { formatGap } from './race'
-import { surfaceAt, type Surface, type Track } from './track'
+import { project, surfaceAt, type Surface, type Track } from './track'
 import { drawTrackArt, PALETTES } from './track-art'
 
 export { cameraFor }
@@ -162,6 +162,8 @@ export function createRaceRenderer(
   const reduced = prefersReducedMotion()
   /** Anillos fijos de partículas por coche: al llenarse se reutiliza la más antigua. */
   const parts: Record<Team, Particle[]> = { mine: [], rival: [] }
+  /** Último segmento de cada coche, para que buscar el suelo del polvo no recorra toda la pista. */
+  const dustHint: Partial<Record<Team, number>> = {}
   const partNext: Record<Team, number> = { mine: 0, rival: 0 }
   let arrowEl: HTMLElement | null = null
   let arrowGap: HTMLElement | null = null
@@ -195,7 +197,9 @@ export function createRaceRenderer(
 
   function emitDust(team: Team, c: Car, w: Wheels, now: number) {
     if (reduced) return
-    const color = PARTICLE_COLORS[surfaceAt(track, c)]
+    const i = project(track, c, dustHint[team]).i
+    dustHint[team] = i
+    const color = PARTICLE_COLORS[surfaceAt(track, c, i)]
     const ring = parts[team]
     // Salen hacia atrás y un poco de lado, con algo de dispersión.
     const back = -Math.cos(c.angle)
