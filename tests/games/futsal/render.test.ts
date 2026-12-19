@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { FRAMES } from '../../../src/games/futsal/anim'
+import { FRAMES } from '../../../src/games/court/anim'
 import type { Avatar } from '../../../src/core/types'
 import { FIELD_H, FIELD_W, PLAYER_R, keeperY } from '../../../src/games/futsal/config'
 import type { FsView } from '../../../src/games/futsal/controller'

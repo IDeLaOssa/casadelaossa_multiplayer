@@ -1,11 +1,11 @@
 /**
- * Animación de los muñecos del fútbol sala, solo visual: a partir de la posición en pantalla
+ * Animación de los muñecos (fútbol sala y baloncesto), solo visual: a partir de la posición en pantalla
  * de cada fotograma decide qué postura dibujar (de pie, zancadas, patada), el bote del cuerpo
  * y la inclinación. No depende de Phaser ni de la red: usa lo que ya se ve, así anima igual
  * al jugador propio, al rival (que llega interpolado) y a los porteros.
  */
 import type { AvatarPose } from '../../shared/avatar/draw'
-import type { Vec } from './types'
+type Vec = { x: number; y: number }
 
 export type Frame = 'stand' | 'runA' | 'pass' | 'runB' | 'kick'
 export const FRAMES: readonly Frame[] = ['stand', 'runA', 'pass', 'runB', 'kick']

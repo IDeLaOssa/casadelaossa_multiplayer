@@ -2,8 +2,10 @@ import type { GameInstance, GameModule, MatchSession } from '../../core/contract
 import { matchMs } from './config'
 import { startFutsal, type FsView } from './controller'
 import type { PitchRenderer } from './render'
-import { createTouchPad, mergeInputs } from './touch'
+import { createTouchPad, mergeInputs } from '../court/touch'
+import { formatClock, netLevel, netText } from '../court/hud'
 import type { Side } from './types'
+import '../court/court.css'
 import './futsal.css'
 
 /** Carga Phaser cuanto antes; el navegador reutiliza la misma promesa del módulo. */
@@ -11,21 +13,12 @@ const loadPhaser = () => import('phaser')
 
 /** El indicador de conexión se refresca como mucho cada tanto (ms). */
 const NET_REFRESH_MS = 500
-const NET_WARN_MS = 120
-const NET_BAD_MS = 250
-const TRANSPORT_LABEL: Record<FsView['transport'], string> = { p2p: 'Directa', relay: 'Relé', store: 'Firestore' }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag)
   e.className = cls
   if (text !== undefined) e.textContent = text
   return e
-}
-
-/** m:ss, redondeando hacia arriba (el reloj marca «3:00» hasta que pasa el primer segundo). */
-export function formatClock(ms: number): string {
-  const s = Math.max(0, Math.ceil(ms / 1000))
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
 export function mountFutsal(container: HTMLElement, session: MatchSession): GameInstance {
@@ -72,7 +65,7 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
     el('span', 'fs-help-keys', 'Mover: WASD o flechas · Chutar: Espacio (mantén para cargar) · Regate: Shift · Robar: Q'),
     el('span', 'fs-help-touch', 'Arrastra a la izquierda para moverte · Mantén Chutar para cargar el tiro'),
   )
-  const pad = createTouchPad()
+  const pad = createTouchPad({ action1: 'Chutar', dribble: 'Regate', steal: 'Robar' })
   root.append(score, pitchBox, help, pad.el)
   container.append(root)
 
@@ -88,8 +81,8 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
     if (now - netAt < NET_REFRESH_MS) return
     netAt = now
     const rtt = v.rttMs
-    net.textContent = `${v.transport === 'p2p' && session.net.route?.() === 'turn' ? 'TURN' : TRANSPORT_LABEL[v.transport]} · ${rtt === null ? '—' : rtt} ms`
-    net.dataset.level = rtt === null || rtt < NET_WARN_MS ? 'ok' : rtt < NET_BAD_MS ? 'warn' : 'bad'
+    net.textContent = netText(v.transport, session.net.route?.() ?? null, rtt)
+    net.dataset.level = netLevel(rtt)
   }
 
   // Solo para la e2e: con emuladores, el transporte en uso queda en `data-transport` y la

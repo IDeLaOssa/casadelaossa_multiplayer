@@ -393,13 +393,13 @@ async function run(browser) {
     await startMatch(a, m.page)
     await Promise.all([waitTransport(a, 'p2p', 15_000), waitTransport(m.page, 'p2p', 15_000)])
     await sleep(1500) // pausa de salida
-    const pad = m.page.locator('.fs-touchpad')
+    const pad = m.page.locator('.ct-touchpad')
     await pad.waitFor({ state: 'visible' })
-    for (const sel of ['.fs-btn-shoot', '.fs-btn-dribble', '.fs-btn-steal']) {
+    for (const sel of ['.ct-btn-action1', '.ct-btn-dribble', '.ct-btn-steal']) {
       const box = await m.page.locator(sel).boundingBox()
       if (!box || box.width < 44 || box.height < 44) throw new Error(`${sel} mide ${box?.width}×${box?.height} (< 44 px)`)
     }
-    const stick = await m.page.locator('.fs-stick').boundingBox()
+    const stick = await m.page.locator('.ct-stick').boundingBox()
     if (!stick) throw new Error('el joystick no tiene caja')
     const cx = stick.x + stick.width / 2
     const cy = stick.y + stick.height / 2

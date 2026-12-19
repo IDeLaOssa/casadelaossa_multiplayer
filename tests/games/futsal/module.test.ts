@@ -166,7 +166,7 @@ describe('módulo del fútbol sala', () => {
     expect(net.dataset.level).toBe('warn')
     now += 600
     ctl.onFrame!(view({ transport: 'relay', rttMs: null }))
-    expect(net.textContent).toBe('Relé · — ms')
+    expect(net.textContent).toBe('Relé · —')
   })
 
   it('el indicador de conexión se refresca como mucho dos veces por segundo', () => {
@@ -195,9 +195,9 @@ describe('módulo del fútbol sala', () => {
 
   it('el pad táctil está en el DOM y sus botones tienen aria-label', () => {
     const { container } = setup('host')
-    const pad = container.querySelector('.fs-touchpad')
+    const pad = container.querySelector('.ct-touchpad')
     expect(pad).not.toBeNull()
-    expect(pad!.querySelector('.fs-stick')).not.toBeNull()
+    expect(pad!.querySelector('.ct-stick')).not.toBeNull()
     const labels = [...pad!.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))
     expect(labels).toEqual(['Chutar', 'Regate', 'Robar'])
   })
@@ -213,7 +213,7 @@ describe('módulo del fútbol sala', () => {
 
   it('el controlador recibe la entrada sumada de la sesión y del pad', () => {
     const { container } = setup('host', true)
-    const steal = container.querySelector<HTMLElement>('.fs-btn-steal')!
+    const steal = container.querySelector<HTMLElement>('.ct-btn-steal')!
     expect(ctl.session!.input.get('steal')).toBe(0)
     steal.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 3, bubbles: true }))
     expect(ctl.session!.input.get('steal')).toBe(1)
@@ -223,12 +223,12 @@ describe('módulo del fútbol sala', () => {
 
   it('tocar un botón del pad no cuenta como clic del ratón (no chuta)', () => {
     const { container, mouse } = setup('host', true)
-    const dribble = container.querySelector<HTMLElement>('.fs-btn-dribble')!
+    const dribble = container.querySelector<HTMLElement>('.ct-btn-dribble')!
     dribble.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 5, button: 0, bubbles: true }))
     expect(mouse!.get('action1')).toBe(0)
     expect(ctl.session!.input.get('action1')).toBe(0)
     expect(ctl.session!.input.get('dribble')).toBe(1)
-    const stick = container.querySelector<HTMLElement>('.fs-stick')!
+    const stick = container.querySelector<HTMLElement>('.ct-stick')!
     stick.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 6, button: 0, bubbles: true }))
     expect(mouse!.get('action1')).toBe(0)
     // Un clic en el campo sí chuta.
@@ -295,7 +295,7 @@ describe('módulo del fútbol sala', () => {
     game.destroy()
     expect(() => game.destroy()).not.toThrow()
     expect(container.querySelector('.fs-root')).toBeNull()
-    expect(container.querySelector('.fs-touchpad')).toBeNull()
+    expect(container.querySelector('.ct-touchpad')).toBeNull()
     expect(ctl.stop).toHaveBeenCalledTimes(1)
     expect(renderer.destroy).toHaveBeenCalledTimes(1)
     ctl.onFrame!(view())
