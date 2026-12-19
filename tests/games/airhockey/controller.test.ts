@@ -643,8 +643,8 @@ describe('startAirHockey: fin de partida', () => {
     clock.advance(2000)
     expect(host.finish).toHaveBeenCalledTimes(1)
     expect(guest.finish).toHaveBeenCalledTimes(1)
-    expect(host.finish).toHaveBeenCalledWith({ winner: 'me', score: '7-0' })
-    expect(guest.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '7-0' })
+    expect(host.finish).toHaveBeenCalledWith({ winner: 'me', score: '7-0', stats: expect.anything() })
+    expect(guest.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '7-0', stats: expect.anything() })
     expect(host.last().world.over).toBe('host')
     expect(guest.last().world.over).toBe('host')
     // El anfitrión mandó varios st finales con over.
@@ -679,9 +679,9 @@ describe('startAirHockey: reenvío del final', () => {
     clock.advance(5000)
     expect(dropped).toBe(30)
     expect(guest.finish).toHaveBeenCalledTimes(1)
-    expect(guest.finish).toHaveBeenCalledWith({ winner: 'me', score: '2-7' })
+    expect(guest.finish).toHaveBeenCalledWith({ winner: 'me', score: '2-7', stats: expect.anything() })
     expect(host.finish).toHaveBeenCalledTimes(1)
-    expect(host.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '2-7' })
+    expect(host.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '2-7', stats: expect.anything() })
   })
 
   it('tras over reenvía el st final con cada "hi" hasta stop()', () => {
@@ -732,7 +732,7 @@ describe('startAirHockey: el invitado termina al ver el final', () => {
     expect(guest.last().world.over).toBe('host')
     expect(guest.last().world.score).toEqual({ host: 7, guest: 3 })
     expect(guest.session.finish).toHaveBeenCalledTimes(1)
-    expect(guest.session.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '7-3' })
+    expect(guest.session.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '7-3', stats: expect.anything() })
     clock.advance(2000)
     expect(guest.session.finish).toHaveBeenCalledTimes(1)
   })
@@ -1098,3 +1098,86 @@ describe('startAirHockey: stop', () => {
     expect(host.sent.length + guest.sent.length).toBe(sent)
   })
 })
+
+describe('startAirHockey: estadísticas', () => {
+  const rowsOf = (s: { finish: { mock: { calls: [MatchResult][] } } }) => s.finish.mock.calls[0][0].stats!.rows
+  const get = (rows: { label: string; me: string; opp: string }[], l: string) => rows.find((r) => r.label === l)!
+
+  it('cuenta mis golpes y la velocidad máx. tras el golpe, y el gol final', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    // Disco quieto sobre mi mazo en mi mitad: el mazo lo golpea al ir hacia él.
+    const w = liveWorld({ x: TABLE_W / 2, y: TABLE_H - 0.15 * TABLE_H - 60, vx: 0, vy: 0 }, { host: 6, guest: 0 })
+    start(host, clock, w)
+    start(guest, clock)
+    host.aim = { x: TABLE_W / 2, y: TABLE_H - 0.15 * TABLE_H - 200 }
+    clock.advance(3000)
+    expect(host.finish).toHaveBeenCalledTimes(1)
+    const rows = rowsOf(host)
+    expect(get(rows, 'Goles')).toMatchObject({ me: '7', opp: '0' })
+    expect(Number(get(rows, 'Golpes').me)).toBeGreaterThanOrEqual(7)
+    expect(get(rows, 'Velocidad máx.').me).toMatch(/^[1-9]\d* u\/s$/)
+    expect(get(rows, 'Velocidad máx.').opp).toBe('0 u/s')
+  })
+
+  it('sin golpes en la partida, «0» y nunca menos golpes que goles', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    start(host, clock, liveWorld({ x: TABLE_W / 2, y: 40, vx: 0, vy: -1200 }, { host: 6, guest: 0 }))
+    start(guest, clock)
+    clock.advance(2000)
+    const rows = rowsOf(host)
+    expect(get(rows, 'Golpes')).toMatchObject({ me: '7', opp: '0' })
+    expect(get(rows, 'Velocidad máx.')).toMatchObject({ me: '0 u/s', opp: '0 u/s' })
+    expect(rowsOf(guest).find((r) => r.label === 'Goles')).toMatchObject({ me: '0', opp: '7' })
+  })
+
+  const ownGoalY = TABLE_H - 0.15 * TABLE_H // y del mazo del anfitrión al empezar
+
+  it('un disco apoyado y empujado por mi mazo cuenta un solo golpe (el gol rival no lo enmascara)', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    // El disco está entre mi mazo y mi portería; mi mazo baja y lo empuja hasta que marca el invitado.
+    start(host, clock, liveWorld({ x: TABLE_W / 2, y: ownGoalY + 55, vx: 0, vy: 0 }, { host: 0, guest: 6 }))
+    start(guest, clock)
+    host.aim = { x: TABLE_W / 2, y: TABLE_H }
+    clock.advance(3000)
+    expect(host.finish).toHaveBeenCalledTimes(1)
+    const rows = rowsOf(host)
+    expect(get(rows, 'Golpes').me).toBe('1')
+    expect(Number(get(rows, 'Velocidad máx.').me.replace(' u/s', ''))).toBeGreaterThan(100)
+  })
+
+  it('un disco que rebota en mi mazo parado no cuenta como golpe mío ni sube mi velocidad', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    host.pointer = false // el mazo no se mueve
+    // Entre el mazo y la portería, el disco sube, choca con el mazo parado y vuelve a mi portería.
+    start(host, clock, liveWorld({ x: TABLE_W / 2, y: ownGoalY + 80, vx: 0, vy: -900 }, { host: 0, guest: 6 }))
+    start(guest, clock)
+    clock.advance(3000)
+    expect(host.finish).toHaveBeenCalledTimes(1)
+    const rows = rowsOf(host)
+    expect(get(rows, 'Goles')).toMatchObject({ me: '0', opp: '7' })
+    expect(get(rows, 'Golpes').me).toBe('0')
+    expect(get(rows, 'Velocidad máx.').me).toBe('0 u/s')
+  })
+
+  it('cuenta un golpe del rival cada vez que me cede el disco, con la velocidad que trae', () => {
+    const clock = fakeClock()
+    const { pair, host, guest } = setup()
+    start(host, clock, liveWorld({ x: TABLE_W / 2, y: TABLE_H * 0.8, vx: 0, vy: 0 }, { host: 6, guest: 0 }))
+    start(guest, clock)
+    pair.inject('guest', guestSt(1, { x: 300, y: 200 }, { hseq: 1, own: 'host', p: { x: TABLE_W / 2, y: MID + 5, vx: 0, vy: 600 } }))
+    clock.advance(100)
+    // Gana el anfitrión (gol visto por el invitado): termina la partida.
+    pair.inject('guest', guestSt(2, { x: 300, y: 200 }, { hseq: 1, own: 'host', g: 1 }))
+    clock.advance(500)
+    expect(host.finish).toHaveBeenCalledTimes(1)
+    const rows = rowsOf(host)
+    expect(get(rows, 'Goles')).toMatchObject({ me: '7', opp: '0' })
+    expect(get(rows, 'Golpes').opp).toBe('1')
+    expect(get(rows, 'Velocidad máx.').opp).toBe('600 u/s')
+  })
+})
+

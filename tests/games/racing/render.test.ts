@@ -1,10 +1,12 @@
+import * as motion from '../../../src/ui/motion'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Avatar } from '../../../src/core/types'
 import { newCar, type Car } from '../../../src/games/racing/car'
 import { MAX_SPEED } from '../../../src/games/racing/config'
 import type { RcView } from '../../../src/games/racing/controller'
 import { newProgress } from '../../../src/games/racing/race'
-import { CAR_COLORS, SKID_COLOR, cameraFor, createRaceRenderer } from '../../../src/games/racing/render'
+import { CAR_COLORS, PARTICLE_COLORS, PARTICLE_MAX, SKID_COLOR, cameraFor, avoidBoxes, createRaceRenderer, offscreenArrow } from '../../../src/games/racing/render'
+import { surfaceAt, pointAt, type Surface, type Track } from '../../../src/games/racing/track'
 import { TRACKS } from '../../../src/games/racing/tracks'
 
 const track = TRACKS.indianapolis
@@ -252,5 +254,224 @@ describe('createRaceRenderer con Phaser simulado', () => {
     f.create()
     r.destroy()
     expect(f.destroy).toHaveBeenCalledWith(true)
+  })
+})
+
+describe('offscreenArrow', () => {
+  const cam = { x: 0, y: 0, zoom: 1 }
+  it('null con el objetivo dentro de la vista (también en el borde)', () => {
+    expect(offscreenArrow(cam, 800, 500, { x: 100, y: -50 })).toBeNull()
+    expect(offscreenArrow(cam, 800, 500, { x: 400, y: 250 })).toBeNull()
+    // El zoom cuenta: a 0,5 la vista abarca 1600 × 1000.
+    expect(offscreenArrow({ ...cam, zoom: 0.5 }, 800, 500, { x: 700, y: 400 })).toBeNull()
+  })
+
+  it('a la derecha: en el borde derecho, a media altura y apuntando a +x', () => {
+    const a = offscreenArrow(cam, 800, 500, { x: 2000, y: 0 })!
+    expect(a.x).toBeGreaterThan(740)
+    expect(a.x).toBeLessThan(800)
+    expect(a.y).toBeCloseTo(250)
+    expect(a.angle).toBeCloseTo(0)
+  })
+
+  it('arriba, a la izquierda y en diagonal: borde y ángulo hacia el objetivo', () => {
+    const up = offscreenArrow(cam, 800, 500, { x: 0, y: -3000 })!
+    expect(up.y).toBeLessThan(60)
+    expect(up.x).toBeCloseTo(400)
+    expect(up.angle).toBeCloseTo(-Math.PI / 2)
+    const left = offscreenArrow(cam, 800, 500, { x: -900, y: 0 })!
+    expect(left.x).toBeLessThan(60)
+    expect(Math.abs(left.angle)).toBeCloseTo(Math.PI)
+    const diag = offscreenArrow(cam, 800, 500, { x: 1000, y: 1000 })!
+    expect(diag.angle).toBeCloseTo(Math.PI / 4)
+    expect(diag.x).toBeLessThanOrEqual(800)
+    expect(diag.y).toBeLessThanOrEqual(500)
+    expect(diag.y).toBeGreaterThan(400)
+  })
+
+  it('la cámara descentrada desplaza la vista', () => {
+    expect(offscreenArrow({ x: 1000, y: 0, zoom: 1 }, 800, 500, { x: 1200, y: 0 })).toBeNull()
+    expect(offscreenArrow({ x: 1000, y: 0, zoom: 1 }, 800, 500, { x: 0, y: 0 })!.x).toBeLessThan(60)
+  })
+})
+
+describe('flecha al rival en el renderizador', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('se ve con el rival lejos (con la diferencia) y se oculta cuando está a la vista; destroy la quita', () => {
+    const f = fakePhaser()
+    const parent = document.createElement('div')
+    const r = createRaceRenderer(f.Phaser as never, parent, track)
+    f.create()
+    const arrow = parent.querySelector<HTMLElement>('.rc-arrow')!
+    expect(arrow.hidden).toBe(true)
+    r.draw(view({ gapMs: 1400 }, { x: 0, y: 0 }, { x: 4000, y: 0 }))
+    expect(arrow.hidden).toBe(false)
+    expect(arrow.querySelector('.rc-arrow-gap')!.textContent).toBe('+1,4 s')
+    r.draw(view({ gapMs: 1400 }, { x: 0, y: 0 }, { x: 60, y: 0 }))
+    expect(arrow.hidden).toBe(true)
+    r.draw(view({ gapMs: -800 }, { x: 0, y: 0 }, { x: -4000, y: 0 }))
+    expect(arrow.hidden).toBe(false)
+    expect(arrow.querySelector('.rc-arrow-gap')!.textContent).toBe('−0,8 s')
+    r.destroy()
+    expect(parent.querySelector('.rc-arrow')).toBeNull()
+  })
+
+  it('sin diferencia conocida, flecha sin texto; en la cuenta atrás no hay flecha', () => {
+    const f = fakePhaser()
+    const parent = document.createElement('div')
+    const r = createRaceRenderer(f.Phaser as never, parent, track)
+    f.create()
+    const arrow = parent.querySelector<HTMLElement>('.rc-arrow')!
+    r.draw(view({ gapMs: null }, { x: 0, y: 0 }, { x: 4000, y: 0 }))
+    expect(arrow.hidden).toBe(false)
+    expect(arrow.querySelector('.rc-arrow-gap')!.textContent).toBe('')
+    r.draw(view({ phase: 'countdown' }, { x: 0, y: 0 }, { x: 4000, y: 0 }))
+    expect(arrow.hidden).toBe(true)
+  })
+})
+
+describe('la flecha no pisa el HUD ni el minimapa', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  const rect = (x0: number, y0: number, x1: number, y1: number) =>
+    ({ left: x0, top: y0, right: x1, bottom: y1, width: x1 - x0, height: y1 - y0, x: x0, y: y0 }) as DOMRect
+
+  it('con el rival arriba a la izquierda o a la derecha, la caja de la flecha queda fuera de las dos cajas', () => {
+    const f = fakePhaser()
+    const box = document.createElement('div')
+    const parent = document.createElement('div')
+    const hud = document.createElement('div')
+    hud.className = 'rc-hud'
+    const mini = document.createElement('div')
+    mini.className = 'rc-minimap'
+    box.append(parent, hud, mini)
+    vi.spyOn(parent, 'getBoundingClientRect').mockReturnValue(rect(0, 0, 800, 500))
+    vi.spyOn(hud, 'getBoundingClientRect').mockReturnValue(rect(8, 8, 180, 120))
+    vi.spyOn(mini, 'getBoundingClientRect').mockReturnValue(rect(630, 8, 792, 110))
+    const r = createRaceRenderer(f.Phaser as never, parent, track)
+    f.create()
+    const arrow = parent.querySelector<HTMLElement>('.rc-arrow')!
+    for (const rx of [-4000, 4000, -900, 900, 0]) {
+      r.draw(view({}, { x: 0, y: 0 }, { x: rx, y: -3000 }))
+      expect(arrow.hidden).toBe(false)
+      const x = parseFloat(arrow.style.left)
+      const y = parseFloat(arrow.style.top)
+      for (const [x0, y0, x1, y1] of [[8, 8, 180, 120], [630, 8, 792, 110]]) {
+        const inside = x + 30 > x0! && x - 30 < x1! && y + 26 > y0! && y - 26 < y1!
+        expect(inside, `rival en x=${rx}: flecha en ${x},${y}`).toBe(false)
+      }
+    }
+  })
+
+  it('avoidBoxes deja igual lo que no choca y no se sale de la vista', () => {
+    expect(avoidBoxes({ x: 400, y: 30 }, [{ x0: 8, y0: 8, x1: 180, y1: 120 }], 800, 500)).toEqual({ x: 400, y: 30 })
+    const p = avoidBoxes({ x: 40, y: 30 }, [{ x0: 8, y0: 8, x1: 180, y1: 120 }], 800, 500)
+    expect(p.x).toBeGreaterThanOrEqual(30)
+    expect(p.y).toBeGreaterThanOrEqual(26)
+    expect(p.x >= 210 || p.y >= 146).toBe(true)
+  })
+})
+
+describe('partículas de las ruedas traseras', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  /** Colores de los círculos (partículas) pintados desde la última limpieza del gráfico. */
+  function dust(log: Call[]): number[] {
+    const out: number[] = []
+    log.forEach((c, i) => {
+      if (c[0] === 'fillCircle') out.push(log[i - 1]![1] as number)
+    })
+    return out
+  }
+  /** Un punto de la pista con ese suelo (en el centro, o fuera para la hierba). */
+  function spot(t: Track, surface: Surface): { x: number; y: number; angle: number } {
+    for (let s = 0; s < t.length; s += 25) {
+      const p = pointAt(t, s)
+      if (surfaceAt(t, p) === surface) return p
+    }
+    if (surface === 'grass') return { x: t.bounds.x0 - 500, y: t.bounds.y0 - 500, angle: 0 }
+    throw new Error(`sin ${surface}`)
+  }
+  /** Dibuja unos fotogramas derrapando sobre ese suelo; devuelve lo pintado en el último. */
+  function skidOn(t: Track, surface: Surface): number[] {
+    const f = fakePhaser()
+    const r = createRaceRenderer(f.Phaser as never, document.createElement('div'), t)
+    f.create()
+    const p = spot(t, surface)
+    const v = (i: number): RcView => {
+      const a = { ...newCar(t, 0), x: p.x + i * 6, y: p.y, angle: 0, vx: 400, skid: 0.9 }
+      const b = newCar(t, 1)
+      return { ...view(), track: t, me: { car: a, progress: newProgress(t, a), name: 'Ana', side: 'host' }, rivals: [{ car: { ...b, skid: 0 }, progress: newProgress(t, b), name: 'Beto', side: 'guest' }] }
+    }
+    for (let i = 0; i < 6; i++) r.draw(v(i))
+    f.log.length = 0
+    r.draw(v(7))
+    return dust(f.log)
+  }
+
+  it.each([
+    ['asphalt', TRACKS.indianapolis],
+    ['dirt', TRACKS.amorebieta],
+    ['snow', TRACKS.rovaniemi],
+    ['ice', TRACKS.rovaniemi],
+  ] as const)('color según el suelo: %s', (surface, t) => {
+    const colors = skidOn(t, surface)
+    expect(colors.length).toBeGreaterThan(0)
+    for (const c of colors) expect(c).toBe(PARTICLE_COLORS[surface])
+  })
+
+  it('polvo marrón en tierra, blanco en nieve y hielo, gris claro en asfalto', () => {
+    expect(PARTICLE_COLORS.dirt).toBe(0x8b5a2b)
+    expect(PARTICLE_COLORS.snow).toBe(0xffffff)
+    expect(PARTICLE_COLORS.ice).toBe(0xffffff)
+    expect(PARTICLE_COLORS.asphalt).toBe(0xd1d5db)
+  })
+
+  it('sin derrape (skid ≤ 0,5) no salen partículas', () => {
+    const f = fakePhaser()
+    const r = createRaceRenderer(f.Phaser as never, document.createElement('div'), track)
+    f.create()
+    for (let i = 0; i < 10; i++) r.draw(view({}, { x: 100 + i * 10, y: 200, vx: 400, skid: 0.4 }, { skid: 0 }))
+    expect(dust(f.log)).toHaveLength(0)
+  })
+
+  it('con movimiento reducido no hay partículas (las marcas sí)', () => {
+    vi.spyOn(motion, 'prefersReducedMotion').mockReturnValue(true)
+    const f = fakePhaser()
+    const r = createRaceRenderer(f.Phaser as never, document.createElement('div'), track)
+    f.create()
+    for (let i = 0; i < 10; i++) r.draw(view({}, { x: 100 + i * 10, y: 200, vx: 400, skid: 0.9 }, { skid: 0 }))
+    expect(dust(f.log)).toHaveLength(0)
+    expect(f.log.some((c) => c[0] === 'lineStyle' && c[2] === SKID_COLOR)).toBe(true)
+  })
+
+  it('1000 fotogramas derrapando: como mucho 60 vivas por coche y no se crean más objetos de Phaser', () => {
+    const f = fakePhaser()
+    const r = createRaceRenderer(f.Phaser as never, document.createElement('div'), track)
+    f.create()
+    const created = f.images.length
+    let t = 0
+    vi.spyOn(performance, 'now').mockImplementation(() => t)
+    let maxLive = 0
+    for (let i = 0; i < 1000; i++) {
+      t += 4 // muy rápido: todas siguen vivas (500 ms de vida)
+      f.log.length = 0
+      // Los dos coches derrapan, así se prueba el tope de cada uno.
+      r.draw(view({}, { x: 100 + (i % 50) * 5, y: 200, vx: 400, skid: 0.9 }, { x: 800 + (i % 50) * 5, y: 600, vx: 400, skid: 0.9 }))
+      maxLive = Math.max(maxLive, dust(f.log).length)
+    }
+    // El tope se alcanza (hay más emisión que 60 en 500 ms) y no se pasa.
+    expect(maxLive).toBe(PARTICLE_MAX * 2)
+    expect(f.images.length).toBe(created)
   })
 })

@@ -70,6 +70,7 @@
 .rc-root .rc-gap[data-sign='behind'] { color: #fca5a5; }
 .rc-root .rc-gap[data-sign='ahead'] { color: #86efac; }
 .rc-root .rc-gap[hidden] { display: none; }
+.rc-root .rc-best { margin: 0; font-size: 0.78rem; font-weight: 700; color: var(--muted, #b4c4b8); font-variant-numeric: tabular-nums; }
 .rc-root .rc-names { list-style: none; margin: 2px 0 0; padding: 0; font-size: 0.8rem; }
 .rc-root .rc-name { display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
 .rc-root .rc-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 9rem; }
@@ -281,4 +282,29 @@
   .screen-match:has(.rc-root) .match-head { display: flex; justify-content: center; margin-bottom: 0.2rem; }
   .screen-match:has(.rc-root) .match-vs { flex-direction: row; gap: 0.75rem; }
   .screen-match:has(.rc-root) .match-vs .btn-leave { margin-top: 0; }
+}
+
+/* Flecha al rival fuera de la vista: en el borde, sin capturar toques. */
+.rc-root .rc-arrow {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  font-weight: 700;
+  font-size: 0.8rem;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+.rc-root .rc-arrow[hidden] { display: none; }
+.rc-root .rc-arrow-tip {
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 9px 0 9px 20px;
+  border-color: transparent transparent transparent #ef4444;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.8));
+  transform: rotate(var(--rc-arrow-angle, 0rad));
 }

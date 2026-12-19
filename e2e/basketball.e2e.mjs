@@ -132,6 +132,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const go = (page, hash) => page.evaluate((h) => (location.hash = h), hash)
 const text = (page, sel) => page.locator(sel).first().innerText()
 
+/** La pantalla de resultado muestra la tabla de estadísticas («Tú» / «Rival») con su primera fila. */
+async function expectStatsTable(page, firstLabel) {
+  await page.locator('.result-stats').waitFor({ timeout: 15_000 })
+  const heads = (await page.locator('.result-stats thead th').allInnerTexts()).map((t) => t.trim().toLowerCase())
+  if (!heads.includes('tú') || !heads.includes('rival')) throw new Error('cabeceras de estadísticas: ' + heads.join('|'))
+  const labels = (await page.locator('.result-stats tbody th').allInnerTexts()).map((t) => t.trim())
+  if (labels[0] !== firstLabel) throw new Error(`primera fila de estadísticas: «${labels[0]}» (se esperaba «${firstLabel}»)`)
+}
+
 /** Entra con el formulario de prueba y, si es la primera vez, crea el avatar. Termina en el menú. */
 async function signIn(page, email) {
   await page.goto(BASE + '#/menu')
@@ -360,6 +369,7 @@ async function playMatch(a, b, want, shots) {
   const tb = (await text(b, '.result-title')).toUpperCase()
   if (ta !== '¡HAS GANADO!') throw new Error('título de A: ' + ta)
   if (tb !== 'HAS PERDIDO') throw new Error('título de B: ' + tb)
+  for (const p of [a, b]) await expectStatsTable(p, 'Puntos')
   // El ELO se aplica al acabar: el delta deja de estar pendiente y sube para A, baja para B.
   for (const [p, sign] of [[a, '+'], [b, '-']]) {
     await p.waitForFunction(() => document.querySelector('.result-player.is-me .result-delta:not(.is-pending)'), null, { timeout: 15_000 })

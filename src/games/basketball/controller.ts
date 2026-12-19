@@ -14,6 +14,7 @@ import {
   TICK_HZ,
 } from './config'
 import { createInputReader } from './input'
+import { createBcStats } from './stats'
 import {
   CARRY_DIST,
   checkReset,
@@ -37,7 +38,16 @@ import { BLOCK_REACH, BLOCK_WINDOW_MS, advanceShot, blockShot } from './shot'
 
 export { createInputReader }
 
-export type BcView = { world: World; mySide: Side; waiting: boolean; transport: 'p2p' | 'relay' | 'store'; rttMs: number | null; canBlock: boolean }
+export type BcView = {
+  world: World
+  mySide: Side
+  waiting: boolean
+  transport: 'p2p' | 'relay' | 'store'
+  rttMs: number | null
+  canBlock: boolean
+  /** Última canasta vista en esta sesión (`n` crece con cada una); null hasta la primera. Solo para el «+2/+3». */
+  lastBasket?: { n: number; by: Side; points: 2 | 3 } | null
+}
 
 export type Clock = { now(): number; every(ms: number, fn: () => void): () => void }
 
@@ -193,6 +203,13 @@ export function startBasketball(
   let path: { t: number; x: number; y: number }[] = []
   /** Cuándo tomó mi jugador el balón siendo yo el dueño: un grab del rival que llega dentro de la latencia tocó antes. */
   let ownTouchAt: number | null = null
+  /** Estadísticas locales (empiezan de cero al recargar). */
+  const stats = createBcStats(me)
+  /** Tiros ya contados (`lado:n`): un st repetido o un tiro corregido no cuenta dos veces. */
+  const shotsCounted = new Set<string>()
+  /** Mayor marcador visto (null = aún no fiable) y última canasta vista. */
+  let bestScore: Record<Side, number> | null = null
+  let lastBasket: { n: number; by: Side; points: 2 | 3 } | null = null
   let frames = 0
   let acc = 0
   let last = clock.now()
@@ -234,10 +251,40 @@ export function startBasketball(
   const active = () => isReady && !hidden
   const waiting = () => lastHeard === null || clock.now() - lastHeard >= SILENCE_MS
 
+  const countShot = (by: Side, n: number) => {
+    const k = `${by}:${n}`
+    if (shotsCounted.has(k)) return
+    shotsCounted.add(k)
+    stats.shot(by)
+  }
+  /**
+   * Canastas por cambio de marcador, para el «+2/+3» y las estadísticas. Solo cuando el marcador es
+   * fiable: el anfitrión lo lleva él; el invitado lo adopta con el primer st del anfitrión (al
+   * recargar a mitad de partida salta de 0 a N, y eso no es una canasta). Hasta entonces no se
+   * compara; el primer marcador fiable es la referencia. Se compara con el mayor visto, para que
+   * un marcador que baja y vuelve a subir (invitado antes de la confirmación) no cuente dos veces.
+   */
+  function trackScore(score: Record<Side, number>) {
+    if (!(isHost || rivalKnown)) return
+    if (bestScore) {
+      const up = (['host', 'guest'] as const).filter((side) => score[side] > bestScore![side])
+      // Si suben los dos en un mismo fotograma, o no es una canasta de 2 o 3, no se atribuye a nadie.
+      if (up.length === 1) {
+        const by = up[0]
+        const d = score[by] - bestScore[by]
+        if (d === 2 || d === 3) {
+          stats.basket(by, d)
+          lastBasket = { n: (lastBasket?.n ?? 0) + 1, by, points: d }
+        }
+      }
+      bestScore = { host: Math.max(bestScore.host, score.host), guest: Math.max(bestScore.guest, score.guest) }
+    } else bestScore = { ...score }
+  }
   const finishOnce = (w: Pick<World, 'over' | 'score'>) => {
     if (finished || !w.over) return
     finished = true
-    session.finish({ winner: w.over === me ? 'me' : 'opponent', score: `${w.score.host}-${w.score.guest}` })
+    trackScore(w.score)
+    session.finish({ winner: w.over === me ? 'me' : 'opponent', score: `${w.score.host}-${w.score.guest}`, stats: stats.rows(w.score) })
   }
   const send = (data: unknown) => {
     if (!stopped) net.send(data)
@@ -395,6 +442,7 @@ export function startBasketball(
         buzzerLate = true
         return
       }
+      countShot(rival, s.n)
       const cur = world.shot && world.shot.by === s.by && world.shot.n === s.n ? world.shot.t : 0
       const sh: ShotInFlight = { ...s, from: { ...s.from }, t: Math.max(cur, s.t + latencyMs()) }
       // Si el rival ya ha tirado, su pausa ha terminado: la mía también (si no, el vuelo no avanzaría).
@@ -510,6 +558,7 @@ export function startBasketball(
     if (world.shot && world.shot.by === me && prev.shot?.n !== world.shot.n) {
       // Acabo de soltar: el tiro (decidido ya) sale en el acto.
       myShot = { n: world.shot.n, at: now }
+      countShot(me, world.shot.n)
       touched = authority
     }
     if (block && !authority) {
@@ -714,7 +763,9 @@ export function startBasketball(
       }
     }
     const rttMs = rtt === null ? null : Math.round(rtt)
-    onFrame({ world: frameWorld(now), mySide: me, waiting: waiting(), transport: transport(), rttMs, canBlock: canBlock() })
+    const shown = frameWorld(now)
+    trackScore(shown.score)
+    onFrame({ world: shown, mySide: me, waiting: waiting(), transport: transport(), rttMs, canBlock: canBlock(), lastBasket })
     role.afterFrame()
   })
   cancels.push(cancelTick)

@@ -149,6 +149,24 @@ describe('módulo de las carreras', () => {
     expect(q(container, '.rc-gap').textContent).toBe('−0,8 s')
   })
 
+  it('el HUD muestra mejor y última vuelta («—» hasta la primera)', () => {
+    const { container } = setup('host')
+    ctl.onFrame!(view())
+    expect(q(container, '.rc-best').textContent).toBe('Mejor — · Última —')
+    const v = view({ phase: 'finished' })
+    const L = v.track.length
+    const at = (ms0: number, ms1: number) => (k: number) => ms0 + ((k * 50) / L) * (ms1 - ms0)
+    // Dos vueltas de 31,2 s y 32,0 s con salida a 1 s.
+    const tr: number[] = []
+    for (let k = 0; k * 50 <= 2 * L + 50; k++) {
+      const d = k * 50
+      tr.push(d <= L ? at(1000, 32_200)(k) : 32_200 + ((d - L) / L) * 32_000)
+    }
+    v.me.progress = { ...v.me.progress, lap: 2, trace: tr }
+    ctl.onFrame!(v)
+    expect(q(container, '.rc-best').textContent).toMatch(/^Mejor 0:3[01]\.\d · Última 0:3[12]\.\d$/)
+  })
+
   it('la vuelta no pasa de la última al terminar', () => {
     const { container } = setup('host')
     const v = view({ phase: 'finished' })

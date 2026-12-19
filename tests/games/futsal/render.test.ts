@@ -12,6 +12,9 @@ import {
   defaultAvatar,
   keeperAvatar,
   sceneLayout,
+  shotArrow,
+  GOAL_TEXT_MS,
+  TRAIL_MAX,
 } from '../../../src/games/futsal/render'
 import { SCREEN_H, SCREEN_W, worldToScreen } from '../../../src/games/futsal/screen'
 import type { Side } from '../../../src/games/futsal/types'
@@ -114,7 +117,10 @@ function fakeGraphics(log: Call[]) {
   return chain
 }
 type FakeImage = { id: string; key: string; x: number; y: number; depth: number; alpha: number; rotation: number; originY: number; displayHeight: number }
+type FakeText = { text: string; visible: boolean; alpha: number; scale: number; color: string; depth: number }
 function fakePhaser() {
+  const texts: FakeText[] = []
+  let graphicsCount = 0
   const textures: string[] = []
   const images: FakeImage[] = []
   const log: Call[] = []
@@ -122,7 +128,25 @@ function fakePhaser() {
   const destroy = vi.fn()
   const scene = {
     add: {
-      graphics: () => fakeGraphics(log),
+      graphics: () => {
+        graphicsCount++
+        return fakeGraphics(log)
+      },
+      text: (_x: number, _y: number, text: string, style: { color?: string }) => {
+        const t: FakeText = { text, visible: true, alpha: 1, scale: 1, color: style?.color ?? '', depth: 0 }
+        const api = {
+          setOrigin() { return api },
+          setPosition() { return api },
+          setDepth(d: number) { t.depth = d; return api },
+          setVisible(v: boolean) { t.visible = v; return api },
+          setAlpha(a: number) { t.alpha = a; return api },
+          setScale(k: number) { t.scale = k; return api },
+          setColor(c: string) { t.color = c; return api },
+          setText(x: string) { t.text = x; return api },
+        }
+        texts.push(t)
+        return api
+      },
       image: (x: number, y: number, key: string) => {
         const im: FakeImage = { id: key.replace(/-stand$/, ''), key, x, y, depth: 0, alpha: 1, rotation: 0, originY: 0.5, displayHeight: 0 }
         const api = {
@@ -146,7 +170,7 @@ function fakePhaser() {
     Scale: { FIT: 1, CENTER_BOTH: 1 },
     Game: vi.fn(function (this: unknown, c: typeof config) { config = c; return { destroy } }),
   }
-  return { Phaser, textures, images, log, scene, destroy, create: () => config!.scene.create.call(scene), config: () => config! }
+  return { Phaser, textures, images, texts, graphics: () => graphicsCount, log, scene, destroy, create: () => config!.scene.create.call(scene), config: () => config! }
 }
 
 describe('createPitchRenderer con Phaser simulado', () => {
@@ -235,6 +259,109 @@ describe('createPitchRenderer con Phaser simulado', () => {
     now.mockReturnValue(2016)
     r.draw(view('host', (w) => { w.players.host = { ...w.players.host, y: 560, charging: false }; w.owner = null }))
     expect(mine().key).toBe('fs-avatar-mine-kick')
+  })
+
+  const fills = (f: ReturnType<typeof fakePhaser>) => f.log.filter((c) => c[0] === 'fillPoints')
+  const charging = (side: Side, charge: number, ch = true) =>
+    view(side, (w) => {
+      w.players[side] = { ...w.players[side], charging: ch, charge }
+      w.owner = side
+    })
+
+  it('cargando el chute dibuja una flecha cuya longitud crece con la carga; sin carga no hay flecha', () => {
+    const f = fakePhaser()
+    const r = createPitchRenderer(f.Phaser as never, document.createElement('div'), 'host', undefined, { mine: null, rival: null })
+    f.create()
+    r.draw(charging('host', 0))
+    expect(fills(f)).toHaveLength(0)
+    const reach = (charge: number) => {
+      f.log.length = 0
+      r.draw(charging('host', charge))
+      const pts = fills(f)[0][1] as { x: number; y: number }[]
+      return Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x))
+    }
+    const short = reach(0.2)
+    const long = reach(1)
+    expect(long).toBeGreaterThan(short + 40)
+    // El rival cargando no dibuja mi flecha.
+    f.log.length = 0
+    r.draw(charging('guest', 1))
+    expect(fills(f)).toHaveLength(0)
+  })
+
+  it('shotArrow apunta hacia donde encara en pantalla y es nula sin carga', () => {
+    expect(shotArrow({ x: 100, y: 100 }, { x: 1, y: 0 }, 0)).toBeNull()
+    const a = shotArrow({ x: 100, y: 100 }, { x: 1, y: 0 }, 0.5)!
+    expect(Math.min(...a.map((p) => p.x))).toBeGreaterThan(100)
+    expect(Math.max(...a.map((p) => p.x))).toBeGreaterThan(Math.min(...a.map((p) => p.x)) + 30)
+    const up = shotArrow({ x: 100, y: 100 }, { x: 0, y: -1 }, 0.5)!
+    expect(Math.max(...up.map((p) => p.y))).toBeLessThan(100)
+  })
+
+  const goal = (n: number, by: Side): FsView => ({ ...view('host'), lastGoal: { n, by } })
+
+  it('«¡GOL!» aparece al cambiar lastGoal y desaparece tras su duración', () => {
+    const f = fakePhaser()
+    const r = createPitchRenderer(f.Phaser as never, document.createElement('div'), 'host', undefined, { mine: null, rival: null })
+    f.create()
+    const now = vi.spyOn(performance, 'now')
+    const label = () => f.texts.find((t) => t.text === '¡GOL!')!
+    now.mockReturnValue(0)
+    r.draw(view('host'))
+    expect(label().visible).toBe(false)
+    r.draw(goal(1, 'host'))
+    expect(label().visible).toBe(true)
+    now.mockReturnValue(GOAL_TEXT_MS - 50)
+    r.draw(goal(1, 'host'))
+    expect(label().visible).toBe(true)
+    now.mockReturnValue(GOAL_TEXT_MS + 50)
+    r.draw(goal(1, 'host'))
+    expect(label().visible).toBe(false)
+    // Un gol del rival vuelve a mostrarlo, con otro color.
+    const mine = label().color
+    now.mockReturnValue(5000)
+    r.draw(goal(2, 'guest'))
+    expect(label().visible).toBe(true)
+    expect(label().color).not.toBe(mine)
+  })
+
+  it('con movimiento reducido el rótulo no se anima (sin escala ni fundido) pero se ve', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    const f = fakePhaser()
+    const r = createPitchRenderer(f.Phaser as never, document.createElement('div'), 'host', undefined, { mine: null, rival: null })
+    f.create()
+    const now = vi.spyOn(performance, 'now')
+    const label = () => f.texts.find((t) => t.text === '¡GOL!')!
+    now.mockReturnValue(0)
+    r.draw(view('host'))
+    for (const t of [10, 300, GOAL_TEXT_MS - 100]) {
+      now.mockReturnValue(t)
+      r.draw(goal(1, 'host'))
+      expect(label()).toMatchObject({ visible: true, scale: 1, alpha: 1 })
+    }
+    vi.unstubAllGlobals()
+  })
+
+  it('con el balón rápido deja una estela de ≤ TRAIL_MAX puntos y no acumula objetos en 1000 frames', () => {
+    const f = fakePhaser()
+    const r = createPitchRenderer(f.Phaser as never, document.createElement('div'), 'host', undefined, { mine: null, rival: null })
+    f.create()
+    const now = vi.spyOn(performance, 'now')
+    const before = f.graphics()
+    const imgs = f.images.length
+    let maxTrail = 0
+    for (let i = 0; i < 1000; i++) {
+      now.mockReturnValue(i * 16)
+      f.log.length = 0
+      r.draw(view('host', (w) => { w.ball = { x: 300, y: 900 - (i % 700), vx: 0, vy: -900 }; w.owner = null }))
+      maxTrail = Math.max(maxTrail, f.log.filter((c) => c[0] === 'lineBetween').length + 1)
+    }
+    expect(f.graphics()).toBe(before)
+    expect(f.images).toHaveLength(imgs)
+    expect(f.texts.length).toBeLessThanOrEqual(1)
+    expect(TRAIL_MAX).toBeLessThanOrEqual(12)
+    expect(maxTrail).toBeGreaterThan(5)
+    expect(maxTrail).toBeLessThanOrEqual(TRAIL_MAX)
   })
 
   it('destroy() destruye el juego', () => {

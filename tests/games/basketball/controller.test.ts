@@ -522,9 +522,9 @@ describe('startBasketball: final', () => {
     shoot(host, clock)
     clock.advance(3000)
     expect(host.finish).toHaveBeenCalledTimes(1)
-    expect(host.finish).toHaveBeenCalledWith({ winner: 'me', score: '22-0' })
+    expect(host.finish).toHaveBeenCalledWith(expect.objectContaining({ winner: 'me', score: '22-0' }))
     expect(guest.finish).toHaveBeenCalledTimes(1)
-    expect(guest.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '22-0' })
+    expect(guest.finish).toHaveBeenCalledWith(expect.objectContaining({ winner: 'opponent', score: '22-0' }))
     expect(sessionStorage.getItem(SCORE_KEY)).toBeNull()
     expect(sessionStorage.getItem(LIVE_KEY)).toBeNull()
   })
@@ -547,8 +547,8 @@ describe('startBasketball: final', () => {
     expect(host.finish).not.toHaveBeenCalled()
     shoot(host, clock)
     clock.advance(2000)
-    expect(host.finish).toHaveBeenCalledWith({ winner: 'me', score: '6-4' })
-    expect(guest.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '6-4' })
+    expect(host.finish).toHaveBeenCalledWith(expect.objectContaining({ winner: 'me', score: '6-4' }))
+    expect(guest.finish).toHaveBeenCalledWith(expect.objectContaining({ winner: 'opponent', score: '6-4' }))
   })
 
   it('canasta de oro del invitado: la cuenta el anfitrión y termina', () => {
@@ -566,8 +566,8 @@ describe('startBasketball: final', () => {
     clock.advance(800)
     shoot(guest, clock)
     clock.advance(2000)
-    expect(host.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '4-6' })
-    expect(guest.finish).toHaveBeenCalledWith({ winner: 'me', score: '4-6' })
+    expect(host.finish).toHaveBeenCalledWith(expect.objectContaining({ winner: 'opponent', score: '4-6' }))
+    expect(guest.finish).toHaveBeenCalledWith(expect.objectContaining({ winner: 'me', score: '4-6' }))
   })
 
   /** Anfitrión 2-0; el invitado tira un triple bueno desde (440, 350) a los 1000 ms (suelta ≈ 1500 ms). */
@@ -597,8 +597,8 @@ describe('startBasketball: final', () => {
       expect(shotOk).toBe(true)
       // Cuando el invitado suelta, su marcador aún muestra tiempo.
       expect(host.finish).toHaveBeenCalledTimes(1)
-      expect(host.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '2-3' })
-      expect(guest.finish).toHaveBeenCalledWith({ winner: 'me', score: '2-3' })
+      expect(host.finish).toHaveBeenCalledWith(expect.objectContaining({ winner: 'opponent', score: '2-3' }))
+      expect(guest.finish).toHaveBeenCalledWith(expect.objectContaining({ winner: 'me', score: '2-3' }))
     },
   )
 
@@ -607,8 +607,8 @@ describe('startBasketball: final', () => {
     (clockMs) => {
       const { host, guest } = buzzer(clockMs)
       expect(host.finish).toHaveBeenCalledTimes(1)
-      expect(host.finish).toHaveBeenCalledWith({ winner: 'me', score: '2-0' })
-      expect(guest.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '2-0' })
+      expect(host.finish).toHaveBeenCalledWith(expect.objectContaining({ winner: 'me', score: '2-0' }))
+      expect(guest.finish).toHaveBeenCalledWith(expect.objectContaining({ winner: 'opponent', score: '2-0' }))
       expect(maxScore(host, 'guest')).toBe(0)
     },
   )
@@ -630,7 +630,7 @@ describe('startBasketball: final', () => {
     shoot(host, clock, 550)
     clock.advance(3000)
     expect(host.views.some((v) => v.world.shot !== null)).toBe(false)
-    expect(host.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '0-2' })
+    expect(host.finish).toHaveBeenCalledWith(expect.objectContaining({ winner: 'opponent', score: '0-2' }))
   })
 
   it('el invitado no puede terminar la partida ni cambiar el reloj por su cuenta', () => {
@@ -831,5 +831,85 @@ describe('startBasketball: prueba larga', () => {
     expect(guest.last().world.score).toEqual(hs)
     expect(host.last().world.ball.x).toBeGreaterThanOrEqual(0)
     expect(host.last().world.ball.x).toBeLessThanOrEqual(COURT_W)
+  })
+})
+
+describe('startBasketball: estadísticas y «+2/+3»', () => {
+  const rowOf = (r: MatchResult | undefined, label: string) => r!.stats!.rows.find((x) => x.label === label)!
+  const lastResult = (s: SideSetup) => s.finish.mock.calls.at(-1)?.[0]
+  const lastBasketSeen = (s: SideSetup) => s.views.map((v) => v.lastBasket ?? null)
+
+  it('finish lleva Puntos, Tiros, Acierto y Triples; un triple de 19 a 22 cuenta 1 tiro, 100 % y 1 triple', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    start(host, clock, tripleWorld(19))
+    start(guest, clock, tripleWorld(19))
+    clock.advance(1000)
+    shoot(host, clock)
+    clock.advance(3000)
+    const r = lastResult(host)
+    expect(r!.stats!.rows.map((x) => x.label)).toEqual(['Puntos', 'Tiros', 'Acierto', 'Triples'])
+    expect(rowOf(r, 'Puntos')).toMatchObject({ me: '22', opp: '0' })
+    expect(rowOf(r, 'Tiros')).toMatchObject({ me: '1', opp: '0' })
+    expect(rowOf(r, 'Acierto')).toMatchObject({ me: '100 %', opp: '—' })
+    expect(rowOf(r, 'Triples')).toMatchObject({ me: '1', opp: '0' })
+    // El invitado ve el mismo tiro del rival, desde su perspectiva.
+    const g = lastResult(guest)
+    expect(rowOf(g, 'Puntos')).toMatchObject({ me: '0', opp: '22' })
+    expect(rowOf(g, 'Tiros')).toMatchObject({ me: '0', opp: '1' })
+    expect(rowOf(g, 'Triples')).toMatchObject({ me: '0', opp: '1' })
+  })
+
+  it('tras recargar a mitad de partida (12-9) las estadísticas empiezan de cero y son coherentes', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    const w = () =>
+      liveWorld((w) => {
+        w.clockMs = 500
+        w.score = { host: 12, guest: 9 }
+        place(w, 'guest', 300, 600)
+      })
+    start(host, clock, w())
+    start(guest, clock, w())
+    clock.advance(3000)
+    const r = lastResult(host)
+    expect(rowOf(r, 'Puntos')).toMatchObject({ me: '12', opp: '9' })
+    expect(rowOf(r, 'Tiros')).toMatchObject({ me: '0', opp: '0' })
+    expect(rowOf(r, 'Acierto')).toMatchObject({ me: '—', opp: '—' })
+    expect(rowOf(r, 'Triples')).toMatchObject({ me: '0', opp: '0' })
+    expect(host.views.every((v) => (v.lastBasket ?? null) === null)).toBe(true)
+  })
+
+  it('lastBasket sube con un triple (3) y lo ven los dos lados', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    start(host, clock, tripleWorld())
+    start(guest, clock, tripleWorld())
+    clock.advance(1000)
+    shoot(host, clock)
+    clock.advance(3000)
+    expect(host.last().lastBasket).toEqual({ n: 1, by: 'host', points: 3 })
+    expect(guest.last().lastBasket).toEqual({ n: 1, by: 'host', points: 3 })
+  })
+
+  it('un invitado que recarga a mitad de partida (3-0) no ve un «+N» falso, pero sí una canasta real después', () => {
+    const clock = fakeClock()
+    const { pair, host, guest } = setup()
+    start(guest, clock, liveWorld((w) => place(w, 'guest', 300, 600)))
+    clock.advance(100) // primeros fotogramas, aún sin saber nada del anfitrión (0-0 local)
+    const hst = (seq: number, score: Record<Side, number>) => ({
+      t: 'st', seq, pl: { ...initialWorld().players.host, x: 440, y: 200 }, hseq: 0, own: 'host', ko: 0,
+      epoch: 'e1', score, clock: 60_000, golden: false, pause: 0, over: null,
+    })
+    // Primer st del anfitrión con el marcador real, tras recargar: salta de 0-0 a 3-0 (parece una canasta).
+    pair.inject('host', hst(1, { host: 3, guest: 0 }))
+    clock.advance(500)
+    expect(guest.last().world.score).toEqual({ host: 3, guest: 0 })
+    expect(lastBasketSeen(guest).every((b) => b === null)).toBe(true)
+    // Una canasta real después (el anfitrión informa 5-0) sí se levanta, con su autor y sus puntos.
+    pair.inject('host', hst(2, { host: 5, guest: 0 }))
+    clock.advance(200)
+    expect(guest.last().lastBasket).toEqual({ n: 1, by: 'host', points: 2 })
+    void host
   })
 })

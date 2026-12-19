@@ -1,8 +1,9 @@
 import type { MatchSession } from '../../core/contracts'
-import { START_PAUSE_MS, TABLE_H, TABLE_W, TICK_HZ, winGoals } from './config'
+import { MALLET_R, PUCK_R, START_PAUSE_MS, TABLE_H, TABLE_W, TICK_HZ, winGoals } from './config'
 import { createTrack, RIVAL_DELAY_MS } from './interp'
 import { clampToHalf, drift, initialWorld, step, type Body, type Side, type Vec, type World } from './physics'
 import { parseMsg, stWire, type AhMsg, type StMsg } from './protocol'
+import { createAhStats } from './stats'
 
 export type View = {
   world: World
@@ -39,6 +40,10 @@ const RTT_ALPHA = 0.2
 const MAX_LATENCY_MS = 250
 /** El disco del otro se dibuja corrigiendo el error poco a poco; si es mayor, de golpe. */
 const SMOOTH = 0.25
+/** Distancia de contacto disco-mazo (con un pequeño margen) para contar un golpe. */
+const HIT_DIST = PUCK_R + MALLET_R + 1
+/** Velocidad mínima (u/s) del mazo hacia el disco para que el contacto cuente como golpe. */
+const HIT_MIN_SPEED = 30
 const SNAP_ERR = 80
 
 // sessionStorage puede no existir o fallar (modo privado): entonces se sigue sin él.
@@ -138,6 +143,24 @@ export function startAirHockey(
   /** Último mensaje del rival; null mientras no ha llegado ninguno (el rival no está listo). */
   let lastHeard: number | null = null
   const cancels: (() => void)[] = []
+  // Estadísticas locales: solo cuento los golpes que simulo yo (el disco es mío), así ni un
+  // traspaso ni una recarga cuentan dos veces; tras recargar empiezan de cero.
+  const stats = createAhStats(me)
+  const touching: Record<Side, boolean> = { host: false, guest: false }
+  const countHits = () => {
+    const p = world.puck
+    for (const side of ['host', 'guest'] as const) {
+      const m = world.mallets[side]
+      const dx = p.x - m.x
+      const dy = p.y - m.y
+      const d = Math.hypot(dx, dy)
+      const near = d <= HIT_DIST
+      // Golpe solo si el mazo avanza hacia el disco: un disco que rebota en un mazo parado no es suyo.
+      const toward = d > 0 && (m.vx * dx + m.vy * dy) / d > HIT_MIN_SPEED
+      if (near && !touching[side] && toward) stats.hit(side, Math.hypot(p.vx, p.vy))
+      touching[side] = near
+    }
+  }
 
   // ---- mundo local ----
   let world: World = opts?.world ? structuredClone(opts.world) : initialWorld()
@@ -193,7 +216,7 @@ export function startAirHockey(
   const finishOnce = (w: Pick<World, 'over' | 'score'>) => {
     if (finished || !w.over) return
     finished = true
-    session.finish({ winner: w.over === me ? 'me' : 'opponent', score: `${w.score.host}-${w.score.guest}` })
+    session.finish({ winner: w.over === me ? 'me' : 'opponent', score: `${w.score.host}-${w.score.guest}`, stats: stats.rows(w.score) })
   }
   const send = (data: unknown) => {
     if (!stopped) net.send(data)
@@ -275,8 +298,14 @@ export function startAirHockey(
       return
     }
     const r = step(world, t, DT)
-    if (r.goal) role.onOwnGoal(r.world, r.goal)
-    else world = r.world
+    if (r.goal) {
+      touching.host = false
+      touching.guest = false
+      role.onOwnGoal(r.world, r.goal)
+    } else {
+      world = r.world
+      if (world.pauseMs <= 0) countHits()
+    }
     if (!world.over && own === me && inRivalHalf(world.puck)) handOff()
   }
 
@@ -297,6 +326,12 @@ export function startAirHockey(
    * adelantarlo vuelve a la mitad rival, el siguiente paso lo devuelve.
    */
   function takeOver(p: Body, ageMs: number, shownBase: Vec) {
+    // El disco llega a mi mitad por un traspaso: cuento un golpe del rival con la velocidad que trae.
+    // No distingo si fue mi propio golpe rebotado en el fondo sin tocar el mazo rival; en ese caso cuenta igual.
+    const speed = Math.hypot(p.vx, p.vy)
+    if (speed > 0) stats.hit(rival, speed)
+    touching.host = false
+    touching.guest = false
     const ms = Math.min(MAX_TAKEOVER_MS, latencyMs() + ageMs)
     const puck = drift(p, ms / 1000, [world.mallets.host, world.mallets.guest])
     world = { ...world, puck, pauseMs: 0 }

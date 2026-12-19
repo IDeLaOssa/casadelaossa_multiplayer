@@ -5,7 +5,7 @@ import { raceLaps } from './config'
 import { startRacing, type RcView } from './controller'
 import { createMinimap } from './minimap'
 import { circuitOption } from './preview'
-import { formatRaceTime, raceScoreFits } from './race'
+import { bestLast, formatGap, formatRaceTime, lapTimes, raceScoreFits } from './race'
 import type { RaceRenderer } from './render'
 import { createRacePad } from './touch'
 import { resolveCircuit, trackById } from './tracks'
@@ -35,11 +35,7 @@ function setHidden(e: HTMLElement, hidden: boolean): void {
   if (e.hidden !== hidden) e.hidden = hidden
 }
 
-/** «+1,4 s» (voy detrás), «−0,8 s» (voy delante), «0,0 s». */
-export function formatGap(ms: number): string {
-  const sign = ms > 0 ? '+' : ms < 0 ? '−' : ''
-  return `${sign}${(Math.abs(ms) / 1000).toFixed(1).replace('.', ',')} s`
-}
+export { formatGap }
 
 export function mountRacing(container: HTMLElement, session: MatchSession): GameInstance {
   // Lo primero: pedir Phaser y la capa de dibujo, en paralelo con el montaje del DOM.
@@ -66,6 +62,7 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
   const pos = el('span', 'rc-pos', '1.º')
   const gap = el('span', 'rc-gap')
   gap.hidden = true
+  const best = el('p', 'rc-best', 'Mejor — · Última —')
   const row1 = el('div', 'rc-hud-row')
   row1.append(lap, time)
   const row2 = el('div', 'rc-hud-row')
@@ -86,7 +83,7 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
   names.append(nameEls[mySide]!, nameEls[rivalSide]!)
   // Sin aria-live: cambia a menudo y no debe interrumpir al lector de pantalla.
   const net = el('p', 'rc-net', '— ms')
-  hud.append(row1, row2, names, net)
+  hud.append(row1, row2, best, names, net)
 
   const minimap = createMinimap(track)
   const countdown = el('div', 'rc-countdown')
@@ -158,6 +155,8 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
     const p = v.me.progress
     setText(lap, `Vuelta ${Math.min(v.laps, p.lap + 1)}/${v.laps}`)
     setText(time, formatRaceTime(v.raceMs))
+    const bl = bestLast(lapTimes(p, v.track))
+    setText(best, bl ? `Mejor ${formatRaceTime(bl.best)} · Última ${formatRaceTime(bl.last)}` : 'Mejor — · Última —')
     const place = v.order.indexOf(v.me.side)
     setText(pos, `${place < 0 ? 1 : place + 1}.º`)
     const showGap = v.gapMs !== null && (v.phase === 'racing' || v.phase === 'finished' || v.phase === 'over')

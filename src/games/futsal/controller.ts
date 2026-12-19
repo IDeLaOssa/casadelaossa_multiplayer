@@ -9,6 +9,7 @@ import {
   NO_TOUCH_MS,
   PLAYER_R,
   PLAYER_SPEED,
+  SHOT_MIN,
   START_PAUSE_MS,
   STEAL_REACH,
   STUN_MS,
@@ -16,6 +17,7 @@ import {
   keeperY,
 } from './config'
 import { createInputReader } from './input'
+import { createFsStats } from './stats'
 import {
   CARRY_DIST,
   drift,
@@ -36,11 +38,21 @@ import { createGuestRole, createHostRole, type Role, type RoleContext } from './
 
 export { createInputReader }
 
-export type FsView = { world: World; mySide: Side; waiting: boolean; transport: 'p2p' | 'relay' | 'store'; rttMs: number | null }
+export type FsView = {
+  world: World
+  mySide: Side
+  waiting: boolean
+  transport: 'p2p' | 'relay' | 'store'
+  rttMs: number | null
+  /** Último gol visto en esta sesión (`n` crece con cada gol); null hasta el primero. Solo para el «¡GOL!». */
+  lastGoal?: { n: number; by: Side } | null
+}
 
 export type Clock = { now(): number; every(ms: number, fn: () => void): () => void }
 
 const DT = 1 / TICK_HZ
+/** Fracción de SHOT_MIN a partir de la cual un balón que sale de un pie cuenta como chute (el rebote o el roce no). */
+const SHOT_SEEN = 0.8
 const TICK_MS = 1000 / TICK_HZ
 const MID = FIELD_H / 2
 /** Si el bucle se retrasa, como mucho tantos pasos fijos por tick; el resto se descarta. */
@@ -181,6 +193,11 @@ export function startFutsal(
   let ownTouchAt: number | null = null
   /** Gol que vi en mi estimación con un grab pendiente: cuenta si el dueño acepta el grab. */
   let pendingGoal: { next: World; scorer: Side } | null = null
+  /** Estadísticas locales (empiezan de cero al recargar). */
+  const stats = createFsStats(me)
+  /** Marcador del fotograma anterior (null = aún no he dibujado) y último gol visto. */
+  let seenScore: Record<Side, number> | null = null
+  let lastGoal: { n: number; by: Side } | null = null
   let frames = 0
   let acc = 0
   let last = clock.now()
@@ -221,7 +238,7 @@ export function startFutsal(
   const finishOnce = (w: Pick<World, 'over' | 'score'>) => {
     if (finished || !w.over) return
     finished = true
-    session.finish({ winner: w.over === me ? 'me' : 'opponent', score: `${w.score.host}-${w.score.guest}` })
+    session.finish({ winner: w.over === me ? 'me' : 'opponent', score: `${w.score.host}-${w.score.guest}`, stats: stats.rows(w.score) })
   }
   const send = (data: unknown) => {
     if (!stopped) net.send(data)
@@ -427,6 +444,11 @@ export function startFutsal(
 
     const mp = world.players[me]
     const was = prev.players[me]
+    if (!world.over && prev.pauseMs <= 0) stats.hold(world.owner, DT * 1000)
+    // Chute propio: llevaba el balón cargando, ya no lo lleva ni carga, y sale con velocidad de chute.
+    if (was.charging && prev.owner === me && world.owner === null && !mp.charging && mp.state !== 'stunned' && Math.hypot(world.ball.vx, world.ball.vy) >= SHOT_MIN * SHOT_SEEN) {
+      stats.shot(me)
+    }
     if (mp.state === 'dribble') dribble = was.state === 'dribble' && dribble ? { ...dribble, to: now } : { from: now, to: now }
     if (mp.state === 'steal' && was.state !== 'steal' && world.owner === rival) {
       stealing = ++stealN
@@ -459,6 +481,10 @@ export function startFutsal(
       charging: pl.charge > 0,
     }
     const kx = clamp(msg.kx, FIELD_W / 2 - KEEPER_RANGE, FIELD_W / 2 + KEEPER_RANGE)
+    // Chute del rival: dejaba de cargar y su balón sale con velocidad de chute (no es un robo ni un descolocado).
+    if (world.players[rival].charging && !p.charging && p.state !== 'stunned' && msg.own === rival && msg.b && msg.hold !== true && Math.hypot(msg.b.vx, msg.b.vy) >= SHOT_MIN * SHOT_SEEN) {
+      stats.shot(rival)
+    }
     world = { ...world, players: { ...world.players, [rival]: p }, keepers: { ...world.keepers, [rival]: { x: kx, vx: 0 } } }
     rivalTrack.push(p, now)
     keeperTrack.push({ x: kx, y: keeperY(rival) }, now)
@@ -594,7 +620,19 @@ export function startFutsal(
         sendSteal()
       }
     }
-    onFrame({ world: frameWorld(now), mySide: me, waiting: waiting(), transport: transport(), rttMs: rtt === null ? null : Math.round(rtt) })
+    const shown = frameWorld(now)
+    // El marcador solo es fiable cuando lo manda la autoridad: el anfitrión lo lleva él; el invitado
+    // lo adopta con el primer st del anfitrión (al recargar a mitad de partida salta de 0 a N, y eso
+    // no es un gol). Hasta entonces no se compara; el primer marcador fiable es la referencia.
+    if (isHost || rivalKnown) {
+      if (seenScore) {
+        const up = (['host', 'guest'] as const).filter((side) => shown.score[side] > seenScore![side])
+        // Si suben los dos en un mismo fotograma no se atribuye a nadie (no hay rótulo).
+        if (up.length === 1) lastGoal = { n: (lastGoal?.n ?? 0) + 1, by: up[0] }
+      }
+      seenScore = { ...shown.score }
+    }
+    onFrame({ world: shown, lastGoal, mySide: me, waiting: waiting(), transport: transport(), rttMs: rtt === null ? null : Math.round(rtt) })
     role.afterFrame()
   })
   cancels.push(cancelTick)

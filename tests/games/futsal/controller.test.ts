@@ -807,7 +807,7 @@ describe('startFutsal: reloj, gol de oro y final', () => {
     clock.advance(100)
     expect(host.last().world).toMatchObject({ over: 'guest', score: { host: 1, guest: 2 } })
     expect(host.finish).toHaveBeenCalledTimes(1)
-    expect(host.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '1-2' })
+    expect(host.finish).toHaveBeenCalledWith(expect.objectContaining({ winner: 'opponent', score: '1-2' }))
   })
 
   it("final → finish({winner, score:'2-1'}) en los dos lados con el marcador del anfitrión primero", () => {
@@ -825,9 +825,9 @@ describe('startFutsal: reloj, gol de oro y final', () => {
     expect(guest.last().world.clockMs).toBeLessThan(500)
     clock.advance(2000)
     expect(host.finish).toHaveBeenCalledTimes(1)
-    expect(host.finish).toHaveBeenCalledWith({ winner: 'me', score: '2-1' })
+    expect(host.finish).toHaveBeenCalledWith(expect.objectContaining({ winner: 'me', score: '2-1' }))
     expect(guest.finish).toHaveBeenCalledTimes(1)
-    expect(guest.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '2-1' })
+    expect(guest.finish).toHaveBeenCalledWith(expect.objectContaining({ winner: 'opponent', score: '2-1' }))
     expect(sessionStorage.getItem(SCORE_KEY)).toBeNull()
     expect(sessionStorage.getItem(LIVE_KEY)).toBeNull()
   })
@@ -1030,5 +1030,106 @@ describe('startFutsal: prueba larga', () => {
     const t1 = host.last().world.tick
     clock.advance(500)
     expect(host.last().world.tick).toBeGreaterThan(t1)
+  })
+})
+
+describe('startFutsal: estadísticas y ¡GOL!', () => {
+  const rowOf = (r: MatchResult | undefined, label: string) => r!.stats!.rows.find((x) => x.label === label)!
+  const lastResult = (s: SideSetup) => s.finish.mock.calls.at(-1)?.[0]
+
+  it('finish lleva Goles, Tiros y Posesión; tras recargar (sin datos) no hay valores incoherentes', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    const w = () =>
+      liveWorld((w) => {
+        w.clockMs = 500
+        w.score = { host: 2, guest: 1 }
+        w.ball = { x: 100, y: 600, vx: 0, vy: 0 }
+      })
+    start(host, clock, w())
+    start(guest, clock, w())
+    clock.advance(3000)
+    const r = lastResult(host)
+    expect(r!.stats!.rows.map((x) => x.label)).toEqual(['Goles', 'Tiros', 'Posesión'])
+    expect(rowOf(r, 'Goles')).toMatchObject({ me: '2', opp: '1' })
+    // Un gol cuenta como tiro aunque no se haya visto el chute; sin posesión medida, «—».
+    expect(rowOf(r, 'Tiros')).toMatchObject({ me: '2', opp: '1' })
+    expect(rowOf(r, 'Posesión')).toMatchObject({ me: '—', opp: '—' })
+    expect(rowOf(lastResult(guest), 'Goles')).toMatchObject({ me: '1', opp: '2' })
+  })
+
+  it('cuenta mis tiros, los del rival y la posesión (que suma 100 %)', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    const w = () =>
+      liveWorld((w) => {
+        w.clockMs = 7000
+        w.score = { host: 0, guest: 1 }
+        place(w, 'host', 150, 900, { fx: 1, fy: 0 })
+        w.owner = 'host'
+        w.ball = { x: 150 + 34, y: 900, vx: 0, vy: 0 }
+        place(w, 'guest', 450, 300)
+      })
+    start(host, clock, w())
+    start(guest, clock, w())
+    clock.advance(2000)
+    host.keys.action1 = 1
+    clock.advance(1000 + 2 * TICK)
+    host.keys.action1 = 0
+    clock.advance(12000)
+    const h = lastResult(host)
+    const g = lastResult(guest)
+    expect(rowOf(h, 'Tiros')).toMatchObject({ me: '1', opp: '1' })
+    expect(rowOf(g, 'Tiros')).toMatchObject({ me: '1', opp: '1' })
+    for (const r of [h, g]) {
+      const p = rowOf(r, 'Posesión')
+      expect(parseInt(p.me) + parseInt(p.opp)).toBe(100)
+    }
+    expect(parseInt(rowOf(h, 'Posesión').me)).toBeGreaterThan(50)
+    expect(parseInt(rowOf(g, 'Posesión').opp)).toBeGreaterThan(50)
+  })
+
+  it('lastGoal aparece al marcar (en los dos lados) y no al cargar una partida con goles', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    const shotUp = () =>
+      liveWorld((w) => {
+        w.ball = { x: 230, y: 120, vx: 0, vy: -1200 }
+        place(w, 'host', 560, 940)
+        place(w, 'guest', 560, 300)
+        w.score = { host: 3, guest: 2 }
+      })
+    start(host, clock, shotUp())
+    start(guest, clock, shotUp())
+    clock.advance(500)
+    expect(host.views[0].lastGoal ?? null).toBeNull()
+    expect(guest.views[0].lastGoal ?? null).toBeNull()
+    clock.advance(2500)
+    expect(host.last().lastGoal).toEqual({ n: 1, by: 'host' })
+    expect(guest.last().lastGoal).toEqual({ n: 1, by: 'host' })
+  })
+
+  it('un invitado que recarga a mitad de partida (2-1) no ve un «¡GOL!» falso, pero sí uno real después', () => {
+    const clock = fakeClock()
+    const { pair, host, guest } = setup()
+    const shotUp = () =>
+      liveWorld((w) => {
+        w.ball = { x: 230, y: 120, vx: 0, vy: -1200 }
+        place(w, 'host', 560, 940)
+        place(w, 'guest', 560, 300)
+        w.ball = { x: 100, y: 600, vx: 0, vy: 0 }
+      })
+    start(guest, clock, shotUp())
+    clock.advance(100) // primeros fotogramas, aún sin saber nada del anfitrión (0-0 local)
+    // Primer st del anfitrión con el marcador real, tras recargar.
+    pair.inject('host', { t: 'st', seq: 1, pl: { ...guestPl, x: 300, y: 800, fy: -1 }, kx: 300, hseq: 0, own: 'host', ko: 0, epoch: 'e1', score: { host: 2, guest: 1 }, clock: 60_000, golden: false, pause: 0, over: null })
+    clock.advance(500)
+    expect(guest.last().world.score).toEqual({ host: 2, guest: 1 })
+    for (const v of guest.views) expect(v.lastGoal ?? null).toBeNull()
+    // Un gol real después (el anfitrión informa 3-1) sí lo levanta, con su autor.
+    pair.inject('host', { t: 'st', seq: 2, pl: { ...guestPl, x: 300, y: 800, fy: -1 }, kx: 300, hseq: 0, own: 'host', ko: 0, epoch: 'e1', score: { host: 3, guest: 1 }, clock: 59_000, golden: false, pause: 0, over: null })
+    clock.advance(200)
+    expect(guest.last().lastGoal).toEqual({ n: 1, by: 'host' })
+    void host
   })
 })

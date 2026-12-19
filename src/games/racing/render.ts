@@ -10,11 +10,13 @@
  */
 import type * as PhaserNS from 'phaser'
 import type { Avatar } from '../../core/types'
+import { prefersReducedMotion } from '../../ui/motion'
 import { avatarCanvas, defaultAvatar, type Team } from '../court/avatars'
 import { cameraFor, type Camera } from './camera'
 import type { Car } from './car'
 import type { RcView } from './controller'
-import type { Track } from './track'
+import { formatGap } from './race'
+import { project, surfaceAt, type Surface, type Track } from './track'
 import { drawTrackArt, PALETTES } from './track-art'
 
 export { cameraFor }
@@ -38,8 +40,65 @@ const SKID_MAX = 500
 /** Suavizado de la cámara (1/s): cuanto más alto, más pegada al objetivo. */
 const CAM_RATE = 6
 
+/** Partículas de las ruedas traseras: tope vivas por coche, duración (ms) y color según el suelo. */
+export const PARTICLE_MAX = 60
+const PARTICLE_LIFE_MS = 500
+export const PARTICLE_COLORS: Record<Surface, number> = {
+  asphalt: 0xd1d5db,
+  dirt: 0x8b5a2b,
+  grass: 0x8b5a2b,
+  snow: 0xffffff,
+  ice: 0xffffff,
+}
+/** Margen (px) de la flecha al borde de la vista. */
+const ARROW_MARGIN = 30
+
+type Particle = { x: number; y: number; vx: number; vy: number; t: number; color: number }
 type Mark = { x1: number; y1: number; x2: number; y2: number; t: number }
 type Wheels = { l: { x: number; y: number }; r: { x: number; y: number } }
+
+/**
+ * Flecha en el borde de la vista hacia `target` cuando no se ve; null si está dentro. `cam` es el
+ * centro de la vista en el mundo y su zoom (px por unidad); devuelve la posición en px de la vista
+ * (origen arriba a la izquierda) y el ángulo hacia el objetivo (rad, y hacia abajo).
+ */
+export function offscreenArrow(
+  cam: { x: number; y: number; zoom: number },
+  viewW: number,
+  viewH: number,
+  target: { x: number; y: number },
+): { x: number; y: number; angle: number } | null {
+  const sx = (target.x - cam.x) * cam.zoom
+  const sy = (target.y - cam.y) * cam.zoom
+  if (Math.abs(sx) <= viewW / 2 && Math.abs(sy) <= viewH / 2) return null
+  const hw = Math.max(1, viewW / 2 - ARROW_MARGIN)
+  const hh = Math.max(1, viewH / 2 - ARROW_MARGIN)
+  // Se recorta el rayo desde el centro hasta el rectángulo con margen.
+  const k = Math.min(hw / (Math.abs(sx) || 1e-9), hh / (Math.abs(sy) || 1e-9))
+  return { x: viewW / 2 + sx * k, y: viewH / 2 + sy * k, angle: Math.atan2(sy, sx) }
+}
+
+export type Box = { x0: number; y0: number; x1: number; y1: number }
+/** Medio tamaño (px) de la flecha con su texto, para que no pise otras cajas. */
+const ARROW_HALF = { w: 30, h: 26 }
+
+/**
+ * Aparta el punto de la flecha de las cajas del HUD y del minimapa: elige el sitio libre más
+ * cercano (dentro de la vista con margen) tocando solo un eje. Sin sitio libre, se queda donde está.
+ */
+export function avoidBoxes(pos: { x: number; y: number }, boxes: Box[], viewW: number, viewH: number): { x: number; y: number } {
+  const { w, h } = ARROW_HALF
+  const hits = (x: number, y: number) => boxes.some((b) => x + w > b.x0 && x - w < b.x1 && y + h > b.y0 && y - h < b.y1)
+  if (!hits(pos.x, pos.y)) return pos
+  const cands: { x: number; y: number }[] = []
+  for (const b of boxes) {
+    cands.push({ x: b.x0 - w, y: pos.y }, { x: b.x1 + w, y: pos.y }, { x: pos.x, y: b.y0 - h }, { x: pos.x, y: b.y1 + h })
+  }
+  const ok = cands
+    .filter((c) => c.x >= w && c.x <= viewW - w && c.y >= h && c.y <= viewH - h && !hits(c.x, c.y))
+    .sort((a, b) => Math.hypot(a.x - pos.x, a.y - pos.y) - Math.hypot(b.x - pos.x, b.y - pos.y))
+  return ok[0] ?? pos
+}
 
 export type RaceRenderer = { draw(v: RcView): void; destroy(): void }
 
@@ -99,6 +158,15 @@ export function createRaceRenderer(
   let scene: PhaserNS.Scene | null = null
   let skidG: G | null = null
   let carsG: G | null = null
+  let partG: G | null = null
+  const reduced = prefersReducedMotion()
+  /** Anillos fijos de partículas por coche: al llenarse se reutiliza la más antigua. */
+  const parts: Record<Team, Particle[]> = { mine: [], rival: [] }
+  /** Último segmento de cada coche, para que buscar el suelo del polvo no recorra toda la pista. */
+  const dustHint: Partial<Record<Team, number>> = {}
+  const partNext: Record<Team, number> = { mine: 0, rival: 0 }
+  let arrowEl: HTMLElement | null = null
+  let arrowGap: HTMLElement | null = null
   const badges: Partial<Record<Team, Img>> = {}
   const marks: Record<Team, Mark[]> = { mine: [], rival: [] }
   const prevWheels: Record<Team, Wheels | null> = { mine: null, rival: null }
@@ -123,7 +191,41 @@ export function createRaceRenderer(
     const list = marks[team]
     list.push({ x1: prev.l.x, y1: prev.l.y, x2: w.l.x, y2: w.l.y, t: now })
     list.push({ x1: prev.r.x, y1: prev.r.y, x2: w.r.x, y2: w.r.y, t: now })
+    emitDust(team, c, w, now)
     if (list.length > SKID_MAX) list.splice(0, list.length - SKID_MAX)
+  }
+
+  function emitDust(team: Team, c: Car, w: Wheels, now: number) {
+    if (reduced) return
+    const i = project(track, c, dustHint[team]).i
+    dustHint[team] = i
+    const color = PARTICLE_COLORS[surfaceAt(track, c, i)]
+    const ring = parts[team]
+    // Salen hacia atrás y un poco de lado, con algo de dispersión.
+    const back = -Math.cos(c.angle)
+    const backY = -Math.sin(c.angle)
+    for (const wh of [w.l, w.r]) {
+      const side = (Math.random() - 0.5) * 50
+      const p: Particle = { x: wh.x, y: wh.y, vx: back * 40 - backY * side, vy: backY * 40 + back * side, t: now, color }
+      if (ring.length < PARTICLE_MAX) ring.push(p)
+      else {
+        ring[partNext[team]] = p
+        partNext[team] = (partNext[team] + 1) % PARTICLE_MAX
+      }
+    }
+  }
+
+  function drawDust(g: G, now: number) {
+    g.clear()
+    for (const team of ['mine', 'rival'] as const) {
+      for (const p of parts[team]) {
+        const age = now - p.t
+        if (age < 0 || age >= PARTICLE_LIFE_MS) continue
+        const f = age / PARTICLE_LIFE_MS
+        const sec = age / 1000
+        g.fillStyle(p.color, 0.55 * (1 - f)).fillCircle(p.x + p.vx * sec, p.y + p.vy * sec, 3 + 6 * f)
+      }
+    }
   }
 
   function drawSkids(g: G, now: number) {
@@ -187,7 +289,7 @@ export function createRaceRenderer(
   }
 
   function paint(v: RcView) {
-    if (!scene || !carsG || !skidG) return
+    if (!scene || !carsG || !skidG || !partG) return
     const now = performance.now()
     const rivals = v.rivals.map((r) => r.car)
     if (rivals[0]) trackSkid('rival', rivals[0], now)
@@ -202,6 +304,44 @@ export function createRaceRenderer(
     else badges.rival?.setVisible(false)
     placeCamera(v, now)
     lastAt = now
+    drawDust(partG, now)
+    updateArrow(v)
+  }
+
+  /** Cajas del HUD y del minimapa (hermanos del escenario) en px del escenario.
+   *  Se cachean 500 ms para no forzar un reflow en cada fotograma. */
+  let boxCache: { at: number; boxes: Box[] } | null = null
+  function overlayBoxes(): Box[] {
+    const t = performance.now()
+    if (boxCache && t - boxCache.at < 500) return boxCache.boxes
+    boxCache = { at: t, boxes: measureBoxes() }
+    return boxCache.boxes
+  }
+  function measureBoxes(): Box[] {
+    const stage = parent.getBoundingClientRect()
+    const out: Box[] = []
+    for (const e of parent.parentElement?.querySelectorAll<HTMLElement>('.rc-hud, .rc-minimap') ?? []) {
+      const r = e.getBoundingClientRect()
+      if (r.width === 0 && r.height === 0) continue
+      out.push({ x0: r.left - stage.left, y0: r.top - stage.top, x1: r.right - stage.left, y1: r.bottom - stage.top })
+    }
+    return out
+  }
+
+  /** Flecha DOM al borde hacia el rival fuera de la vista, con la diferencia de tiempo. */
+  function updateArrow(v: RcView) {
+    if (!arrowEl || !arrowGap || !cam) return
+    const rival = v.rivals[0]
+    const live = v.phase === 'racing' || v.phase === 'finished'
+    const a = rival && live ? offscreenArrow(cam, cssW(), cssH(), rival.car) : null
+    arrowEl.hidden = a === null
+    if (!a) return
+    const pos = avoidBoxes(a, overlayBoxes(), cssW(), cssH())
+    arrowEl.style.left = `${pos.x.toFixed(1)}px`
+    arrowEl.style.top = `${pos.y.toFixed(1)}px`
+    arrowEl.style.setProperty('--rc-arrow-angle', `${a.angle}rad`)
+    const text = v.gapMs === null ? '' : formatGap(v.gapMs)
+    if (arrowGap.textContent !== text) arrowGap.textContent = text
   }
 
   const bg = PALETTES[track.theme].bg
@@ -225,7 +365,18 @@ export function createRaceRenderer(
         this.textures.addCanvas('rc-track', art.canvas)
         this.add.image(art.x0, art.y0, 'rc-track').setOrigin(0, 0).setScale(1 / art.scale).setDepth(0)
         skidG = this.add.graphics().setDepth(1)
+        partG = this.add.graphics().setDepth(2)
         carsG = this.add.graphics().setDepth(10)
+        arrowEl = document.createElement('div')
+        arrowEl.className = 'rc-arrow'
+        arrowEl.hidden = true
+        arrowEl.setAttribute('aria-hidden', 'true')
+        const tip = document.createElement('span')
+        tip.className = 'rc-arrow-tip'
+        arrowGap = document.createElement('span')
+        arrowGap.className = 'rc-arrow-gap'
+        arrowEl.append(tip, arrowGap)
+        parent.append(arrowEl)
         for (const team of ['mine', 'rival'] as const) {
           const key = `rc-avatar-${team}`
           this.textures.addCanvas(key, avatarBadge(avatars[team] ?? defaultAvatar(team), team))
@@ -256,7 +407,9 @@ export function createRaceRenderer(
     destroy() {
       ro?.disconnect()
       scene = null
-      skidG = carsG = null
+      skidG = carsG = partG = null
+      arrowEl?.remove()
+      arrowEl = arrowGap = null
       pending = null
       game.destroy(true)
       // Phaser destruye el juego al empezar el siguiente fotograma, sin volver a dibujar.

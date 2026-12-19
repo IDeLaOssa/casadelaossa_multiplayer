@@ -1,5 +1,6 @@
 import type { InputSource, MatchResult, MatchSession } from './contracts'
 import { getDefaultFirebase, type FirebaseHandles } from './firebase'
+import { saveMatchStats } from './match-stats'
 import { reportResult } from './matches'
 import { setPlaying } from './presence'
 import type { MatchDoc, Report, UserDoc } from './types'
@@ -42,6 +43,8 @@ export function createMatchSession(
         reason: result.reason ?? 'normal',
       }
       if (result.score !== undefined) report.score = result.score
+      // Las estadísticas son solo locales: van a sessionStorage, nunca al reporte.
+      if (result.stats) saveMatchStats(matchId, result.stats)
       void (async () => {
         try {
           await reportResult(matchId, report, fb)

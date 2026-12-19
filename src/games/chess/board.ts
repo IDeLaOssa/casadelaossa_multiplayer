@@ -1,4 +1,5 @@
 import type { Color as PieceColor, PieceSymbol, Square } from 'chess.js'
+import { createArrowLayer, toggleMark, type Mark } from './arrows'
 import type { Color } from './logic'
 
 export type BoardPiece = { type: PieceSymbol; color: PieceColor } | null
@@ -24,6 +25,8 @@ export type BoardHandlers = {
 export type Board = {
   el: HTMLElement
   render(v: BoardView): void
+  /** Borra las flechas y círculos dibujados con el botón derecho. */
+  clearMarks(): void
   destroy(): void
 }
 
@@ -75,6 +78,14 @@ export function createBoard(orientation: Color, h: BoardHandlers): Board {
   let view: BoardView | null = null
   let drag: { from: Square; id: number; x: number; y: number; ghost: HTMLElement | null; half: number } | null = null
   let dragEndedAt = -Infinity
+  // Flechas y círculos locales (botón derecho): solo con ratón, nunca viajan por la red.
+  const arrows = createArrowLayer(el, orientation)
+  let marks: Mark[] = []
+  let markFrom: Square | null = null
+  const setMarks = (m: Mark[]) => {
+    marks = m
+    arrows.set(marks)
+  }
 
   const squareFrom = (t: EventTarget | null): Square | null => {
     const b = (t as Element | null)?.closest?.('[data-square]') as HTMLElement | null
@@ -88,7 +99,13 @@ export function createBoard(orientation: Color, h: BoardHandlers): Board {
   }
 
   const onDown = (e: PointerEvent) => {
-    if (e.button !== 0 || drag) return
+    if (e.button === 2) {
+      markFrom = squareFrom(e.target)
+      return
+    }
+    if (e.button !== 0) return
+    if (marks.length) setMarks([])
+    if (drag) return
     const sq = squareFrom(e.target)
     if (!sq || !view?.draggable(sq)) return
     drag = { from: sq, id: e.pointerId, x: e.clientX, y: e.clientY, ghost: null, half: 0 }
@@ -141,7 +158,17 @@ export function createBoard(orientation: Color, h: BoardHandlers): Board {
     const target = document.elementFromPoint?.(e.clientX, e.clientY) ?? null
     h.onDrop(d.from, squareFrom(target))
   }
-  const onUp = (e: PointerEvent) => endDrag(e, true)
+  const onUp = (e: PointerEvent) => {
+    if (e.button === 2) {
+      const from = markFrom
+      markFrom = null
+      const to = squareFrom(e.target) ?? squareFrom(document.elementFromPoint?.(e.clientX, e.clientY) ?? null)
+      if (from && to) setMarks(toggleMark(marks, from === to ? { kind: 'circle', sq: from } : { kind: 'arrow', from, to }))
+      return
+    }
+    endDrag(e, true)
+  }
+  const onContextMenu = (e: Event) => e.preventDefault()
   const onCancel = (e: PointerEvent) => endDrag(e, false)
 
   el.addEventListener('click', onClick)
@@ -149,6 +176,7 @@ export function createBoard(orientation: Color, h: BoardHandlers): Board {
   el.addEventListener('pointermove', onMove)
   el.addEventListener('pointerup', onUp)
   el.addEventListener('pointercancel', onCancel)
+  el.addEventListener('contextmenu', onContextMenu)
 
   function render(v: BoardView) {
     view = v
@@ -178,12 +206,15 @@ export function createBoard(orientation: Color, h: BoardHandlers): Board {
   return {
     el,
     render,
+    clearMarks: () => setMarks([]),
     destroy() {
       el.removeEventListener('click', onClick)
       el.removeEventListener('pointerdown', onDown)
       el.removeEventListener('pointermove', onMove)
       el.removeEventListener('pointerup', onUp)
       el.removeEventListener('pointercancel', onCancel)
+      el.removeEventListener('contextmenu', onContextMenu)
+      arrows.destroy()
       drag?.ghost?.remove()
       drag = null
       el.remove()

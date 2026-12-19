@@ -7,6 +7,10 @@ const h = vi.hoisted(() => ({
 vi.mock('../../src/net/realtime-channel', () => ({ createRealtimeChannel: h.rt }))
 vi.mock('../../src/net/firestore-channel', () => ({ createFirestoreChannel: h.fs }))
 
+const r = vi.hoisted(() => ({ report: vi.fn(async () => {}), playing: vi.fn(async () => {}) }))
+vi.mock('../../src/core/matches', () => ({ reportResult: r.report }))
+vi.mock('../../src/core/presence', () => ({ setPlaying: r.playing }))
+
 import { createMatchSession } from '../../src/core/session'
 
 const user = (uid: string) => ({ uid, name: uid, avatar: null, ratings: {} }) as never
@@ -34,5 +38,19 @@ describe('createMatchSession: elección de canal', () => {
     expect(s.net).toEqual({ kind: 'firestore' })
     expect(h.fs).toHaveBeenCalledTimes(1)
     expect(h.rt).not.toHaveBeenCalled()
+  })
+})
+
+describe('createMatchSession.finish: estadísticas', () => {
+  it('guarda stats en sessionStorage y no las manda a Firestore', async () => {
+    sessionStorage.clear()
+    r.report.mockClear()
+    const done = vi.fn()
+    const s = createMatchSession('m9', user('a'), user('b'), match, 'turns', input, done, {} as never)
+    const stats = { rows: [{ label: 'Jugadas', me: '20', opp: '19' }] }
+    s.finish({ winner: 'me', stats })
+    expect(JSON.parse(sessionStorage.getItem('match-stats:m9')!)).toEqual(stats)
+    await vi.waitFor(() => expect(done).toHaveBeenCalled())
+    expect(r.report).toHaveBeenCalledWith('m9', { winner: 'a', reason: 'normal' }, expect.anything())
   })
 })
