@@ -55,7 +55,8 @@ export function standings(ps: Record<string, Pick<Progress, 'dist' | 'finishMs'>
 
 /** Ms que `behind` va por detrás de `ahead` (compara cuándo pasó cada uno por el mismo punto). */
 export function gapMs(ahead: Progress, behind: Progress, nowMs: number): number {
-  const k = Math.min(Math.floor(ahead.dist / TRACE_STEP), ahead.trace.length - 1)
+  // El de detrás puede estar aún antes de la salida (dist < 0): se compara con el paso por ella.
+  const k = Math.min(Math.max(0, Math.floor(ahead.dist / TRACE_STEP)), ahead.trace.length - 1)
   if (k < 0) return 0
   const tb = behind.trace[k]
   const ta = ahead.trace[k]!
@@ -72,6 +73,26 @@ export function decide(finish: Record<string, number | null>, firstFinishHostMs:
   const best = Math.min(...times.map((e) => e[1]))
   const tied = times.filter((e) => e[1] === best)
   return { winner: tied.length > 1 ? 'draw' : tied[0]![0], done: true }
+}
+
+const RACE_TIME = String.raw`(\d{1,2}):([0-5]\d)\.(\d)|DNF`
+const RACE_SCORE = new RegExp(`^(?:${RACE_TIME})-(?:${RACE_TIME})$`)
+
+/** Décimas de un tiempo «m:ss.d»; DNF = Infinity. */
+const tenths = (m?: string, s?: string, d?: string) => (m === undefined ? Infinity : (Number(m) * 60 + Number(s)) * 10 + Number(d))
+
+/**
+ * ¿Cuadra el marcador de carrera «m:ss.d-m:ss.d» (anfitrión primero; DNF quien no terminó) con
+ * que gane `winner`? El ganador terminó y no tiene peor tiempo (con las décimas truncadas, una
+ * victoria por menos de 0,1 s da el mismo marcador).
+ */
+export function raceScoreFits(score: string, winner: 'host' | 'guest'): boolean {
+  const m = RACE_SCORE.exec(score)
+  if (!m) return false
+  const host = tenths(m[1], m[2], m[3])
+  const guest = tenths(m[4], m[5], m[6])
+  const [mine, theirs] = winner === 'host' ? [host, guest] : [guest, host]
+  return mine !== Infinity && mine <= theirs
 }
 
 /** Tiempo de carrera «m:ss.d» (décimas truncadas): 83 456 ms → «1:23.4». */

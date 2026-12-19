@@ -96,6 +96,9 @@ describe('módulo de las carreras', () => {
     expect(getGame('racing')).toBe(racingModule)
     expect(racingModule).toMatchObject({ id: 'racing', name: 'Carreras', mode: 'realtime' })
     expect(racingModule.options?.map((o) => o.key)).toEqual(['circuit'])
+    // La pantalla de partida usa este comprobador para ofrecer confirmar un resultado «m:ss.d-DNF».
+    expect(racingModule.checkScore?.('1:23.4-DNF', 'host')).toBe(true)
+    expect(racingModule.checkScore?.('1:23.4-DNF', 'guest')).toBe(false)
   })
 
   it('resolveOptions concreta «Al azar» con el matchId y deja igual un circuito concreto', () => {
@@ -209,6 +212,16 @@ describe('módulo de las carreras', () => {
     expect(res.textContent).toContain('Sin terminar')
     ctl.onFrame!(view({ phase: 'over', result: { winner: 'draw', done: true }, finishTimes: { host: 1, guest: 1 } }))
     expect(res.textContent).toContain('Empate')
+  })
+
+  it('el resultado no se rehace en cada fotograma (aunque cambie raceMs)', () => {
+    const { container } = setup('host')
+    const res = q(container, '.rc-result')
+    const over = { phase: 'over' as const, result: { winner: 'guest', done: true }, finishTimes: { host: null, guest: 91_500 } }
+    ctl.onFrame!(view({ ...over, raceMs: 100_000 }))
+    const first = res.firstElementChild
+    ctl.onFrame!(view({ ...over, raceMs: 100_016 }))
+    expect(res.firstElementChild).toBe(first)
   })
 
   it('el indicador de conexión dice transporte y latencia', () => {

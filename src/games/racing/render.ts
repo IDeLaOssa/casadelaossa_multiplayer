@@ -105,6 +105,13 @@ export function createRaceRenderer(
   let cam: (Camera & { ox: number; oy: number }) | null = null
   let lastAt = 0
   let pending: RcView | null = null
+  /**
+   * Lienzo 2D del circuito (hasta 4000 px de lado, decenas de MB). Phaser lo necesita mientras
+   * vive el juego: con el renderizador Canvas lo pinta en cada fotograma y con WebGL lo vuelve a
+   * subir si se pierde y recupera el contexto. Se suelta en destroy(): Safari en iOS tiene un
+   * presupuesto de memoria de lienzos por página y libera tarde los que solo esperan al GC.
+   */
+  let trackCanvas: HTMLCanvasElement | null = null
 
   function trackSkid(team: Team, c: Car, now: number) {
     const w = rearWheels(c)
@@ -214,6 +221,7 @@ export function createRaceRenderer(
       create(this: PhaserNS.Scene) {
         scene = this
         const art = drawTrackArt(track)
+        trackCanvas = art.canvas
         this.textures.addCanvas('rc-track', art.canvas)
         this.add.image(art.x0, art.y0, 'rc-track').setOrigin(0, 0).setScale(1 / art.scale).setDepth(0)
         skidG = this.add.graphics().setDepth(1)
@@ -251,6 +259,12 @@ export function createRaceRenderer(
       skidG = carsG = null
       pending = null
       game.destroy(true)
+      // Phaser destruye el juego al empezar el siguiente fotograma, sin volver a dibujar.
+      if (trackCanvas) {
+        trackCanvas.width = 0
+        trackCanvas.height = 0
+        trackCanvas = null
+      }
     },
   }
 }

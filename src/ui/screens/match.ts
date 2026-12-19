@@ -25,6 +25,15 @@ export const CONFIRM_DELAY_MS = 4000
 
 export type MatchParams = { id: string; uid: string }
 
+/** Marcador de goles «anfitrión-invitado» (1 o 2 cifras): cuadra si el ganador marcó más. */
+export function goalsScoreFits(score: string, winner: 'host' | 'guest'): boolean {
+  const sm = /^(\d{1,2})-(\d{1,2})$/.exec(score)
+  if (!sm) return false
+  const host = Number(sm[1])
+  const guest = Number(sm[2])
+  return winner === 'host' ? host > guest : guest > host
+}
+
 /**
  * Qué hacer con el reporte del rival mientras mi partida está en pantalla.
  * Solo se acepta sin jugar su rendición (me nombra ganador). Un abandono
@@ -101,8 +110,8 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
 
   /**
    * Final normal registrado por el rival y aún sin reporte mío (juegos en tiempo real).
-   * El marcador es «goles del anfitrión-goles del invitado» (anfitrión = players[0]) y
-   * tiene que cuadrar con el ganador que dice; si no, no se ofrece confirmarlo.
+   * El marcador va con el anfitrión (players[0]) primero y tiene que cuadrar con el ganador
+   * que dice (`checkScore` del juego; por defecto, goles «n-n»); si no, no se ofrece confirmarlo.
    */
   const confirmableReport = (m: MatchDoc): { winner: 'me' | 'opponent'; score: string } | null => {
     if (gameMode !== 'realtime' || m.status !== 'active' || uid in (m.reports ?? {})) return null
@@ -110,12 +119,9 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     const oppUid = hostUid === uid ? guestUid : hostUid
     const theirs = m.reports?.[oppUid]
     if (!theirs || theirs.reason !== 'normal' || typeof theirs.score !== 'string') return null
-    const sm = /^(\d{1,2})-(\d{1,2})$/.exec(theirs.score)
-    if (!sm) return null
-    const hostGoals = Number(sm[1])
-    const guestGoals = Number(sm[2])
-    const fits = theirs.winner === hostUid ? hostGoals > guestGoals : theirs.winner === guestUid ? guestGoals > hostGoals : false
-    if (!fits) return null
+    const side = theirs.winner === hostUid ? 'host' : theirs.winner === guestUid ? 'guest' : null
+    const fits = getGame(m.game)?.checkScore ?? goalsScoreFits
+    if (side === null || !fits(theirs.score, side)) return null
     return { winner: theirs.winner === uid ? 'me' : 'opponent', score: theirs.score }
   }
 

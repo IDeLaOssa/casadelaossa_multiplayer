@@ -96,6 +96,7 @@ function fakeGraphics(log: Call[]) {
 type FakeImage = { key: string; x: number; y: number; visible: boolean }
 function fakePhaser() {
   const textures: string[] = []
+  const canvases: Record<string, HTMLCanvasElement> = {}
   const images: FakeImage[] = []
   const log: Call[] = []
   const cam = { zoom: 1, cx: 0, cy: 0, width: 800, height: 500 }
@@ -126,8 +127,9 @@ function fakePhaser() {
       },
     },
     textures: {
-      addCanvas: (key: string) => {
+      addCanvas: (key: string, canvas: HTMLCanvasElement) => {
         textures.push(key)
+        canvases[key] = canvas
       },
     },
     cameras: {
@@ -149,7 +151,7 @@ function fakePhaser() {
       return { destroy, scale: { resize: vi.fn() } }
     }),
   }
-  return { Phaser, textures, images, log, cam, destroy, create: () => config!.scene.create.call(scene) }
+  return { Phaser, textures, canvases, images, log, cam, destroy, create: () => config!.scene.create.call(scene) }
 }
 
 const AV: Avatar = { skin: 2, hair: 1, hairColor: '#3a2a1a', shirt: '#2f6fdb', shorts: '#f4f1e8', number: 4, shoes: 1 }
@@ -221,6 +223,27 @@ describe('createRaceRenderer con Phaser simulado', () => {
     expect(f.cam.cx).toBeCloseTo(321)
     expect(f.cam.cy).toBeCloseTo(123)
     expect(f.cam.zoom).toBeGreaterThan(0)
+  })
+
+  it('destroy() libera el lienzo grande del circuito (ancho y alto a 0) tras destruir el juego', () => {
+    const f = fakePhaser()
+    const r = createRaceRenderer(f.Phaser as never, document.createElement('div'), track)
+    f.create()
+    const art = f.canvases['rc-track']!
+    // Mientras dura la partida Phaser lo necesita (lienzo 2D, o volver a subirlo si se pierde el contexto WebGL).
+    expect(art.width).toBeGreaterThan(0)
+    r.draw(view())
+    expect(art.width).toBeGreaterThan(0)
+    r.destroy()
+    expect(f.destroy).toHaveBeenCalledWith(true)
+    expect(art.width).toBe(0)
+    expect(art.height).toBe(0)
+  })
+
+  it('destroy() antes de crear la escena no falla', () => {
+    const f = fakePhaser()
+    const r = createRaceRenderer(f.Phaser as never, document.createElement('div'), track)
+    expect(() => r.destroy()).not.toThrow()
   })
 
   it('destroy() destruye el juego', () => {

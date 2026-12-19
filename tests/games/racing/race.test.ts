@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { FINISH_GRACE_MS, TRACE_STEP } from '../../../src/games/racing/config'
 import { type Car, newCar } from '../../../src/games/racing/car'
-import { type Progress, decide, formatRaceTime, gapMs, newProgress, standings, updateProgress } from '../../../src/games/racing/race'
+import { type Progress, decide, formatRaceTime, gapMs, newProgress, raceScoreFits, standings, updateProgress } from '../../../src/games/racing/race'
 import { type Track, type Vec, buildTrack, pointAt } from '../../../src/games/racing/track'
 
 function ring(): Track {
@@ -113,6 +113,18 @@ describe('gapMs', () => {
   })
 })
 
+describe('gapMs con el de detrás en la parrilla', () => {
+  it('dist < 0 (aún antes de la salida): cuenta desde que el de delante cruzó la salida, no 0', () => {
+    const t = ring()
+    let a = newProgress(t, at(t, t.length - 50))
+    for (let s = t.length - 50; s <= t.length + 1000; s += 10) a = updateProgress(a, t, at(t, s % t.length), s, 3)
+    const b = newProgress(t, at(t, t.length - 50))
+    expect(b.dist).toBeLessThan(0)
+    const now = a.trace[0]! + 7000
+    expect(gapMs({ ...a, dist: Math.min(a.dist, b.dist) }, b, now)).toBe(7000)
+  })
+})
+
 describe('decide', () => {
   it('menor tiempo gana', () => {
     expect(decide({ a: 90000, b: 91000 }, 0, 0)).toEqual({ winner: 'a', done: true })
@@ -136,5 +148,25 @@ describe('formatRaceTime', () => {
     expect(formatRaceTime(0)).toBe('0:00.0')
     expect(formatRaceTime(9_050)).toBe('0:09.0')
     expect(formatRaceTime(600_000)).toBe('10:00.0')
+  })
+})
+
+describe('raceScoreFits', () => {
+  it('cuadra si el ganador tiene el menor tiempo (o el mismo, por décimas truncadas) y el otro no terminó o fue más lento', () => {
+    expect(raceScoreFits('1:23.4-1:24.0', 'host')).toBe(true)
+    expect(raceScoreFits('1:23.4-1:24.0', 'guest')).toBe(false)
+    expect(raceScoreFits('1:24.0-1:23.4', 'guest')).toBe(true)
+    expect(raceScoreFits('1:23.4-1:23.4', 'guest')).toBe(true)
+    expect(raceScoreFits('1:23.4-DNF', 'host')).toBe(true)
+    expect(raceScoreFits('1:23.4-DNF', 'guest')).toBe(false)
+    expect(raceScoreFits('DNF-0:59.9', 'guest')).toBe(true)
+    expect(raceScoreFits('10:02.3-DNF', 'host')).toBe(true)
+  })
+  it('rechaza lo que no es «m:ss.d|DNF-m:ss.d|DNF»', () => {
+    for (const s of ['DNF-DNF', '3-1', '1:23-1:24.0', '1:60.0-DNF', '1:23.4', '1:23.4-1:24.0-DNF', ' 1:23.4-DNF', '123:00.0-DNF', ''])
+      expect([s, raceScoreFits(s, 'host') || raceScoreFits(s, 'guest')]).toEqual([s, false])
+  })
+  it('coincide con el formato de formatRaceTime', () => {
+    expect(raceScoreFits(`${formatRaceTime(83_456)}-DNF`, 'host')).toBe(true)
   })
 })

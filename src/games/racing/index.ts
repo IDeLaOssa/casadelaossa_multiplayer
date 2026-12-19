@@ -5,7 +5,7 @@ import { raceLaps } from './config'
 import { startRacing, type RcView } from './controller'
 import { createMinimap } from './minimap'
 import { circuitOption } from './preview'
-import { formatRaceTime } from './race'
+import { formatRaceTime, raceScoreFits } from './race'
 import type { RaceRenderer } from './render'
 import { createRacePad } from './touch'
 import { resolveCircuit, trackById } from './tracks'
@@ -129,7 +129,7 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
     setHidden(result, !show)
     if (!show) return
     const racers = [v.me, ...v.rivals]
-    const key = `${v.phase}|${v.result?.winner}|${racers.map((r) => v.finishTimes[r.side]).join(',')}|${v.raceMs}`
+    const key = `${v.phase}|${v.result?.winner}|${racers.map((r) => v.finishTimes[r.side]).join(',')}`
     if (key === resultKey) return
     resultKey = key
     const title = !over ? '¡Meta!' : v.result!.winner === 'draw' ? 'Empate' : v.result!.winner === v.me.side ? '¡Has ganado!' : 'Has perdido'
@@ -239,4 +239,5 @@ export const racingModule: GameModule = {
   resolveOptions: (options, matchId) => ({ ...options, circuit: resolveCircuit(options.circuit, matchId) }),
   preload: loadPhaser,
   mount: mountRacing,
+  checkScore: raceScoreFits,
 }

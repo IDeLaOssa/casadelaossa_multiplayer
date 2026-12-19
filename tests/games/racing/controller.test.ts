@@ -427,6 +427,73 @@ describe('startRacing: recarga del anfitrión', () => {
     expect(finishedOf(host)).toBeDefined()
   })
 
+  it('el anfitrión recarga sin su sessionStorage (el enlace abierto en otra pestaña): se une a la salida del invitado, sin carrera privada', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup('relay', { clock, latency: 150 })
+    host.pilot = { waitMs: 0 }
+    guest.pilot = { waitMs: 0 }
+    const h1 = start(host, clock, { laps: 2 })
+    start(guest, clock, { laps: 2 })
+    clock.until(() => host.last().raceMs > 5000)
+    const before = guest.last().raceMs
+    h1.stop()
+    // Pestaña nueva: nada del anfitrión en sessionStorage (ni la marca de carrera ni su coche).
+    sessionStorage.removeItem(`rc-live:${MATCH}`)
+    sessionStorage.removeItem(`rc-me:${MATCH}`)
+    host.views.length = 0
+    host.times.length = 0
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+    start(host, clock, { laps: 2 })
+    clock.until(() => host.last().phase === 'racing', 5000)
+    // Pasado el tiempo en el que habría acabado una cuenta atrás privada.
+    clock.advance(COUNTDOWN_MS + 1000)
+    expect(ofType(guest.sent, 'resume').length).toBeGreaterThan(0)
+    // Misma salida que el invitado: los relojes de carrera casi iguales, nunca reiniciados.
+    expect(Math.abs(host.last().raceMs - guest.last().raceMs)).toBeLessThanOrEqual(40)
+    for (const v of host.views.filter((v) => v.phase === 'racing')) expect(v.raceMs).toBeGreaterThan(before)
+    clock.until(() => host.finish.mock.calls.length > 0 && guest.finish.mock.calls.length > 0)
+    const hr = host.finish.mock.calls[0]![0]
+    const gr = guest.finish.mock.calls[0]![0]
+    expect(hr.score).toBe(gr.score)
+    expect(hr.score).toMatch(scoreRe)
+    // El anfitrión paga haber salido (volvió a la parrilla): gana el invitado, con los tiempos de los dos desde la misma salida.
+    expect(hr.winner).toBe('opponent')
+    expect(gr.winner).toBe('me')
+    const t = host.last().finishTimes
+    expect(t).toEqual(guest.last().finishTimes)
+    if (t.host !== null) expect(t.host - t.guest!).toBeGreaterThan(3000)
+  })
+
+  it('si los resume se pierden hasta que acaba la cuenta atrás nueva del anfitrión, el invitado insiste y el anfitrión vuelve a su salida', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup('relay', { clock, latency: 150 })
+    host.pilot = { waitMs: 0 }
+    guest.pilot = { waitMs: 0 }
+    const h1 = start(host, clock, { laps: 2 })
+    start(guest, clock, { laps: 2 })
+    clock.until(() => host.last().raceMs > 5000)
+    h1.stop()
+    sessionStorage.removeItem(`rc-live:${MATCH}`)
+    sessionStorage.removeItem(`rc-me:${MATCH}`)
+    host.views.length = 0
+    host.times.length = 0
+    let lost = 0
+    const lostUntil = clock.now() + COUNTDOWN_MS + 1500
+    guest.drop = (d) => (d as Msg).t === 'resume' && clock.now() < lostUntil && ++lost > 0
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+    start(host, clock, { laps: 2 })
+    clock.advance(COUNTDOWN_MS + 1000)
+    // Sin resume, el anfitrión dio su salida privada…
+    expect(host.views.some((v) => v.phase === 'countdown')).toBe(true)
+    expect(lost).toBeGreaterThan(1)
+    clock.advance(2000)
+    // …pero en cuanto llega uno, corre con la salida del invitado.
+    expect(Math.abs(host.last().raceMs - guest.last().raceMs)).toBeLessThanOrEqual(40)
+    clock.until(() => host.finish.mock.calls.length > 0 && guest.finish.mock.calls.length > 0)
+    expect(host.finish.mock.calls[0]![0].score).toBe(guest.finish.mock.calls[0]![0].score)
+    expect(host.last().finishTimes).toEqual(guest.last().finishTimes)
+  })
+
   it('un resume en una partida nueva se ignora', () => {
     const clock = fakeClock()
     const { pair, host } = setup()
@@ -437,6 +504,65 @@ describe('startRacing: recarga del anfitrión', () => {
     clock.advance(100)
     expect(host.last().phase).toBe('countdown')
     expect(host.last().finishTimes.guest).toBeNull()
+  })
+})
+
+describe('startRacing: recarga del invitado', () => {
+  it('recarga del invitado en plena carrera: vuelve donde estaba, sin cuenta atrás nueva, con la misma salida', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup('relay', { clock, latency: 150 })
+    host.pilot = { waitMs: 0 }
+    guest.pilot = { waitMs: 0 }
+    start(host, clock, { laps: 2 })
+    const g1 = start(guest, clock, { laps: 2 })
+    clock.until(() => guest.last().raceMs > 5000)
+    const before = guest.last()
+    g1.stop()
+    guest.sent.length = 0
+    guest.views.length = 0
+    guest.times.length = 0
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+    start(guest, clock, { laps: 2 })
+    clock.advance(TICK)
+    expect(guest.last().me.car.x).toBeCloseTo(before.me.car.x, 3)
+    expect(guest.last().me.progress.dist).toBeCloseTo(before.me.progress.dist, 3)
+    clock.until(() => guest.last().phase === 'racing', 5000)
+    clock.advance(2000)
+    expect(guest.views.some((v) => v.phase === 'countdown')).toBe(false)
+    expect(guest.last().raceMs).toBeGreaterThan(before.raceMs)
+    expect(Math.abs(host.last().raceMs - guest.last().raceMs)).toBeLessThanOrEqual(60)
+    clock.until(() => host.finish.mock.calls.length > 0 && guest.finish.mock.calls.length > 0)
+    expect(host.finish.mock.calls[0]![0].score).toBe(guest.finish.mock.calls[0]![0].score)
+    expect(host.finish.mock.calls[0]![0].score).toMatch(scoreRe)
+    expect(host.finish.mock.calls[0]![0].winner === 'me').toBe(guest.finish.mock.calls[0]![0].winner === 'opponent')
+  })
+})
+
+describe('startRacing: vista tras el final y diferencia', () => {
+  it('el tiempo de quien no terminó se congela al decidirse el resultado', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup('relay', { clock, latency: 150 })
+    host.pilot = { waitMs: 0 }
+    start(host, clock)
+    start(guest, clock)
+    clock.until(() => guest.last().phase === 'over')
+    const frozen = guest.last().raceMs
+    clock.advance(3000)
+    expect(guest.last().phase).toBe('over')
+    expect(guest.last().raceMs).toBe(frozen)
+  })
+
+  it('con el rival aún en la parrilla, la diferencia no es «0,0 s»: cuenta desde que crucé la salida', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    host.pilot = { waitMs: 0 }
+    start(host, clock, { laps: 2 })
+    start(guest, clock, { laps: 2 })
+    clock.until(() => host.last().raceMs > 6000)
+    // El invitado no se ha movido: sigue detrás de la línea de salida.
+    expect(guest.last().me.progress.dist).toBeLessThan(0)
+    expect(host.last().gapMs!).toBeLessThan(-4000)
+    expect(guest.last().gapMs!).toBeGreaterThan(4000)
   })
 })
 

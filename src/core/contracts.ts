@@ -71,4 +71,10 @@ export interface GameModule {
   /** Precarga opcional de lo que el juego carga de forma diferida (se llama al entrar en la partida, antes del VS). */
   preload?(): Promise<unknown>
   mount(container: HTMLElement, session: MatchSession): GameInstance
+  /**
+   * ¿Cuadra el marcador `score` (de `session.finish`, anfitrión primero) con que gane `winner`?
+   * Lo usa la pantalla de partida para ofrecer confirmar el final que registró el rival. Sin él,
+   * el marcador es de goles «n-n» (`goalsScoreFits`).
+   */
+  checkScore?(score: string, winner: 'host' | 'guest'): boolean
 }

@@ -69,6 +69,8 @@ const RESUME_WAIT_MS = 3000
 const RESUME_WINDOW_MS = 15_000
 /** Sin medida de latencia aún, un 'resume' se deja para el siguiente (llega uno por segundo) hasta este tiempo desde ready(). */
 const RESUME_NO_RTT_MS = 1500
+/** El invitado ya con salida fijada sigue pidiendo 'resume' mientras la salida del anfitrión se aparte de la suya más de esto (ms). */
+const RESUME_AGREE_MS = 1000
 const IDLE: CarInput = { throttle: 0, steer: 0, handbrake: false }
 
 const other = (s: Side): Side => (s === 'host' ? 'guest' : 'host')
@@ -145,6 +147,8 @@ export function startRacing(
   let goAt: number | null = null
   /** Resultado del anfitrión. El anfitrión recargado tras decidirlo lo repite igual. */
   let result: Result | null = isHost ? loadResult(overKey) : null
+  /** Mi reloj de carrera al conocerse el resultado: desde ahí la vista ya no cuenta. */
+  let endRaceMs: number | null = null
   // Anfitrión.
   const epoch = newEpoch()
   const resumeAllowed = isHost && !result && storageGet(liveKey) !== null
@@ -255,6 +259,7 @@ export function startRacing(
   function setResult(r: Result) {
     if (result) return
     result = r
+    endRaceMs = raceNow(clock.now())
     pendingFin = null
     storageRemove(meKey)
     storageRemove(finKey)
@@ -286,13 +291,21 @@ export function startRacing(
     sendSt(now)
   }
 
-  /** El anfitrión recién arrancado adopta la salida del invitado si hubo carrera y aún no ha dado otra. */
+  /**
+   * El anfitrión recién arrancado adopta la salida del invitado. El invitado solo manda 'resume'
+   * cuando ve que el anfitrión ha recargado con una carrera en marcha, así que se acepta aunque
+   * este anfitrión no tenga la marca `rc-live` (pestaña nueva) o ya haya dado su propia salida
+   * (no llegó el 'resume' a tiempo): el anfitrión nunca corre una salida que el invitado no sigue.
+   * Su coche sigue donde esté (en la parrilla si perdió lo guardado): paga haber salido.
+   */
   function onResume(m: ResumeMsg, now: number) {
-    if (!resumeAllowed || resumed || result || goAt !== null || readyAt === null) return
+    if (resumed || result || prog.finishMs !== null || readyAt === null) return
     if (now - readyAt >= RESUME_WINDOW_MS) return
     if (rtt === null && now - readyAt < RESUME_NO_RTT_MS) return
     resumed = true
     goAt = now - m.goAgoMs - latencyMs()
+    running = false
+    storageSet(liveKey, '1')
     if (guestFin === null && m.finish.guest !== null) guestFin = m.finish.guest
     sendSt(now)
   }
@@ -333,12 +346,15 @@ export function startRacing(
     }
     // Lo recibido antes de ready() (el historial del canal) no sirve para medir tiempos.
     if (msg.cd !== undefined && isReady) {
-      resumeReq = null
+      const b = now + msg.cd
       if (!goFinal) {
-        const b = now + msg.cd
+        resumeReq = null
         goBase = goBase === null ? b : Math.min(goBase, b)
         goAt = goBase - latencyMs()
         if (rtt !== null && now >= goAt) goFinal = true
+      } else if (goAt !== null && Math.abs(b - latencyMs() - goAt) <= RESUME_AGREE_MS) {
+        // Hasta que el anfitrión recargado no siga mi salida, le sigo mandando 'resume'.
+        resumeReq = null
       }
     }
     return true
@@ -415,6 +431,8 @@ export function startRacing(
     const meAhead = order[0] === me
     const ahead = meAhead ? prog : rp
     const behind = meAhead ? rp : prog
+    // Nadie ha cruzado aún la salida: no hay diferencia que dar.
+    if (ahead.trace.length === 0) return null
     // Cuánto después que el de delante pasa el de detrás por el punto donde está ahora.
     const g = gapMs({ ...ahead, dist: Math.min(ahead.dist, behind.dist) }, behind, raceNow(now))
     return meAhead ? 0 - g : g
@@ -440,7 +458,7 @@ export function startRacing(
       rivals: [{ car: drawnRival(now), progress: rp, name: session.opponent.name, side: rival }],
       phase: ph,
       countdownMs: ph === 'countdown' && goAt !== null ? goAt - now : 0,
-      raceMs: prog.finishMs ?? raceNow(now),
+      raceMs: prog.finishMs ?? endRaceMs ?? raceNow(now),
       order,
       gapMs: gap(now, order, rp, times),
       transport: transport(),
