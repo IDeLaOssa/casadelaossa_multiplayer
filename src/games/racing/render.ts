@@ -304,8 +304,16 @@ export function createRaceRenderer(
     updateArrow(v)
   }
 
-  /** Cajas del HUD y del minimapa (hermanos del escenario) en px del escenario. */
+  /** Cajas del HUD y del minimapa (hermanos del escenario) en px del escenario.
+   *  Se cachean 500 ms para no forzar un reflow en cada fotograma. */
+  let boxCache: { at: number; boxes: Box[] } | null = null
   function overlayBoxes(): Box[] {
+    const t = performance.now()
+    if (boxCache && t - boxCache.at < 500) return boxCache.boxes
+    boxCache = { at: t, boxes: measureBoxes() }
+    return boxCache.boxes
+  }
+  function measureBoxes(): Box[] {
     const stage = parent.getBoundingClientRect()
     const out: Box[] = []
     for (const e of parent.parentElement?.querySelectorAll<HTMLElement>('.rc-hud, .rc-minimap') ?? []) {
