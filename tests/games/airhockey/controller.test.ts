@@ -1131,4 +1131,53 @@ describe('startAirHockey: estadísticas', () => {
     expect(get(rows, 'Velocidad máx.')).toMatchObject({ me: '0 u/s', opp: '0 u/s' })
     expect(rowsOf(guest).find((r) => r.label === 'Goles')).toMatchObject({ me: '0', opp: '7' })
   })
+
+  const ownGoalY = TABLE_H - 0.15 * TABLE_H // y del mazo del anfitrión al empezar
+
+  it('un disco apoyado y empujado por mi mazo cuenta un solo golpe (el gol rival no lo enmascara)', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    // El disco está entre mi mazo y mi portería; mi mazo baja y lo empuja hasta que marca el invitado.
+    start(host, clock, liveWorld({ x: TABLE_W / 2, y: ownGoalY + 55, vx: 0, vy: 0 }, { host: 0, guest: 6 }))
+    start(guest, clock)
+    host.aim = { x: TABLE_W / 2, y: TABLE_H }
+    clock.advance(3000)
+    expect(host.finish).toHaveBeenCalledTimes(1)
+    const rows = rowsOf(host)
+    expect(get(rows, 'Golpes').me).toBe('1')
+    expect(Number(get(rows, 'Velocidad máx.').me.replace(' u/s', ''))).toBeGreaterThan(100)
+  })
+
+  it('un disco que rebota en mi mazo parado no cuenta como golpe mío ni sube mi velocidad', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    host.pointer = false // el mazo no se mueve
+    // Entre el mazo y la portería, el disco sube, choca con el mazo parado y vuelve a mi portería.
+    start(host, clock, liveWorld({ x: TABLE_W / 2, y: ownGoalY + 80, vx: 0, vy: -900 }, { host: 0, guest: 6 }))
+    start(guest, clock)
+    clock.advance(3000)
+    expect(host.finish).toHaveBeenCalledTimes(1)
+    const rows = rowsOf(host)
+    expect(get(rows, 'Goles')).toMatchObject({ me: '0', opp: '7' })
+    expect(get(rows, 'Golpes').me).toBe('0')
+    expect(get(rows, 'Velocidad máx.').me).toBe('0 u/s')
+  })
+
+  it('cuenta un golpe del rival cada vez que me cede el disco, con la velocidad que trae', () => {
+    const clock = fakeClock()
+    const { pair, host, guest } = setup()
+    start(host, clock, liveWorld({ x: TABLE_W / 2, y: TABLE_H * 0.8, vx: 0, vy: 0 }, { host: 6, guest: 0 }))
+    start(guest, clock)
+    pair.inject('guest', guestSt(1, { x: 300, y: 200 }, { hseq: 1, own: 'host', p: { x: TABLE_W / 2, y: MID + 5, vx: 0, vy: 600 } }))
+    clock.advance(100)
+    // Gana el anfitrión (gol visto por el invitado): termina la partida.
+    pair.inject('guest', guestSt(2, { x: 300, y: 200 }, { hseq: 1, own: 'host', g: 1 }))
+    clock.advance(500)
+    expect(host.finish).toHaveBeenCalledTimes(1)
+    const rows = rowsOf(host)
+    expect(get(rows, 'Goles')).toMatchObject({ me: '7', opp: '0' })
+    expect(get(rows, 'Golpes').opp).toBe('1')
+    expect(get(rows, 'Velocidad máx.').opp).toBe('600 u/s')
+  })
 })
+
