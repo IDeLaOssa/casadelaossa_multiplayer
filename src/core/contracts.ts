@@ -25,7 +25,20 @@ export interface NetChannel {
 
 export type PlayerInfo = { uid: string; name: string; avatar: Avatar | null; elo: number }
 
-export type GameOption = { key: string; label: string; choices: { value: string; label: string }[] }
+export type GameOptionChoice = {
+  value: string
+  label: string
+  detail?: string
+  /** Miniatura para las opciones con tarjetas (`animate`/`px` los pide quien la pinta). */
+  preview?: (opts?: { animate?: boolean; px?: number }) => HTMLElement
+}
+export type GameOption = {
+  key: string
+  label: string
+  choices: GameOptionChoice[]
+  /** `cards`: fila de tarjetas con miniatura en vez de desplegable. */
+  display?: 'select' | 'cards'
+}
 
 export type MatchResult = {
   winner: 'me' | 'opponent' | 'draw'
@@ -53,6 +66,8 @@ export interface GameModule {
   name: string
   mode: 'realtime' | 'turns'
   options?: GameOption[]
+  /** Concreta las opciones de la partida (p. ej. «al azar» con una semilla del `matchId`); igual en los dos navegadores. */
+  resolveOptions?(options: Record<string, string>, matchId: string): Record<string, string>
   /** Precarga opcional de lo que el juego carga de forma diferida (se llama al entrar en la partida, antes del VS). */
   preload?(): Promise<unknown>
   mount(container: HTMLElement, session: MatchSession): GameInstance

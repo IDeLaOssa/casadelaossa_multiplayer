@@ -113,7 +113,7 @@ describe('menú inicial', () => {
     mount()
     const play = q<HTMLAnchorElement>('.menu-grid a.tile-play')
     expect(play.getAttribute('href')).toBe('#/juegos')
-    expect(play.textContent).toContain('7 JUEGOS · 2 AMIGOS LIBRES')
+    expect(play.textContent).toContain('5 JUEGOS · 2 AMIGOS LIBRES')
   })
 
   it('la foto entra por --photo; sin foto, .no-photo', () => {

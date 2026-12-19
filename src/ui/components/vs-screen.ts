@@ -5,6 +5,7 @@ import { avatarCanvas } from '../avatar-canvas'
 import { gameIcon } from './game-icon'
 import { avatarThumb } from './avatar-thumb'
 import { gameName } from '../catalog'
+import { cardsChoice } from './option-summary'
 import { h } from '../dom'
 import { prefersReducedMotion } from '../motion'
 
@@ -50,13 +51,15 @@ function side(u: UserDoc, game: GameId, cls: 'me' | 'opp'): HTMLElement {
  * terminar y el overlay se quita solo. `cancel()` deja todo limpio (sin timers
  * ni overlay) y `done` no se resuelve nunca.
  */
-export function showVs(host: HTMLElement, p: { me: UserDoc; opp: UserDoc; game: GameId }): { done: Promise<void>; cancel: () => void } {
+export function showVs(host: HTMLElement, p: { me: UserDoc; opp: UserDoc; game: GameId; options?: Record<string, string> }): { done: Promise<void>; cancel: () => void } {
   const reduced = prefersReducedMotion()
   const count = h('span', { class: 'vs-count' })
+  const picked = cardsChoice(p.game, p.options)
   const overlay = h(
     'div',
     { class: `vs-screen${reduced ? ' is-static' : ''}`, role: 'status' },
     h('div', { class: 'vs-game' }, gameIcon(p.game, 40), h('span', {}, gameName(p.game))),
+    picked ? h('div', { class: 'vs-option' }, picked.preview?.({ animate: !reduced, px: 96 }), h('span', {}, picked.label)) : null,
     h('div', { class: 'vs-row' }, side(p.me, p.game, 'me'), h('span', { class: 'vs-badge' }, 'VS'), side(p.opp, p.game, 'opp')),
     reduced ? null : count,
   )

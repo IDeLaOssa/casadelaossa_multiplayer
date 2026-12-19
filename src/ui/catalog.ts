@@ -3,15 +3,13 @@ import type { MatchDoc, Report } from '../core/types'
 
 export type CatalogGame = { id: GameId; name: string; blurb: string; color: string }
 
-/** Los 7 juegos de la web, en el orden en que se muestran. */
+/** Los 5 juegos de la web, en el orden en que se muestran. */
 export const GAME_CATALOG: readonly CatalogGame[] = [
   { id: 'chess', name: 'Ajedrez', blurb: '5 min + 3 s por jugada', color: '#7a9a7e' },
   { id: 'futsal', name: 'Fútbol sala', blurb: 'Uno contra uno con portero', color: '#3fae5a' },
   { id: 'basketball', name: 'Baloncesto', blurb: 'Media pista, a 21', color: '#f28c28' },
   { id: 'racing', name: 'Carreras', blurb: 'Tres vueltas, con derrapes', color: '#e63946' },
   { id: 'airhockey', name: 'Air hockey', blurb: 'El primero a 7 goles', color: '#2bb5c9' },
-  { id: 'billiards', name: 'Billar', blurb: 'Bola 8', color: '#1f8a70' },
-  { id: 'cardsoccer', name: 'Fútbol de cartas', blurb: 'Mazo de 8 en tiempo real', color: '#7b4fd6' },
 ]
 
 export function gameName(id: GameId): string {

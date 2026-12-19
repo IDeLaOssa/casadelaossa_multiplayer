@@ -226,6 +226,28 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
   const renderOptions = (id: GameId): void => {
     optionsBox.replaceChildren()
     for (const opt of getGame(id)?.options ?? []) {
+      if (opt.display === 'cards') {
+        const cards = h('div', { class: 'option-cards', role: 'radiogroup', 'aria-label': opt.label })
+        opt.choices.forEach((c, i) => {
+          const input = h('input', { type: 'radio', name: opt.key, value: c.value, class: 'sr-only', checked: i === 0 })
+          cards.append(
+            h(
+              'label',
+              { class: 'option-card' },
+              input,
+              h(
+                'span',
+                { class: 'option-card-face' },
+                c.preview?.({ animate: true }),
+                h('span', { class: 'option-card-name' }, c.label),
+                c.detail ? h('small', { class: 'option-card-detail' }, c.detail) : null,
+              ),
+            ),
+          )
+        })
+        optionsBox.append(h('div', { class: 'field-cards' }, h('span', { class: 'legend' }, opt.label), cards))
+        continue
+      }
       const select = h('select', { name: opt.key, class: 'select' })
       for (const c of opt.choices) select.append(h('option', { value: c.value }, c.label))
       optionsBox.append(h('label', { class: 'field-inline' }, h('span', {}, opt.label), select))
@@ -238,6 +260,7 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
     if (!chosen) return
     const options: Record<string, string> = {}
     for (const s of optionsBox.querySelectorAll('select')) options[s.name] = s.value
+    for (const r of optionsBox.querySelectorAll<HTMLInputElement>('input[type=radio]:checked')) options[r.name] = r.value
     status.textContent = ''
     void send(chosen, options, submit, status)
   })

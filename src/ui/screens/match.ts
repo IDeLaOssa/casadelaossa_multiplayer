@@ -195,7 +195,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
       vsShown = true
       if (shouldShowVs(id, m.createdAt?.toMillis() ?? null, Date.now(), sessionStorage)) {
         markVsSeen(id, sessionStorage)
-        const shown = showVs(container, { me, opp, game: m.game })
+        const shown = showVs(container, { me, opp, game: m.game, options: module.resolveOptions?.(m.options ?? {}, id) ?? m.options })
         vs = shown
         void shown.done.then(() => {
           if (disposed) return

@@ -170,7 +170,7 @@ describe('pantalla Perfil', () => {
     it('un juego sin partidas muestra «Aún no hay partidas»', async () => {
       await open()
       const sel = q<HTMLSelectElement>('.pf-select')
-      sel.value = 'billiards'
+      sel.value = 'racing'
       sel.dispatchEvent(new Event('change'))
       expect(root.querySelector('.pf-line')).toBeNull()
       expect(q('.pf-chart').textContent).toContain('Aún no hay partidas')
@@ -185,12 +185,12 @@ describe('pantalla Perfil', () => {
   })
 
   describe('ELO por juego', () => {
-    it('7 filas, con «—» donde no hay ELO', async () => {
+    it('5 filas, con «—» donde no hay ELO', async () => {
       await open()
       const rows = all('.pf-bar')
-      expect(rows).toHaveLength(7)
+      expect(rows).toHaveLength(5)
       const vals = rows.map((r) => r.querySelector('.pf-bar-val')!.textContent)
-      expect(vals).toEqual(['1300', '—', '—', '—', '1100', '—', '—'])
+      expect(vals).toEqual(['1300', '—', '—', '—', '1100'])
       expect(rows[0].querySelector<HTMLElement>('.pf-bar-fill')!.style.getPropertyValue('--w')).toBe('75%')
     })
   })
