@@ -1,6 +1,7 @@
 // Progreso de carrera: vueltas, clasificación, diferencias y reglas del final.
 // Todo indexado por id de jugador (pensado para N), sin puntos de control.
 
+import type { MatchStats } from '../../core/contracts'
 import { FINISH_GRACE_MS, LAP_MIN_FRACTION, TRACE_STEP } from './config'
 import type { Car } from './car'
 import { type Track, project } from './track'
@@ -101,4 +102,57 @@ export function formatRaceTime(ms: number): string {
   const m = Math.floor(d / 600)
   const s = Math.floor((d % 600) / 10)
   return `${m}:${String(s).padStart(2, '0')}.${d % 10}`
+}
+
+/** «+1,4 s» (voy detrás), «−0,8 s» (voy delante), «0,0 s». */
+export function formatGap(ms: number): string {
+  const sign = ms > 0 ? '+' : ms < 0 ? '−' : ''
+  return `${sign}${(Math.abs(ms) / 1000).toFixed(1).replace('.', ',')} s`
+}
+
+/** Instante (ms de carrera) en que se pasó por `dist`, interpolando la traza; null si aún no se llegó. */
+function timeAt(trace: number[], dist: number): number | null {
+  const k = Math.floor(dist / TRACE_STEP)
+  const a = trace[k]
+  if (a === undefined) return null
+  const b = trace[k + 1]
+  if (b === undefined) return a
+  return a + ((dist - k * TRACE_STEP) / TRACE_STEP) * (b - a)
+}
+
+/**
+ * Ms de cada vuelta completada, sacados de la traza de tiempos (que se guarda con el progreso, así
+ * que sobrevive a una recarga). La primera vuelta cuenta desde que se cruza la meta por primera vez
+ * (la parrilla está detrás); la última, hasta el tiempo final exacto.
+ */
+export function lapTimes(p: Progress, t: Track): number[] {
+  const out: number[] = []
+  let start = timeAt(p.trace, 0) ?? 0
+  for (let n = 1; n <= p.lap; n++) {
+    const end = n === p.lap && p.finishMs !== null ? p.finishMs : timeAt(p.trace, n * t.length)
+    if (end === null) break
+    out.push(Math.max(0, Math.round(end - start)))
+    start = end
+  }
+  return out
+}
+
+/** Mejor y última vuelta (null hasta la primera). */
+export function bestLast(laps: number[]): { best: number; last: number } | null {
+  return laps.length ? { best: Math.min(...laps), last: laps[laps.length - 1]! } : null
+}
+
+/**
+ * Filas de la pantalla de resultado desde mi perspectiva. El rival «—» en lo que no se conoce: de
+ * él solo llega el tiempo final, no sus vueltas.
+ */
+export function raceStats(myMs: number | null, rivalMs: number | null, laps: number[]): MatchStats {
+  const best = bestLast(laps)
+  return {
+    rows: [
+      { label: 'Tiempo', me: myMs === null ? 'DNF' : formatRaceTime(myMs), opp: rivalMs === null ? '—' : formatRaceTime(rivalMs) },
+      { label: 'Mejor vuelta', me: best ? formatRaceTime(best.best) : '—', opp: '—' },
+      ...laps.map((ms, i) => ({ label: `Vuelta ${i + 1}`, me: formatRaceTime(ms), opp: '—' })),
+    ],
+  }
 }

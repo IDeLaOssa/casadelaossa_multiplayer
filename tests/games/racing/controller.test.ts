@@ -282,6 +282,18 @@ describe('startRacing: llegada', () => {
     expect(gr.winner).toBe('me')
     expect(hr.score).toBe(gr.score)
     expect(hr.score).toMatch(scoreRe)
+    // Las estadísticas van desde mi perspectiva: tiempo de cada uno, mejor vuelta y una fila por vuelta mía.
+    const { host: tHost, guest: tGuest } = host.last().finishTimes as { host: number; guest: number }
+    for (const [r, mine, theirs] of [[hr, tHost, tGuest], [gr, tGuest, tHost]] as const) {
+      const rows = r.stats!.rows
+      expect(rows[0]).toEqual({ label: 'Tiempo', me: formatRaceTime(mine), opp: formatRaceTime(theirs) })
+      expect(rows[1]!.label).toBe('Mejor vuelta')
+      expect(rows[1]!.opp).toBe('—')
+      // Una fila por vuelta completada (la carrera de prueba es de una vuelta).
+      expect(rows.slice(2).map((x) => x.label)).toEqual(['Vuelta 1'])
+      expect(rows[2]!.me).toBe(rows[1]!.me)
+      expect(rows.every((x, i) => i === 0 || x.opp === '—')).toBe(true)
+    }
     const times = host.last().result && host.last().finishTimes
     expect(times).toEqual(guest.last().finishTimes)
     const { host: th, guest: tg } = times as { host: number; guest: number }
@@ -371,8 +383,10 @@ describe('startRacing: llegada', () => {
     clock.until(() => guest.finish.mock.calls.length > 0)
     expect(clock.now() - at).toBeLessThan(FINISH_GRACE_MS + 1000)
     const score = `${formatRaceTime(t)}-DNF`
-    expect(host.finish).toHaveBeenCalledWith({ winner: 'me', score })
-    expect(guest.finish).toHaveBeenCalledWith({ winner: 'opponent', score })
+    expect(host.finish).toHaveBeenCalledWith({ winner: 'me', score, stats: expect.anything() })
+    // El rival no terminó: su tiempo es «—» (no se inventa).
+    expect(host.finish.mock.calls[0]![0].stats!.rows[0]!.opp).toBe('—')
+    expect(guest.finish).toHaveBeenCalledWith({ winner: 'opponent', score, stats: expect.anything() })
     expect(guest.last().finishTimes).toEqual({ host: t, guest: null })
   })
 
@@ -388,8 +402,8 @@ describe('startRacing: llegada', () => {
     pair.inject('guest', { t: 'fin', ms: t })
     clock.advance(200)
     const score = `${formatRaceTime(t)}-${formatRaceTime(t)}`
-    expect(host.finish).toHaveBeenCalledWith({ winner: 'draw', score })
-    expect(guest.finish).toHaveBeenCalledWith({ winner: 'draw', score })
+    expect(host.finish).toHaveBeenCalledWith({ winner: 'draw', score, stats: expect.anything() })
+    expect(guest.finish).toHaveBeenCalledWith({ winner: 'draw', score, stats: expect.anything() })
     expect(host.last().result).toEqual({ winner: 'draw', done: true })
   })
 })

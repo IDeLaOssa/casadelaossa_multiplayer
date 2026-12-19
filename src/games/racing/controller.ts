@@ -4,7 +4,7 @@ import { COUNTDOWN_MS, SILENCE_MS, TICK_HZ, TRACE_STEP, raceLaps } from './confi
 import { createInputReader } from './input'
 import { createCarTrack, RIVAL_DELAY_MS } from './interp'
 import { MAX_RACE_MS, PLAYERS, parseMsg, stWire, type Phase, type ResumeMsg, type Side, type StMsg, type Times } from './protocol'
-import { decide, formatRaceTime, gapMs, newProgress, standings, updateProgress, type Progress, type RaceOutcome } from './race'
+import { decide, formatRaceTime, gapMs, lapTimes, newProgress, raceStats, standings, updateProgress, type Progress, type RaceOutcome } from './race'
 import { loadFin, loadMe, loadResult, storageGet, storageRemove, storageSet, type Result } from './store'
 import type { Track } from './track'
 import { trackById, type CircuitId } from './tracks'
@@ -275,7 +275,8 @@ export function startRacing(
     finished = true
     const r = result
     const score = PLAYERS.map((p) => (r.times[p] === null ? 'DNF' : formatRaceTime(r.times[p]))).join('-')
-    session.finish({ winner: r.winner === 'draw' ? 'draw' : r.winner === me ? 'me' : 'opponent', score })
+    const stats = raceStats(r.times[me], r.times[rival], lapTimes(prog, track))
+    session.finish({ winner: r.winner === 'draw' ? 'draw' : r.winner === me ? 'me' : 'opponent', score, stats })
   }
 
   // ---- anfitrión: salida y decisión ----

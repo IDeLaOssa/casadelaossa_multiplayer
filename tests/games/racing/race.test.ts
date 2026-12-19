@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { FINISH_GRACE_MS, TRACE_STEP } from '../../../src/games/racing/config'
 import { type Car, newCar } from '../../../src/games/racing/car'
-import { type Progress, decide, formatRaceTime, gapMs, newProgress, raceScoreFits, standings, updateProgress } from '../../../src/games/racing/race'
+import { type Progress, decide, formatRaceTime, formatGap, gapMs, lapTimes, newProgress, raceScoreFits, raceStats, standings, updateProgress } from '../../../src/games/racing/race'
 import { type Track, type Vec, buildTrack, pointAt } from '../../../src/games/racing/track'
 
 function ring(): Track {
@@ -168,5 +168,74 @@ describe('raceScoreFits', () => {
   })
   it('coincide con el formato de formatRaceTime', () => {
     expect(raceScoreFits(`${formatRaceTime(83_456)}-DNF`, 'host')).toBe(true)
+  })
+})
+
+describe('lapTimes', () => {
+  const t = ring()
+  /** Traza hecha con velocidad por vuelta (ms por vuelta): lineal dentro de cada una. */
+  function traceOf(lapMs: number[], lead = 1000): number[] {
+    const n = Math.ceil((t.length * lapMs.length) / TRACE_STEP) + 1
+    const out: number[] = []
+    for (let k = 0; k < n; k++) {
+      const d = k * TRACE_STEP
+      const lap = Math.min(lapMs.length - 1, Math.floor(d / t.length))
+      let ms = lead
+      for (let i = 0; i < lap; i++) ms += lapMs[i]!
+      ms += ((d - lap * t.length) / t.length) * lapMs[lap]!
+      out.push(ms)
+    }
+    return out
+  }
+  const prog = (over: Partial<Progress>): Progress => ({ lap: 0, s: 0, i: 0, dist: 0, finishMs: null, trace: [], ...over })
+
+  it('3 vueltas terminadas: cada una con su tiempo (el último, el final exacto)', () => {
+    const laps = [31_200, 29_900, 30_500]
+    const p = prog({ lap: 3, finishMs: 1000 + 91_600, trace: traceOf(laps) })
+    const r = lapTimes(p, t)
+    expect(r).toHaveLength(3)
+    laps.forEach((ms, i) => expect(Math.abs(r[i]! - ms)).toBeLessThan(2))
+  })
+
+  it('a medias: solo las vueltas completadas; sin ninguna, vacío', () => {
+    const p = prog({ lap: 1, trace: traceOf([31_200, 30_000, 30_000]).slice(0, Math.ceil(t.length / TRACE_STEP) + 5) })
+    expect(lapTimes(p, t)).toHaveLength(1)
+    expect(lapTimes(prog({ lap: 0, trace: [1000, 1100] }), t)).toEqual([])
+    expect(lapTimes(prog({ lap: 2, trace: [] }), t)).toEqual([])
+  })
+
+  it('conduciendo de verdad: tres vueltas, suman lo que pasa entre cruzar la meta y el final', () => {
+    let p = newProgress(t, at(t, -100))
+    p = drive(t, p, -100, 3 * t.length + 40)
+    expect(p.finishMs).not.toBeNull()
+    const r = lapTimes(p, t)
+    expect(r).toHaveLength(3)
+    for (const ms of r) expect(Math.abs(ms - t.length)).toBeLessThan(80)
+  })
+})
+
+describe('formatGap y raceStats', () => {
+  it('formatGap con signo', () => {
+    expect(formatGap(1400)).toBe('+1,4 s')
+    expect(formatGap(-800)).toBe('−0,8 s')
+    expect(formatGap(0)).toBe('0,0 s')
+  })
+
+  it('filas: tiempo, mejor vuelta y una por vuelta; el rival «—» en lo que no se conoce', () => {
+    const s = raceStats(92_000, 95_300, [31_200, 29_900, 30_900])
+    expect(s.rows).toEqual([
+      { label: 'Tiempo', me: '1:32.0', opp: '1:35.3' },
+      { label: 'Mejor vuelta', me: '0:29.9', opp: '—' },
+      { label: 'Vuelta 1', me: '0:31.2', opp: '—' },
+      { label: 'Vuelta 2', me: '0:29.9', opp: '—' },
+      { label: 'Vuelta 3', me: '0:30.9', opp: '—' },
+    ])
+  })
+
+  it('sin vueltas ni tiempo del rival: «—» y mi DNF', () => {
+    expect(raceStats(null, null, []).rows).toEqual([
+      { label: 'Tiempo', me: 'DNF', opp: '—' },
+      { label: 'Mejor vuelta', me: '—', opp: '—' },
+    ])
   })
 })
