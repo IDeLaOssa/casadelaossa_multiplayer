@@ -232,3 +232,32 @@
 .chess-root .chess-moves li { display: grid; grid-template-columns: 1fr 1fr; color: var(--muted); }
 .chess-root .chess-moves li span { color: var(--ink); }
 .chess-root [hidden] { display: none !important; }
+
+/* Piezas capturadas bajo el nombre y ventaja de material */
+.chess-root .chess-id { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.chess-root .chess-captured {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 1.3rem;
+  font-size: 1.05rem;
+  line-height: 1.3rem;
+}
+.chess-root .chess-cap-piece {
+  margin-right: -0.32em;
+  font-family: 'Segoe UI Symbol', 'Noto Sans Symbols 2', 'DejaVu Sans', 'Apple Symbols', serif;
+}
+.chess-root .chess-cap-piece.w { color: #fffdf6; -webkit-text-stroke: 0.8px #2a2a2a; }
+.chess-root .chess-cap-piece.b { color: #1d1d1f; -webkit-text-stroke: 0.4px #000; text-shadow: 0 0 2px rgba(255, 255, 255, 0.5); }
+.chess-root .chess-adv { margin-left: calc(0.32em + 6px); font-size: 0.8rem; font-weight: 700; color: var(--muted); }
+
+/* Capa de flechas y círculos (botón derecho): encima del tablero, sin recoger eventos */
+.chess-root .chess-board { position: relative; }
+.chess-root .chess-arrows {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}

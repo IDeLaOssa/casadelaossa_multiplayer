@@ -4,7 +4,7 @@ import { createBoard, glyph, pieceName } from './board'
 import { formatClock } from './clock'
 import { CLOCK_TICK_MS, ECHO_TIMEOUT_MS, FLAG_GRACE_MS, FLAG_TRUST_MS } from './config'
 import {
-  applyEntry, describeOutcome, initialState, other, toMatchResult,
+  applyEntry, capturedBy, chessStats, describeOutcome, initialState, materialDiff, other, toMatchResult,
   type ChessMsg, type Color, type Entry,
 } from './logic'
 import './chess.css'
@@ -54,8 +54,12 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
     const clock = el('div', 'chess-clock')
     clock.setAttribute('role', 'timer')
     clock.setAttribute('aria-label', `Reloj de ${COLOR_LABEL[color].toLowerCase()}`)
-    bar.append(who, clock)
-    return { bar, clock }
+    const captured = el('div', 'chess-captured')
+    captured.setAttribute('aria-label', `Piezas capturadas por ${COLOR_LABEL[color].toLowerCase()}`)
+    const id = el('div', 'chess-id')
+    id.append(who, captured)
+    bar.append(id, clock)
+    return { bar, clock, captured }
   }
   const top = playerBar(opp, session.opponent.name)
   const bottom = playerBar(me, session.me.name)
@@ -63,6 +67,7 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
     me === 'white' ? { white: mine, black: theirs } : { white: theirs, black: mine }
   const clocks = byColor(bottom.clock, top.clock)
   const bars = byColor(bottom.bar, top.bar)
+  const capturedEls = byColor(bottom.captured, top.captured)
 
   const board = createBoard(me, {
     onSquareClick,
@@ -213,6 +218,7 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
       oppZeroSince = null
       selected = null
       closePromotion()
+      board.clearMarks()
     }
     if (entry.t === 'move' && from === 'me') awaitingEcho = false
     if (!awaitingEcho) clearEchoTimer()
@@ -226,7 +232,7 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
       finished = true
       stopTimer()
       clearEchoTimer()
-      session.finish(toMatchResult(state.outcome, me))
+      session.finish({ ...toMatchResult(state.outcome, me), stats: chessStats(state, me) })
     }
     render()
   }
@@ -290,6 +296,7 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
     renderStatus()
     renderActions()
     renderMoves()
+    renderCaptured()
   }
 
   /** El selector se construye y enfoca solo al abrirse; los repintados no tocan el foco. */
@@ -336,6 +343,28 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
     for (const e of [confirmText, yesBtn, noBtn]) e.hidden = !confirmResign
     offerBtn.textContent = state.pendingOffer === me ? 'Tablas ofrecidas' : 'Ofrecer tablas'
     offerBtn.disabled = state.pendingOffer !== null
+  }
+
+  /** Piezas capturadas bajo cada nombre y «+N» a quien va por delante. */
+  function renderCaptured() {
+    const fen = state.chess.fen()
+    if (capturedEls.white.dataset.fen === fen) return
+    const caps = capturedBy(fen)
+    const diff = materialDiff(fen)
+    for (const c of ['white', 'black'] as const) {
+      const box = capturedEls[c]
+      box.dataset.fen = fen
+      box.replaceChildren()
+      // lo que captura un color son piezas del otro
+      for (const t of caps[c]) {
+        const p = el('span', `chess-cap-piece ${c === 'white' ? 'b' : 'w'}`, glyph(t))
+        p.setAttribute('aria-hidden', 'true')
+        box.append(p)
+      }
+      const ahead = c === 'white' ? diff : -diff
+      if (ahead > 0) box.append(el('span', 'chess-adv', `+${ahead}`))
+      box.setAttribute('aria-label', `Piezas capturadas por ${COLOR_LABEL[c].toLowerCase()}${ahead > 0 ? `, ventaja de ${ahead}` : ''}`)
+    }
   }
 
   function renderMoves() {

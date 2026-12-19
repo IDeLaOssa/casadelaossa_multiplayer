@@ -76,7 +76,7 @@ describe('montaje del ajedrez', () => {
     t.pair.host.net.send({ t: 'move', san: 'g4', spent: 500 })
     sq(t.guestEl, 'd8').click()
     sq(t.guestEl, 'h4').click()
-    expect(t.results).toEqual([
+    expect(t.results).toMatchObject([
       { side: 'host', result: { winner: 'opponent', reason: 'normal', score: 'Jaque mate' } },
       { side: 'guest', result: { winner: 'me', reason: 'normal', score: 'Jaque mate' } },
     ])
@@ -116,7 +116,7 @@ describe('montaje del ajedrez', () => {
     btn(t.guestEl, 'Rendirse').click()
     expect(t.results).toEqual([])
     btn(t.guestEl, 'Sí, rendirme').click()
-    expect(t.results).toEqual([
+    expect(t.results).toMatchObject([
       { side: 'host', result: { winner: 'me', reason: 'resign' } },
       { side: 'guest', result: { winner: 'opponent', reason: 'resign' } },
     ])
@@ -127,7 +127,7 @@ describe('montaje del ajedrez', () => {
     btn(t.hostEl, 'Ofrecer tablas').click()
     expect(btn(t.hostEl, 'Tablas ofrecidas').disabled).toBe(true)
     btn(t.guestEl, 'Aceptar').click()
-    expect(t.results.map((r) => r.result)).toEqual([
+    expect(t.results.map((r) => r.result)).toMatchObject([
       { winner: 'draw', reason: 'normal', score: 'Tablas por acuerdo' },
       { winner: 'draw', reason: 'normal', score: 'Tablas por acuerdo' },
     ])
@@ -136,7 +136,7 @@ describe('montaje del ajedrez', () => {
   it('pierde por tiempo quien agota su reloj', () => {
     const t = setup()
     vi.advanceTimersByTime(300_100)
-    expect(t.results).toEqual([
+    expect(t.results).toMatchObject([
       { side: 'host', result: { winner: 'opponent', reason: 'timeout' } },
       { side: 'guest', result: { winner: 'me', reason: 'timeout' } },
     ])
@@ -151,7 +151,7 @@ describe('montaje del ajedrez', () => {
     vi.advanceTimersByTime(301_000)
     expect(results).toEqual([])
     vi.advanceTimersByTime(1_200)
-    expect(results).toEqual([{ winner: 'me', reason: 'timeout' }])
+    expect(results).toMatchObject([{ winner: 'me', reason: 'timeout' }])
   })
 
   it('ignora una bandera del rival contra mí si mi reloj aún tiene más de 2 s (va a disputa)', () => {
@@ -160,7 +160,7 @@ describe('montaje del ajedrez', () => {
     vi.advanceTimersByTime(10_000)
     t.pair.inject('guest', { t: 'flag', side: 'white' }) // falsa: a las blancas les quedan ~4:50
     // Las negras se creen su propia bandera; las blancas siguen jugando.
-    expect(t.results).toEqual([{ side: 'guest', result: { winner: 'me', reason: 'timeout' } }])
+    expect(t.results).toMatchObject([{ side: 'guest', result: { winner: 'me', reason: 'timeout' } }])
     expect(t.hostEl.querySelector('.chess-status')!.textContent).toBe('Te toca mover.')
     sq(t.hostEl, 'e2').click()
     sq(t.hostEl, 'e4').click()
@@ -181,7 +181,7 @@ describe('montaje del ajedrez', () => {
     vi.advanceTimersByTime(298_500)
     expect(results).toEqual([])
     pair.inject('guest', { t: 'flag', side: 'white' })
-    expect(results).toEqual([{ winner: 'opponent', reason: 'timeout' }])
+    expect(results).toMatchObject([{ winner: 'opponent', reason: 'timeout' }])
   })
 
   it('arrastrar: la pieza fantasma va en document.body, fuera del tablero, y se retira al soltar', () => {
@@ -272,5 +272,144 @@ describe('montaje del ajedrez', () => {
     t.pair.inject('host', { t: 'resign' })
     vi.advanceTimersByTime(600_000)
     expect(t.results).toEqual([])
+  })
+})
+
+describe('piezas capturadas y material', () => {
+  const jugar = (t: ReturnType<typeof setup>, sans: string[]) =>
+    sans.forEach((san, i) => (i % 2 === 0 ? t.pair.host : t.pair.guest).net.send({ t: 'move', san, spent: 100 }))
+  const capt = (root: HTMLElement, side: 'top' | 'bottom') =>
+    root.querySelectorAll<HTMLElement>('.chess-player')[side === 'top' ? 0 : 1]!.querySelector<HTMLElement>('.chess-captured')!
+
+  it('sin capturas no hay piezas ni «+N»', () => {
+    const t = setup()
+    expect(capt(t.hostEl, 'bottom').textContent).toBe('')
+    expect(capt(t.hostEl, 'top').textContent).toBe('')
+  })
+
+  it('muestra bajo cada nombre lo que ha capturado y «+N» al que va por delante', () => {
+    const t = setup()
+    jugar(t, ['e4', 'e5', 'Qh5', 'Nc6', 'Qxf7+', 'Kxf7'])
+    // en el tablero de blancas: abajo = blancas (capturaron un peón), arriba = negras (capturaron una dama)
+    const bajo = capt(t.hostEl, 'bottom')
+    const alto = capt(t.hostEl, 'top')
+    expect(bajo.querySelectorAll('.chess-cap-piece')).toHaveLength(1)
+    expect(bajo.textContent).toContain('♟')
+    expect(alto.textContent).toContain('♛')
+    expect(bajo.querySelector('.chess-adv')).toBeNull()
+    expect(alto.querySelector('.chess-adv')!.textContent).toBe('+8')
+    // el invitado ve lo mismo con las posiciones cambiadas
+    expect(capt(t.guestEl, 'bottom').querySelector('.chess-adv')!.textContent).toBe('+8')
+  })
+
+  it('agrupa las piezas repetidas', () => {
+    const t = setup()
+    jugar(t, ['e4', 'd5', 'exd5', 'Qxd5', 'Nc3', 'Qxg2'])
+    // blancas capturaron 1 peón; negras 2 peones
+    const negras = capt(t.hostEl, 'top')
+    expect(negras.querySelectorAll('.chess-cap-piece')).toHaveLength(2)
+    expect(negras.querySelector('.chess-adv')!.textContent).toBe('+1')
+  })
+})
+
+describe('flechas con el botón derecho', () => {
+  const pe = (type: string, target: Element, button: number, x = 0, y = 0) =>
+    target.dispatchEvent(new PointerEvent(type, { bubbles: true, button, pointerId: 1, clientX: x, clientY: y }))
+  const marcas = (root: HTMLElement) => root.querySelectorAll('.chess-board svg .chess-arrow, .chess-board svg .chess-circle')
+  const derecho = (root: HTMLElement, a: string, b: string) => {
+    pe('pointerdown', sq(root, a), 2)
+    pe('pointerup', sq(root, b), 2)
+  }
+
+  it('arrastrar con el derecho dibuja una flecha; repetir la quita', () => {
+    const t = setup()
+    derecho(t.hostEl, 'e2', 'e4')
+    expect(t.hostEl.querySelectorAll('.chess-board svg .chess-arrow')).toHaveLength(1)
+    derecho(t.hostEl, 'e2', 'e4')
+    expect(marcas(t.hostEl)).toHaveLength(0)
+  })
+
+  it('derecho sobre la misma casilla dibuja un círculo', () => {
+    const t = setup()
+    derecho(t.hostEl, 'd4', 'd4')
+    expect(t.hostEl.querySelectorAll('.chess-board svg .chess-circle')).toHaveLength(1)
+  })
+
+  it('el clic izquierdo las borra', () => {
+    const t = setup()
+    derecho(t.hostEl, 'e2', 'e4')
+    derecho(t.hostEl, 'd4', 'd4')
+    expect(marcas(t.hostEl)).toHaveLength(2)
+    pe('pointerdown', sq(t.hostEl, 'a3'), 0)
+    expect(marcas(t.hostEl)).toHaveLength(0)
+  })
+
+  it('una jugada nueva las borra', () => {
+    const t = setup()
+    derecho(t.hostEl, 'e2', 'e4')
+    t.pair.host.net.send({ t: 'move', san: 'e4', spent: 100 })
+    expect(marcas(t.hostEl)).toHaveLength(0)
+  })
+
+  it('el menú contextual del tablero queda prevenido', () => {
+    const t = setup()
+    const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })
+    sq(t.hostEl, 'e2').dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(true)
+  })
+
+  it('el derecho no selecciona, mueve ni agarra piezas', () => {
+    const t = setup()
+    derecho(t.hostEl, 'e2', 'e4')
+    expect(sq(t.hostEl, 'e2').classList.contains('selected')).toBe(false)
+    expect(sq(t.hostEl, 'e4').classList.contains('target')).toBe(false)
+    expect(sq(t.hostEl, 'e2').getAttribute('aria-label')).toBe('e2, peón blanco')
+    expect(document.querySelector('.chess-drag-layer')).toBeNull()
+    // un clic izquierdo normal sigue seleccionando
+    sq(t.hostEl, 'e2').click()
+    expect(sq(t.hostEl, 'e2').classList.contains('selected')).toBe(true)
+    // marcar con el derecho con una pieza seleccionada no la deselecciona ni la mueve
+    derecho(t.hostEl, 'e2', 'e4')
+    expect(sq(t.hostEl, 'e2').classList.contains('selected')).toBe(true)
+    expect(sq(t.hostEl, 'e2').getAttribute('aria-label')).toContain('peón blanco')
+  })
+
+  it('las flechas respetan la orientación de las negras (capa por tablero)', () => {
+    const t = setup()
+    derecho(t.guestEl, 'e7', 'e5')
+    const l = t.guestEl.querySelector('.chess-arrow line')!
+    // con negras abajo el rango 7 está cerca del fondo → y 6.5
+    expect(Number(l.getAttribute('y1'))).toBeCloseTo(6.5)
+    expect(t.hostEl.querySelectorAll('.chess-arrow')).toHaveLength(0)
+  })
+
+  it('arrastrar con el izquierdo sigue moviendo piezas', () => {
+    const t = setup()
+    const board = t.hostEl.querySelector('.chess-board')!
+    pe('pointerdown', sq(t.hostEl, 'e2'), 0, 10, 10)
+    pe('pointermove', board, 0, 40, 40)
+    expect(document.querySelector('.chess-drag-layer')).not.toBeNull()
+    pe('pointerup', board, 0, 40, 40)
+    expect(document.querySelector('.chess-drag-layer')).toBeNull()
+  })
+})
+
+describe('estadísticas al terminar', () => {
+  it('finish lleva Jugadas, Capturas y Material', () => {
+    const t = setup()
+    const seq = ['e4', 'e5', 'Qh5', 'Nc6', 'Qxf7+', 'Kxf7', 'd4', 'Nxd4', 'c3', 'Nf3+', 'Nxf3']
+    seq.forEach((san, i) => (i % 2 === 0 ? t.pair.host : t.pair.guest).net.send({ t: 'move', san, spent: 100 }))
+    t.pair.guest.net.send({ t: 'resign' })
+    const host = t.results.find((r) => r.side === 'host')!.result
+    const guest = t.results.find((r) => r.side === 'guest')!.result
+    expect(host.stats!.rows.map((r) => r.label)).toEqual(['Jugadas', 'Capturas', 'Material'])
+    const fila = (r: typeof host, l: string) => r.stats!.rows.find((x) => x.label === l)!
+    // blancas: 6 jugadas; negras: 5. Capturas: blancas 2 (peón f7, caballo f3), negras 2 (dama, peón d4)
+    expect(fila(host, 'Jugadas')).toMatchObject({ me: '6', opp: '5' })
+    expect(fila(host, 'Capturas')).toMatchObject({ me: '2', opp: '2' })
+    // blancas: peón (1) + caballo (3) capturados; negras: dama (9) + peón (1)
+    expect(fila(host, 'Material')).toMatchObject({ me: '-6', opp: '+6' })
+    expect(fila(guest, 'Material')).toMatchObject({ me: '+6', opp: '-6' })
+    expect(fila(guest, 'Jugadas')).toMatchObject({ me: '5', opp: '6' })
   })
 })

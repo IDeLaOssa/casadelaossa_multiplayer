@@ -1,5 +1,5 @@
-import { Chess, type Square } from 'chess.js'
-import type { MatchResult } from '../../core/contracts'
+import { Chess, type PieceSymbol, type Square } from 'chess.js'
+import type { MatchResult, MatchStats } from '../../core/contracts'
 import type { Clocks } from './clock'
 import { INCREMENT_MS, INITIAL_MS } from './config'
 
@@ -205,5 +205,68 @@ export function describeOutcome(o: Outcome, me: Color): string {
       if (o.winner === 'draw') return 'Tiempo agotado, pero sin material para dar mate: tablas.'
       return won ? 'Tu rival se ha quedado sin tiempo. Has ganado.' : 'Te has quedado sin tiempo. Has perdido.'
     default: return SCORE[o.reason] ?? 'Tablas'
+  }
+}
+
+// ---- capturas y material ----
+const ORDEN: PieceSymbol[] = ['p', 'n', 'b', 'r', 'q']
+const INICIAL: Record<PieceSymbol, number> = { p: 8, n: 2, b: 2, r: 2, q: 1, k: 1 }
+/** Valor de cada pieza (el rey no cuenta). */
+export const VALOR: Record<PieceSymbol, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 }
+
+function contar(fen: string): Record<'w' | 'b', Record<PieceSymbol, number>> {
+  const c = {
+    w: { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 },
+    b: { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 },
+  }
+  for (const ch of fen.split(' ')[0]!) {
+    const t = ch.toLowerCase() as PieceSymbol
+    if (t in INICIAL && /[a-z]/i.test(ch)) c[ch === ch.toUpperCase() ? 'w' : 'b'][t]++
+  }
+  return c
+}
+
+/**
+ * Piezas que ha capturado cada color, ordenadas p, n, b, r, q: lo que le falta
+ * al rival respecto al material inicial. Una pieza «de más» (promoción) tapa un
+ * peón ausente: ese peón no fue capturado, se convirtió.
+ */
+export function capturedBy(fen: string): { white: PieceSymbol[]; black: PieceSymbol[] } {
+  const n = contar(fen)
+  const faltan = (lado: 'w' | 'b'): PieceSymbol[] => {
+    const falta = (t: PieceSymbol) => Math.max(0, INICIAL[t] - n[lado][t])
+    const promociones = ORDEN.filter((t) => t !== 'p')
+      .reduce((a, t) => a + Math.max(0, n[lado][t] - INICIAL[t]), 0)
+    const out: PieceSymbol[] = []
+    for (const t of ORDEN) {
+      const cuantas = t === 'p' ? Math.max(0, falta('p') - promociones) : falta(t)
+      for (let i = 0; i < cuantas; i++) out.push(t)
+    }
+    return out
+  }
+  return { white: faltan('b'), black: faltan('w') }
+}
+
+/** Material de las blancas menos el de las negras, según lo que hay en el tablero. */
+export function materialDiff(fen: string): number {
+  const n = contar(fen)
+  const total = (l: 'w' | 'b') => ORDEN.reduce((a, t) => a + n[l][t] * VALOR[t], 0)
+  return total('w') - total('b')
+}
+
+/** «+N» / «-N» / «0» desde el punto de vista de quien va `delta` por delante. */
+const signed = (d: number): string => (d > 0 ? `+${d}` : d < 0 ? `-${-d}` : '0')
+
+/** Estadísticas de la partida desde mi perspectiva (jugadas, capturas, material). */
+export function chessStats(s: ChessState, me: Color): MatchStats {
+  const mias = s.sans.filter((_, i) => (i % 2 === 0) === (me === 'white')).length
+  const caps = capturedBy(s.chess.fen())
+  const delta = materialDiff(s.chess.fen()) * (me === 'white' ? 1 : -1)
+  return {
+    rows: [
+      { label: 'Jugadas', me: String(mias), opp: String(s.sans.length - mias) },
+      { label: 'Capturas', me: String(caps[me].length), opp: String(caps[other(me)].length) },
+      { label: 'Material', me: signed(delta), opp: signed(-delta) },
+    ],
   }
 }
