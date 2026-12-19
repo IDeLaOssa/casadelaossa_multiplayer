@@ -1,8 +1,9 @@
 import type { MatchSession } from '../../core/contracts'
-import { START_PAUSE_MS, TABLE_H, TABLE_W, TICK_HZ, winGoals } from './config'
+import { MALLET_R, PUCK_R, START_PAUSE_MS, TABLE_H, TABLE_W, TICK_HZ, winGoals } from './config'
 import { createTrack, RIVAL_DELAY_MS } from './interp'
 import { clampToHalf, drift, initialWorld, step, type Body, type Side, type Vec, type World } from './physics'
 import { parseMsg, stWire, type AhMsg, type StMsg } from './protocol'
+import { createAhStats } from './stats'
 
 export type View = {
   world: World
@@ -39,6 +40,8 @@ const RTT_ALPHA = 0.2
 const MAX_LATENCY_MS = 250
 /** El disco del otro se dibuja corrigiendo el error poco a poco; si es mayor, de golpe. */
 const SMOOTH = 0.25
+/** Distancia de contacto disco-mazo (con un pequeño margen) para contar un golpe. */
+const HIT_DIST = PUCK_R + MALLET_R + 1
 const SNAP_ERR = 80
 
 // sessionStorage puede no existir o fallar (modo privado): entonces se sigue sin él.
@@ -138,6 +141,19 @@ export function startAirHockey(
   /** Último mensaje del rival; null mientras no ha llegado ninguno (el rival no está listo). */
   let lastHeard: number | null = null
   const cancels: (() => void)[] = []
+  // Estadísticas locales: solo cuento los golpes que simulo yo (el disco es mío), así ni un
+  // traspaso ni una recarga cuentan dos veces; tras recargar empiezan de cero.
+  const stats = createAhStats(me)
+  const touching: Record<Side, boolean> = { host: false, guest: false }
+  const countHits = () => {
+    const p = world.puck
+    for (const side of ['host', 'guest'] as const) {
+      const m = world.mallets[side]
+      const near = Math.hypot(p.x - m.x, p.y - m.y) <= HIT_DIST
+      if (near && !touching[side]) stats.hit(side, Math.hypot(p.vx, p.vy))
+      touching[side] = near
+    }
+  }
 
   // ---- mundo local ----
   let world: World = opts?.world ? structuredClone(opts.world) : initialWorld()
@@ -193,7 +209,7 @@ export function startAirHockey(
   const finishOnce = (w: Pick<World, 'over' | 'score'>) => {
     if (finished || !w.over) return
     finished = true
-    session.finish({ winner: w.over === me ? 'me' : 'opponent', score: `${w.score.host}-${w.score.guest}` })
+    session.finish({ winner: w.over === me ? 'me' : 'opponent', score: `${w.score.host}-${w.score.guest}`, stats: stats.rows(w.score) })
   }
   const send = (data: unknown) => {
     if (!stopped) net.send(data)
@@ -276,7 +292,10 @@ export function startAirHockey(
     }
     const r = step(world, t, DT)
     if (r.goal) role.onOwnGoal(r.world, r.goal)
-    else world = r.world
+    else {
+      world = r.world
+      if (world.pauseMs <= 0) countHits()
+    }
     if (!world.over && own === me && inRivalHalf(world.puck)) handOff()
   }
 

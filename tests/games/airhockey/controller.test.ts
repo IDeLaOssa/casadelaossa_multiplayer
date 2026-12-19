@@ -643,8 +643,8 @@ describe('startAirHockey: fin de partida', () => {
     clock.advance(2000)
     expect(host.finish).toHaveBeenCalledTimes(1)
     expect(guest.finish).toHaveBeenCalledTimes(1)
-    expect(host.finish).toHaveBeenCalledWith({ winner: 'me', score: '7-0' })
-    expect(guest.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '7-0' })
+    expect(host.finish).toHaveBeenCalledWith({ winner: 'me', score: '7-0', stats: expect.anything() })
+    expect(guest.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '7-0', stats: expect.anything() })
     expect(host.last().world.over).toBe('host')
     expect(guest.last().world.over).toBe('host')
     // El anfitrión mandó varios st finales con over.
@@ -679,9 +679,9 @@ describe('startAirHockey: reenvío del final', () => {
     clock.advance(5000)
     expect(dropped).toBe(30)
     expect(guest.finish).toHaveBeenCalledTimes(1)
-    expect(guest.finish).toHaveBeenCalledWith({ winner: 'me', score: '2-7' })
+    expect(guest.finish).toHaveBeenCalledWith({ winner: 'me', score: '2-7', stats: expect.anything() })
     expect(host.finish).toHaveBeenCalledTimes(1)
-    expect(host.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '2-7' })
+    expect(host.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '2-7', stats: expect.anything() })
   })
 
   it('tras over reenvía el st final con cada "hi" hasta stop()', () => {
@@ -732,7 +732,7 @@ describe('startAirHockey: el invitado termina al ver el final', () => {
     expect(guest.last().world.over).toBe('host')
     expect(guest.last().world.score).toEqual({ host: 7, guest: 3 })
     expect(guest.session.finish).toHaveBeenCalledTimes(1)
-    expect(guest.session.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '7-3' })
+    expect(guest.session.finish).toHaveBeenCalledWith({ winner: 'opponent', score: '7-3', stats: expect.anything() })
     clock.advance(2000)
     expect(guest.session.finish).toHaveBeenCalledTimes(1)
   })
@@ -1096,5 +1096,39 @@ describe('startAirHockey: stop', () => {
     h.stop()
     clock.advance(1000)
     expect(host.sent.length + guest.sent.length).toBe(sent)
+  })
+})
+
+describe('startAirHockey: estadísticas', () => {
+  const rowsOf = (s: { finish: { mock: { calls: [MatchResult][] } } }) => s.finish.mock.calls[0][0].stats!.rows
+  const get = (rows: { label: string; me: string; opp: string }[], l: string) => rows.find((r) => r.label === l)!
+
+  it('cuenta mis golpes y la velocidad máx. tras el golpe, y el gol final', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    // Disco quieto sobre mi mazo en mi mitad: el mazo lo golpea al ir hacia él.
+    const w = liveWorld({ x: TABLE_W / 2, y: TABLE_H - 0.15 * TABLE_H - 60, vx: 0, vy: 0 }, { host: 6, guest: 0 })
+    start(host, clock, w)
+    start(guest, clock)
+    host.aim = { x: TABLE_W / 2, y: TABLE_H - 0.15 * TABLE_H - 200 }
+    clock.advance(3000)
+    expect(host.finish).toHaveBeenCalledTimes(1)
+    const rows = rowsOf(host)
+    expect(get(rows, 'Goles')).toMatchObject({ me: '7', opp: '0' })
+    expect(Number(get(rows, 'Golpes').me)).toBeGreaterThanOrEqual(7)
+    expect(get(rows, 'Velocidad máx.').me).toMatch(/^[1-9]\d* u\/s$/)
+    expect(get(rows, 'Velocidad máx.').opp).toBe('0 u/s')
+  })
+
+  it('sin golpes en la partida, «0» y nunca menos golpes que goles', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    start(host, clock, liveWorld({ x: TABLE_W / 2, y: 40, vx: 0, vy: -1200 }, { host: 6, guest: 0 }))
+    start(guest, clock)
+    clock.advance(2000)
+    const rows = rowsOf(host)
+    expect(get(rows, 'Golpes')).toMatchObject({ me: '7', opp: '0' })
+    expect(get(rows, 'Velocidad máx.')).toMatchObject({ me: '0 u/s', opp: '0 u/s' })
+    expect(rowsOf(guest).find((r) => r.label === 'Goles')).toMatchObject({ me: '0', opp: '7' })
   })
 })
