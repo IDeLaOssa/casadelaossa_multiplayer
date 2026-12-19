@@ -1108,4 +1108,28 @@ describe('startFutsal: estadísticas y ¡GOL!', () => {
     expect(host.last().lastGoal).toEqual({ n: 1, by: 'host' })
     expect(guest.last().lastGoal).toEqual({ n: 1, by: 'host' })
   })
+
+  it('un invitado que recarga a mitad de partida (2-1) no ve un «¡GOL!» falso, pero sí uno real después', () => {
+    const clock = fakeClock()
+    const { pair, host, guest } = setup()
+    const shotUp = () =>
+      liveWorld((w) => {
+        w.ball = { x: 230, y: 120, vx: 0, vy: -1200 }
+        place(w, 'host', 560, 940)
+        place(w, 'guest', 560, 300)
+        w.ball = { x: 100, y: 600, vx: 0, vy: 0 }
+      })
+    start(guest, clock, shotUp())
+    clock.advance(100) // primeros fotogramas, aún sin saber nada del anfitrión (0-0 local)
+    // Primer st del anfitrión con el marcador real, tras recargar.
+    pair.inject('host', { t: 'st', seq: 1, pl: { ...guestPl, x: 300, y: 800, fy: -1 }, kx: 300, hseq: 0, own: 'host', ko: 0, epoch: 'e1', score: { host: 2, guest: 1 }, clock: 60_000, golden: false, pause: 0, over: null })
+    clock.advance(500)
+    expect(guest.last().world.score).toEqual({ host: 2, guest: 1 })
+    for (const v of guest.views) expect(v.lastGoal ?? null).toBeNull()
+    // Un gol real después (el anfitrión informa 3-1) sí lo levanta, con su autor.
+    pair.inject('host', { t: 'st', seq: 2, pl: { ...guestPl, x: 300, y: 800, fy: -1 }, kx: 300, hseq: 0, own: 'host', ko: 0, epoch: 'e1', score: { host: 3, guest: 1 }, clock: 59_000, golden: false, pause: 0, over: null })
+    clock.advance(200)
+    expect(guest.last().lastGoal).toEqual({ n: 1, by: 'host' })
+    void host
+  })
 })

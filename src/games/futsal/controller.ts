@@ -621,12 +621,17 @@ export function startFutsal(
       }
     }
     const shown = frameWorld(now)
-    if (seenScore) {
-      for (const side of ['host', 'guest'] as const) {
-        if (shown.score[side] > seenScore[side]) lastGoal = { n: (lastGoal?.n ?? 0) + 1, by: side }
+    // El marcador solo es fiable cuando lo manda la autoridad: el anfitrión lo lleva él; el invitado
+    // lo adopta con el primer st del anfitrión (al recargar a mitad de partida salta de 0 a N, y eso
+    // no es un gol). Hasta entonces no se compara; el primer marcador fiable es la referencia.
+    if (isHost || rivalKnown) {
+      if (seenScore) {
+        const up = (['host', 'guest'] as const).filter((side) => shown.score[side] > seenScore![side])
+        // Si suben los dos en un mismo fotograma no se atribuye a nadie (no hay rótulo).
+        if (up.length === 1) lastGoal = { n: (lastGoal?.n ?? 0) + 1, by: up[0] }
       }
+      seenScore = { ...shown.score }
     }
-    seenScore = { ...shown.score }
     onFrame({ world: shown, lastGoal, mySide: me, waiting: waiting(), transport: transport(), rttMs: rtt === null ? null : Math.round(rtt) })
     role.afterFrame()
   })
