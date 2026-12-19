@@ -14,7 +14,8 @@ import type * as PhaserNS from 'phaser'
 import type { Avatar } from '../../core/types'
 import { createStrideAnimator, FRAMES, POSES, type Frame, type StrideAnimator } from '../court/anim'
 import { avatarCanvas, defaultAvatar, type Team } from '../court/avatars'
-import { BALL_R, DRIBBLE_CD_MS, GOAL_W, PLAYER_R, keeperY } from './config'
+import { BALL_R, DRIBBLE_CD_MS, GOAL_W, PLAYER_R, SHOT_MIN, keeperY } from './config'
+import { prefersReducedMotion } from '../../ui/motion'
 import type { FsView } from './controller'
 import { SCREEN_H, SCREEN_W, worldDirToScreen, worldToScreen } from './screen'
 import type { Player, Side, Vec } from './types'
@@ -56,6 +57,14 @@ const C = PITCH_COLORS
 export const PITCH_MARGIN = { x: 34, top: 48, bottom: 24 }
 const MX = PITCH_MARGIN.x
 const MT = PITCH_MARGIN.top
+/** Cuánto se ve el rótulo «¡GOL!» (ms) y puntos máximos de la estela del balón. */
+export const GOAL_TEXT_MS = 1600
+export const TRAIL_MAX = 12
+/** Velocidad (u/s) del balón suelto a partir de la cual deja estela. */
+const TRAIL_SPEED = SHOT_MIN * 0.8
+const GOAL_POP_MS = 260
+const GOAL_FADE_MS = 400
+const GOAL_T_COLORS = { mine: '#facc15', rival: '#f87171' }
 const GOAL_DEPTH = 26
 const GOAL_T = (SCREEN_H - GOAL_W) / 2
 const AREA_R = GOAL_W / 2 + 60
@@ -113,6 +122,25 @@ export function sceneLayout(v: FsView, mySide: Side): SceneLayout {
   }
 }
 
+/**
+ * Flecha de chute (polígono, en coordenadas de pantalla del campo) delante del jugador `at`,
+ * hacia `dir` (en pantalla). Su largo crece con la carga; sin carga no hay flecha.
+ */
+export function shotArrow(at: Vec, dir: Vec, charge: number): Vec[] | null {
+  if (!(charge > 0)) return null
+  const len = Math.hypot(dir.x, dir.y) || 1
+  const ux = dir.x / len
+  const uy = dir.y / len
+  const c = Math.min(1, charge)
+  const start = 44
+  const shaft = 18 + 96 * c
+  const head = 24
+  const hw = 15
+  const sw = 5
+  const at2 = (d: number, w: number): Vec => ({ x: at.x + ux * d - uy * w, y: at.y + uy * d + ux * w })
+  return [at2(start, -sw), at2(start + shaft, -sw), at2(start + shaft, -hw), at2(start + shaft + head, 0), at2(start + shaft, hw), at2(start + shaft, sw), at2(start, sw)]
+}
+
 export type PitchRenderer = { draw(v: FsView): void; destroy(): void }
 
 /**
@@ -158,6 +186,12 @@ export function createPitchRenderer(
       .setDepth(at.depth)
   }
   let pending: FsView | null = null
+  /** Rótulo «¡GOL!» (un único objeto, reutilizado), último gol mostrado y cuándo empezó. */
+  let goalText: PhaserNS.GameObjects.Text | null = null
+  let goalSeen = 0
+  let goalAt: number | null = null
+  /** Últimas posiciones (de pantalla) del balón rápido; la más reciente al final. */
+  const ballTrail: Vec[] = []
   /** Últimas posiciones de cada jugador mientras regatea (estela). */
   const trails: Record<Team, Vec[]> = { mine: [], rival: [] }
 
@@ -262,6 +296,16 @@ export function createPitchRenderer(
         drawStar(o, at.x + Math.cos(a) * (PLAYER_R + 2), at.y - AVATAR_H - 2 + Math.sin(a) * 6, 6)
       }
     }
+    // Flecha de chute (solo la mía): hacia donde encaro, más larga cuanto más cargo.
+    if (team === 'mine' && p.charging) {
+      const arrow = shotArrow(at, worldDirToScreen(p.fx, p.fy, mySide), p.charge)
+      if (arrow) {
+        const hot = Math.max(0, Math.min(1, p.charge))
+        const color = hot < 0.5 ? C.star : hot < 0.85 ? C.charge : 0xef4444
+        o.fillStyle(color, 0.8).fillPoints(arrow, true)
+        o.lineStyle(2, 0x111827, 0.7).strokePoints(arrow, true)
+      }
+    }
     // Carga del chute: barra bajo los pies.
     if (p.charging) {
       const bw = 46
@@ -289,6 +333,47 @@ export function createPitchRenderer(
     t.lineStyle(1.5, C.ballMark, 0.8).strokeCircle(b.x, b.y, BALL_R)
   }
 
+  /** Estela del balón suelto y rápido: segmentos que se afinan y desvanecen hacia atrás (≤ TRAIL_MAX puntos). */
+  function drawTrail(v: FsView, ball: Vec) {
+    const b = v.world.ball
+    const fast = v.world.owner === null && Math.hypot(b.vx, b.vy) >= TRAIL_SPEED
+    if (fast) {
+      ballTrail.push({ x: ball.x, y: ball.y })
+      if (ballTrail.length > TRAIL_MAX) ballTrail.shift()
+    } else if (ballTrail.length) ballTrail.shift()
+    const n = ballTrail.length
+    for (let i = 1; i < n; i++) {
+      const k = i / n
+      ground!.lineStyle(2 + k * (BALL_R * 1.4), C.ball, 0.12 + 0.4 * k)
+      ground!.lineBetween(ballTrail[i - 1].x, ballTrail[i - 1].y, ballTrail[i].x, ballTrail[i].y)
+    }
+  }
+
+  /** «¡GOL!»: aparece al cambiar `lastGoal`; con movimiento reducido no hay escala ni fundido. */
+  function drawGoalText(v: FsView, now: number) {
+    const g = v.lastGoal
+    if (g && g.n !== goalSeen) {
+      goalSeen = g.n
+      goalAt = now
+      goalText?.setColor(g.by === mySide ? GOAL_T_COLORS.mine : GOAL_T_COLORS.rival)
+    }
+    if (!goalText) return
+    const age = goalAt === null ? Infinity : now - goalAt
+    if (age >= GOAL_TEXT_MS) {
+      goalAt = null
+      goalText.setVisible(false)
+      return
+    }
+    goalText.setVisible(true)
+    if (prefersReducedMotion()) {
+      goalText.setScale(1).setAlpha(1)
+      return
+    }
+    const pop = Math.min(1, age / GOAL_POP_MS)
+    goalText.setScale(0.5 + 0.5 * (1 - (1 - pop) * (1 - pop)))
+    goalText.setAlpha(age > GOAL_TEXT_MS - GOAL_FADE_MS ? (GOAL_TEXT_MS - age) / GOAL_FADE_MS : 1)
+  }
+
   function paint(v: FsView) {
     if (!ground) return
     const now = performance.now()
@@ -303,7 +388,9 @@ export function createPitchRenderer(
     drawPlayer('rival', w.players[rival], l.players.rival, now, w.owner === rival)
     drawPlayer('mine', w.players[mySide], l.players.mine, now, w.owner === mySide)
     drawCooldown(w.players[mySide], l.players.mine)
+    drawTrail(v, l.ball)
     drawBall(l.ball)
+    drawGoalText(v, now)
   }
 
   const game = new Phaser.Game({
@@ -337,6 +424,17 @@ export function createPitchRenderer(
         marks.rival = layer(0)
         ballG = layer(0)
         overlay = layer(5000)
+        goalText = this.add
+          .text(MX + SCREEN_W / 2, MT + SCREEN_H * 0.4, '¡GOL!', {
+            fontFamily: 'Anton, Impact, sans-serif',
+            fontSize: '110px',
+            color: GOAL_T_COLORS.mine,
+            stroke: '#000000',
+            strokeThickness: 10,
+          })
+          .setOrigin(0.5)
+          .setDepth(6000)
+          .setVisible(false)
         if (pending) paint(pending)
         onReady?.()
       },
@@ -350,6 +448,8 @@ export function createPitchRenderer(
     },
     destroy() {
       pitchG = ground = ballG = overlay = null
+      goalText = null
+      ballTrail.length = 0
       pending = null
       game.destroy(true)
     },
