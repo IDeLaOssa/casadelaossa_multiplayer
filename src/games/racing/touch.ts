@@ -67,9 +67,10 @@ export const newTiltCalib = (): TiltCalib => ({ sign: null, angle: null })
 
 export function screenGravity(x: number, y: number, angle: number, calib: TiltCalib): [number, number] {
   if (angle === 90 || angle === 270) {
-    if (calib.angle !== angle || calib.sign === null) {
-      // Primera muestra tras entrar en esta orientación: se asume el móvil de pie.
-      calib.angle = angle
+    if (calib.angle !== angle) { calib.angle = angle; calib.sign = null }
+    if (calib.sign === null) {
+      // Entradas en m/s²: no se fija el signo hasta que el móvil esté de verdad de pie (|x| ≥ 0,5 g).
+      if (Math.abs(x) < 0.5 * 9.8) return [0, Math.hypot(x, y)]
       calib.sign = x >= 0 ? 1 : -1
     }
     const s = calib.sign

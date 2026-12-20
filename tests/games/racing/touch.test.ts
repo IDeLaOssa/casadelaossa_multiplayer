@@ -420,7 +420,7 @@ describe('permiso del sensor: gesto y cierre', () => {
 describe('screenGravity: inclinación en apaisado, bajo las dos convenciones', () => {
   const rad = (d: number) => (d * Math.PI) / 180
   // Del vector de pantalla al del dispositivo bajo la convención c (±1), para cualquier ángulo apaisado.
-  const device = (sx: number, sy: number, c: number): [number, number] => [c * sy, -c * sx]
+  const device = (sx: number, sy: number, c: number): [number, number] => [c * sy * 9.8, -c * sx * 9.8]
   for (const angle of [90, 270]) {
     for (const c of [1, -1]) {
       it(`ángulo ${angle}, convención ${c}: reposo ≈ 0° y top a la derecha > 0`, () => {
@@ -444,5 +444,20 @@ describe('screenGravity: inclinación en apaisado, bajo las dos convenciones', (
     const calib = newTiltCalib()
     expect(screenGravity(0.3, 0.9, 0, calib)).toEqual([0.3, 0.9])
     expect(screenGravity(0.3, 0.9, 180, calib)).toEqual([-0.3, -0.9])
+  })
+  it('casi plano no fija el signo y da giro 0; una muestra de pie después sí, con las dos convenciones', () => {
+    for (const c of [1, -1]) {
+      const calib = newTiltCalib()
+      const [fx, fy] = screenGravity(0.8, 0.5, 90, calib)
+      expect(fx).toBe(0)
+      expect(tiltAngle(fx, fy)).toBe(0)
+      expect(calib.sign).toBeNull()
+      screenGravity(-1, 0.2, 90, calib)
+      expect(calib.sign).toBeNull()
+      const [rx, ry] = screenGravity(...device(0, 1, c), 90, calib)
+      expect(tiltAngle(rx, ry)).toBeCloseTo(0, 5)
+      const [tx, ty] = screenGravity(...device(Math.sin(rad(20)), Math.cos(rad(20)), c), 90, calib)
+      expect(tiltAngle(tx, ty)).toBeCloseTo(20, 5)
+    }
   })
 })
