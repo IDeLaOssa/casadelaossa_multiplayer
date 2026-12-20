@@ -21,6 +21,7 @@ vi.mock('../../src/core/challenges', () => ({
 const m = vi.hoisted(() => ({ list: vi.fn() }))
 vi.mock('../../src/core/matches', () => ({ listMatchesOf: m.list }))
 
+import { clearH2hCache } from '../../src/ui/components/h2h-line'
 import { startChallengeFlow } from '../../src/ui/components/outgoing-challenge'
 
 const ts = (ms: number) => ({ toMillis: () => ms })
@@ -40,6 +41,7 @@ describe('reto enviado: caducidad y cancelación contra el servidor', () => {
     h.cancel.mockReset()
     h.get.mockReset()
     h.unwatch.mockReset()
+    clearH2hCache()
     m.list.mockReset().mockResolvedValue([])
     expiresAt = Date.now() + 30_000
   })

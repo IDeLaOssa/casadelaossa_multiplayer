@@ -1,10 +1,13 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MatchDoc } from '../../src/core/types'
-import { h2hLine, h2hText } from '../../src/ui/components/h2h-line'
+const lm = vi.hoisted(() => ({ list: vi.fn() }))
+vi.mock('../../src/core/matches', () => ({ listMatchesOf: lm.list }))
+
+import { clearH2hCache, h2hLine, h2hText } from '../../src/ui/components/h2h-line'
 import { headToHeadIn } from '../../src/ui/catalog'
 
 const flush = async (): Promise<void> => {
-  for (let i = 0; i < 5; i++) await Promise.resolve()
+  for (let i = 0; i < 12; i++) await Promise.resolve()
 }
 
 const match = (game: string, players: [string, string], winner: string | null | 'none'): MatchDoc =>
@@ -79,5 +82,35 @@ describe('h2hLine', () => {
     })
     await flush()
     expect(el.textContent).toBe('')
+  })
+})
+
+describe('lectura compartida (caché 60 s)', () => {
+  beforeEach(() => {
+    clearH2hCache()
+    lm.list.mockReset()
+  })
+  it('dos líneas del mismo uid hacen una sola lectura, también concurrentes', async () => {
+    lm.list.mockResolvedValue([])
+    const a = h2hLine({ me: 'ana', opp: 'bea', game: 'racing' })
+    const b = h2hLine({ me: 'ana', opp: 'mario', game: 'chess' })
+    await flush()
+    expect(lm.list).toHaveBeenCalledTimes(1)
+    expect(lm.list).toHaveBeenCalledWith('ana', 1000)
+    expect(a.textContent).toBe('Primera vez en Carreras')
+    expect(b.textContent).toBe('Primera vez en Ajedrez')
+  })
+  it('tras un rechazo la siguiente llamada reintenta', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    lm.list.mockRejectedValueOnce(new Error('sin red')).mockResolvedValue([])
+    const a = h2hLine({ me: 'ana', opp: 'bea', game: 'racing' })
+    await flush()
+    expect(a.textContent).toBe('')
+    expect(err).toHaveBeenCalledTimes(1)
+    const b = h2hLine({ me: 'ana', opp: 'bea', game: 'racing' })
+    await flush()
+    expect(lm.list).toHaveBeenCalledTimes(2)
+    expect(b.textContent).toBe('Primera vez en Carreras')
+    err.mockRestore()
   })
 })
