@@ -33,14 +33,14 @@ export const SKID_COLOR = 0x1b1b1b
 const CAR_L = 36
 const CAR_W = 20
 /** Diámetro del avatar sobre el coche (u). */
-const BADGE_U = 24
+const BADGE_U = 16
 /** Marcas de derrape: grosor y opacidad. En nieve se ven más, que el gris sobre blanco se pierde. */
 export const SKID_STYLE: Record<'default' | 'snow', { width: number; alpha: number }> = {
   default: { width: 5, alpha: 0.42 },
   snow: { width: 6, alpha: 0.62 },
 }
-/** Anchura (px) de las texturas de coche: nítidas hasta con zoom 2×. */
-const CAR_TEX_PX = 192
+/** Anchura (px) de las texturas de coche: cerca de su tamaño en pantalla, para que no brillen al reducirlas. */
+const CAR_TEX_PX = 128
 /** Las marcas se ven a partir de este derrape y duran tanto (ms). */
 const SKID_MIN = 0.5
 const SKID_LIFE_MS = 2500
@@ -313,6 +313,7 @@ export function createRaceRenderer(
       const img = rivalSprite(i)
       if (img) placeCar(img, c)
     })
+    rivalCars.forEach((sprite, i) => sprite.setVisible(i < rivals.length))
     placeCar(mineCar!, v.me.car)
     // El avatar va sobre el coche, sin girar (se lee siempre derecho).
     badges.mine?.setPosition(v.me.car.x, v.me.car.y)

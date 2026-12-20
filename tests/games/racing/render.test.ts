@@ -223,6 +223,19 @@ describe('createRaceRenderer con Phaser simulado', () => {
     expect(mine.x).toBe(999)
   })
 
+  it('sin rival, su sprite se oculta; con rival, se muestra', () => {
+    const f = fakePhaser()
+    const r = createRaceRenderer(f.Phaser as never, document.createElement('div'), track)
+    f.create()
+    const rival = f.images.find((i) => i.key === 'rc-car-rival-f1')!
+    r.draw(view())
+    expect(rival.visible).toBe(true)
+    r.draw(view({ rivals: [] }))
+    expect(rival.visible).toBe(false)
+    r.draw(view())
+    expect(rival.visible).toBe(true)
+  })
+
   it('el avatar de cada coche va sobre su coche', () => {
     const f = fakePhaser()
     const r = createRaceRenderer(f.Phaser as never, document.createElement('div'), track)

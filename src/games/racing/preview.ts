@@ -38,11 +38,12 @@ export function trackPreview(id: CircuitId | 'random', opts: { animate?: boolean
   canvas.style.height = `${hgt}px`
   canvas.setAttribute('role', 'img')
   canvas.setAttribute('aria-label', track.name)
-  // jsdom no tiene contexto 2D: sin él no se pinta (el elemento sigue valiendo).
-  // El coche de este circuito, como icono en una esquina (se anuncia con su nombre).
+  // El coche de este circuito se anuncia con su nombre.
   canvas.title = CAR_STYLE_LABEL[track.car]
+  // jsdom no tiene contexto 2D: sin él no se pinta (el elemento sigue valiendo).
   const ctx = canvas.getContext('2d')
   if (!ctx) return canvas
+  // ...y se ve como icono en una esquina.
   const icon = carCanvas(track.car, 0xfacc15, 0xa16207, ICON_PX)
 
   const { bounds: b } = track
