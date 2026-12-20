@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createInputReader } from '../../../src/games/racing/input'
-import type { SteerMode } from '../../../src/games/racing/steering'
-import { createRacePad, type SensorSource } from '../../../src/games/racing/touch'
+import { tiltAngle, type SteerMode } from '../../../src/games/racing/steering'
+import { newTiltCalib, screenGravity, createRacePad, type SensorSource } from '../../../src/games/racing/touch'
 
 function ptr(type: string, id = 1, x = 0, y = 0): PointerEvent {
   return new PointerEvent(type, { pointerId: id, clientX: x, clientY: y, bubbles: true, cancelable: true })
@@ -414,5 +414,35 @@ describe('permiso del sensor: gesto y cierre', () => {
     expect(s.subs).toBe(0)
     expect(s.listening()).toBe(false)
     expect(localStorage.getItem('rc-steer')).toBeNull()
+  })
+})
+
+describe('screenGravity: inclinación en apaisado, bajo las dos convenciones', () => {
+  const rad = (d: number) => (d * Math.PI) / 180
+  // Del vector de pantalla al del dispositivo bajo la convención c (±1), para cualquier ángulo apaisado.
+  const device = (sx: number, sy: number, c: number): [number, number] => [c * sy, -c * sx]
+  for (const angle of [90, 270]) {
+    for (const c of [1, -1]) {
+      it(`ángulo ${angle}, convención ${c}: reposo ≈ 0° y top a la derecha > 0`, () => {
+        const calib = newTiltCalib()
+        const [rx, ry] = screenGravity(...device(0, 1, c), angle, calib)
+        expect(tiltAngle(rx, ry)).toBeCloseTo(0, 5)
+        const [tx, ty] = screenGravity(...device(Math.sin(rad(20)), Math.cos(rad(20)), c), angle, calib)
+        expect(tiltAngle(tx, ty)).toBeCloseTo(20, 5)
+        const [lx, ly] = screenGravity(...device(Math.sin(rad(-20)), Math.cos(rad(-20)), c), angle, calib)
+        expect(tiltAngle(lx, ly)).toBeCloseTo(-20, 5)
+      })
+    }
+  }
+  it('al cambiar de orientación se recalibra', () => {
+    const calib = newTiltCalib()
+    screenGravity(...device(0, 1, 1), 90, calib)
+    const [x, y] = screenGravity(...device(0, 1, -1), 270, calib)
+    expect(tiltAngle(x, y)).toBeCloseTo(0, 5)
+  })
+  it('vertical y 180° siguen igual', () => {
+    const calib = newTiltCalib()
+    expect(screenGravity(0.3, 0.9, 0, calib)).toEqual([0.3, 0.9])
+    expect(screenGravity(0.3, 0.9, 180, calib)).toEqual([-0.3, -0.9])
   })
 })

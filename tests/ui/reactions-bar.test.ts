@@ -15,6 +15,8 @@ function setup() {
   const me = document.createElement('div')
   const opp = document.createElement('div')
   document.body.append(host, me, opp)
+  // jsdom no tiene layout: las tarjetas «se ven» salvo que el test diga lo contrario.
+  for (const a of [me, opp]) a.getClientRects = () => [{}] as unknown as DOMRectList
   const un = mountReactionsBar({ host, reactions, anchors: { me, opp } })
   return { host, me, opp, reactions, un, emit: (f: 'me' | 'opponent', i: number) => cbs.forEach((c) => c(f, i)), count: () => cbs.size }
 }
@@ -39,6 +41,23 @@ describe('mountReactionsBar', () => {
     picker.querySelectorAll<HTMLElement>('.reaction-btn')[3]!.click()
     expect(s.reactions.send).toHaveBeenCalledWith(3)
     expect(picker.hidden).toBe(true)
+  })
+
+  it('si la tarjeta no tiene caja (apaisado), la burbuja va a la fila VS con el nombre', () => {
+    const cbs = new Set<(f: 'me' | 'opponent', i: number) => void>()
+    const reactions: Reactions = { send: vi.fn(() => true), on: (cb) => (cbs.add(cb), () => cbs.delete(cb)) }
+    const host = document.createElement('div')
+    const me = document.createElement('div')
+    const opp = document.createElement('div')
+    document.body.append(host, me, opp)
+    for (const a of [me, opp]) a.getClientRects = () => [] as unknown as DOMRectList
+    mountReactionsBar({ host, reactions, anchors: { me, opp }, names: { me: 'Yo', opp: 'Ana' } })
+    cbs.forEach((c) => c('opponent', 4))
+    const b = host.querySelector('.reaction-bubble-fallback')
+    expect(b?.textContent).toBe(`Ana ${REACTIONS[4]}`)
+    expect(opp.querySelector('.reaction-bubble')).toBeNull()
+    vi.advanceTimersByTime(1500)
+    expect(host.querySelector('.reaction-bubble')).toBeNull()
   })
 
   it('mi burbuja sale junto a mi tarjeta y se quita a los 1,5 s', () => {

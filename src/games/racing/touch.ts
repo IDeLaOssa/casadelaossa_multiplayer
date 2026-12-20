@@ -56,14 +56,28 @@ function screenAngle(): number {
   return ((a % 360) + 360) % 360
 }
 
-/** Gira un vector del dispositivo al plano de la pantalla según cómo está girada. */
-function toScreen(x: number, y: number, angle: number): [number, number] {
-  switch (angle) {
-    case 90: return [-y, x]
-    case 180: return [-x, -y]
-    case 270: return [y, -x]
-    default: return [x, y]
+/**
+ * Gira un vector del dispositivo (ya normalizado: gx>0 = inclinado a la derecha) al plano de la pantalla.
+ * En apaisado (90/270) el signo depende de la convención del navegador, así que lo fija `calib`:
+ * con el móvil «de pie» en esa pose, el vector de pantalla debe tener sy ≥ 0 (reposo = 0°).
+ * Negar ambas componentes es un giro de 180°, el sentido izquierda/derecha se conserva.
+ */
+export interface TiltCalib { sign: 1 | -1 | null; angle: number | null }
+export const newTiltCalib = (): TiltCalib => ({ sign: null, angle: null })
+
+export function screenGravity(x: number, y: number, angle: number, calib: TiltCalib): [number, number] {
+  if (angle === 90 || angle === 270) {
+    if (calib.angle !== angle || calib.sign === null) {
+      // Primera muestra tras entrar en esta orientación: se asume el móvil de pie.
+      calib.angle = angle
+      calib.sign = x >= 0 ? 1 : -1
+    }
+    const s = calib.sign
+    return [-y * s, x * s]
   }
+  calib.angle = angle
+  calib.sign = null
+  return angle === 180 ? [-x, -y] : [x, y]
 }
 
 /** Sensor real: `devicemotion` (gravedad) y, si no la da, `deviceorientation`. */
@@ -108,6 +122,7 @@ export function createDeviceSensors(): SensorSource {
     },
     subscribe(cb) {
       let motionSeen = false
+      const calib = newTiltCalib()
       const onMotion = (e: DeviceMotionEvent) => {
         const g = e.accelerationIncludingGravity
         if (!g || g.x == null || g.y == null) return
@@ -115,7 +130,7 @@ export function createDeviceSensors(): SensorSource {
         // Android da la reacción al peso (y>0 en reposo, x<0 al inclinar a la derecha); iOS, la
         // gravedad (signos contrarios). Se normaliza a «gx>0 = inclinado a la derecha».
         const [x, y] = isIOS ? [g.x, -g.y] : [-g.x, g.y]
-        const [sx, sy] = toScreen(x, y, screenAngle())
+        const [sx, sy] = screenGravity(x, y, screenAngle(), calib)
         cb(sx, sy)
       }
       const onOrient = (e: DeviceOrientationEvent) => {

@@ -21,6 +21,8 @@ export function mountReactionsBar(p: {
   host: HTMLElement
   reactions: Reactions
   anchors: { me: HTMLElement; opp: HTMLElement }
+  /** Nombres para la burbuja de reserva (cuando la tarjeta no se ve, p. ej. en apaisado). */
+  names?: { me: string; opp: string }
 }): () => void {
   let muted = isMuted()
   let open = false
@@ -70,9 +72,17 @@ export function mountReactionsBar(p: {
   toggle.addEventListener('click', onToggle)
   muteBtn.addEventListener('click', onMute)
 
-  const bubble = (anchor: HTMLElement, i: number): void => {
-    const el = h('span', { class: `reaction-bubble${prefersReducedMotion() ? '' : ' reaction-bubble-anim'}`, 'aria-hidden': 'true' }, REACTIONS[i]!)
-    anchor.append(el)
+  const bubble = (anchor: HTMLElement, i: number, who: 'me' | 'opp'): void => {
+    // Sin caja (display: none, p. ej. apaisado): la burbuja saldría invisible; va a la fila VS con el nombre.
+    const visible = anchor.getClientRects().length > 0
+    const el = visible
+      ? h('span', { class: `reaction-bubble${prefersReducedMotion() ? '' : ' reaction-bubble-anim'}`, 'aria-hidden': 'true' }, REACTIONS[i]!)
+      : h(
+          'span',
+          { class: `reaction-bubble reaction-bubble-fallback${prefersReducedMotion() ? '' : ' reaction-bubble-fade'}`, 'aria-hidden': 'true' },
+          `${p.names?.[who] ?? (who === 'me' ? 'Tú' : 'Rival')} ${REACTIONS[i]!}`,
+        )
+    ;(visible ? anchor : p.host).append(el)
     const t = setTimeout(() => {
       timers.delete(t)
       el.remove()
@@ -84,8 +94,8 @@ export function mountReactionsBar(p: {
     if (i < 0 || i >= REACTIONS.length) return
     if (from === 'opponent') {
       if (muted) return
-      bubble(p.anchors.opp, i)
-    } else bubble(p.anchors.me, i)
+      bubble(p.anchors.opp, i, 'opp')
+    } else bubble(p.anchors.me, i, 'me')
   })
 
   return () => {
@@ -95,7 +105,7 @@ export function mountReactionsBar(p: {
     toggle.removeEventListener('click', onToggle)
     muteBtn.removeEventListener('click', onMute)
     emojiButtons.forEach((b, i) => b.removeEventListener('click', pickHandlers[i]!))
-    for (const a of [p.anchors.me, p.anchors.opp]) a.querySelectorAll('.reaction-bubble').forEach((e) => e.remove())
+    for (const a of [p.anchors.me, p.anchors.opp, p.host]) a.querySelectorAll('.reaction-bubble').forEach((e) => e.remove())
     toggle.remove()
     picker.remove()
   }

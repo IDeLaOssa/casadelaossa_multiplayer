@@ -234,7 +234,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     input = createKeyboardMouseInput(stage)
     session = createMatchSession(id, me, opp, m, module.mode, input, () => goResult())
     if (session.reactions) {
-      unReactions = mountReactionsBar({ host: vsBox, reactions: session.reactions, anchors: { me: meCard, opp: oppCard } })
+      unReactions = mountReactionsBar({ host: vsBox, reactions: session.reactions, anchors: { me: meCard, opp: oppCard }, names: { me: me.name, opp: opp.name } })
     }
     try {
       game = module.mount(stage, session)
