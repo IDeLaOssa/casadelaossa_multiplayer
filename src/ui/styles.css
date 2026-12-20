@@ -1735,3 +1735,9 @@ body:has(.ticker:not([hidden])) .toasts { bottom: calc(44px + 1rem); }
   85% { opacity: 1; }
   100% { opacity: 0; transform: translateY(-80%) scale(1); }
 }
+
+/* Escritorio: 😀 va al lado de «Abandonar» (no debajo), para que la cabecera no crezca y el tablero siga a la vista. */
+@media (min-width: 721px) and (not (pointer: coarse)) {
+  .match-vs { flex-direction: row; flex-wrap: wrap; justify-content: center; column-gap: 0.4rem; }
+  .match-vs .match-game, .match-vs .vs { flex-basis: 100%; text-align: center; }
+}
