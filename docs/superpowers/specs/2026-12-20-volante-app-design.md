@@ -61,7 +61,7 @@ Ya existen y no se rehacen:
      - La sesión expone `react(i)` / `onReaction(cb)`.
      - No se escriben en Firestore.
      - Si el canal va por el relevo de RTDB, es un mensaje más, pequeño y con tope.
-   - Funciona en los cinco juegos sin tocarlos.
+   - Funciona en los cuatro juegos en tiempo real (fútbol sala, baloncesto, air hockey, carreras) sin tocarlos. *Decisión:* el ajedrez no lleva emojis, porque su canal es Firestore (un documento por mensaje) y los emojis no deben escribirse en Firestore.
 
 ## No objetivos
 
