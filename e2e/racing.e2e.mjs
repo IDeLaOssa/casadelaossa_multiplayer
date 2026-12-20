@@ -44,6 +44,8 @@ const { chromium, devices } = loadPlaywright()
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SHOTS = join(ROOT, 'e2e', 'shots')
+// Capturas de la verificación del volante, los coches y los emojis (fuera de git, en .superpowers/).
+const SHOTS_APP = join(ROOT, '.superpowers', 'sdd', '2026-12-20-volante-app', 'shots')
 const PROJECT = 'casadelaossa-multiplayer'
 const RTDB_NS = 'casadelaossa-multiplayer-default-rtdb'
 const PORT = 5199
@@ -124,6 +126,8 @@ async function failureShots() {
 let stepNo = 0
 async function step(name, fn) {
   stepNo++
+  // E2E_SKIP="2,3,4,5" salta pasos sueltos (para repetir uno solo mientras se depura).
+  if ((process.env.E2E_SKIP ?? '').split(',').includes(String(stepNo))) return console.log(`SALTA ${stepNo}. ${name}`)
   const t0 = Date.now()
   try {
     await fn()
@@ -191,7 +195,7 @@ async function newPlayer(browser, opts, email) {
  * A (desde el menú) reta a B a las carreras con el circuito «Indianápolis»; B acepta. Comprueba las
  * 5 tarjetas y el nombre en el aviso de B. Devuelve el id de la partida.
  */
-async function startMatch(a, b) {
+async function startMatch(a, b, { track = 'Indianápolis', vsShot = null } = {}) {
   await go(a, '#/menu')
   await a.locator('.screen-menu').waitFor()
   await a.getByRole('button', { name: 'Retar a beto' }).click()
@@ -202,18 +206,87 @@ async function startMatch(a, b) {
   await cards.first().waitFor()
   const n = await cards.count()
   if (n !== 5) throw new Error(`se esperaban 5 tarjetas de circuito y hay ${n}`)
-  await cards.filter({ hasText: 'Indianápolis' }).click()
+  await cards.filter({ hasText: track }).click()
   await form.getByRole('button', { name: 'Enviar reto' }).click()
   await a.locator('.challenge-modal .waiting').waitFor()
   await b.locator('.toast').waitFor()
   const toast = await text(b, '.toast')
-  if (!toast.includes('Indianápolis')) throw new Error('el aviso de B no dice «Indianápolis»: ' + toast)
+  if (!toast.includes(track)) throw new Error(`el aviso de B no dice «${track}»: ` + toast)
   await b.locator('.toast-accept').click()
   await Promise.all([a.locator('.vs-screen').waitFor(), b.locator('.vs-screen').waitFor()])
+  // El VS lleva la línea de cara a cara: «Primera vez en …» o «Historial en …» (nunca vacía).
+  const H2H = /^(Primera vez en |Historial en ).+/
+  for (const p of [a, b]) {
+    await p.waitForFunction(() => (document.querySelector('.vs-screen .h2h-line')?.textContent ?? '').trim().length > 0, null, { timeout: 8_000 })
+    const t = (await text(p, '.vs-screen .h2h-line')).trim()
+    if (!H2H.test(t)) throw new Error('línea de cara a cara en el VS: «' + t + '»')
+  }
+  if (vsShot) await b.screenshot({ path: join(SHOTS_APP, vsShot) })
   await Promise.all([a.locator('.rc-stage canvas').waitFor({ timeout: 30_000 }), b.locator('.rc-stage canvas').waitFor({ timeout: 30_000 })])
+  // Escritorio: 😀 va junto a «Abandonar», en la misma fila (si no, la cabecera crece y el tablero se baja).
+  const rows = await a.evaluate(() => {
+    const y = (s) => document.querySelector(s)?.getBoundingClientRect().top
+    return { toggle: y('.reactions-toggle'), leave: y('.btn-leave') }
+  })
+  if (rows.toggle == null || rows.leave == null || Math.abs(rows.toggle - rows.leave) > 12) throw new Error('en escritorio 😀 y «Abandonar» no van en la misma fila: ' + JSON.stringify(rows))
   const m = /#\/match\/([^/?]+)/.exec(new URL(a.url()).hash)
   if (!m) throw new Error('A no está en #/match/<id>: ' + a.url())
   return decodeURIComponent(m[1])
+}
+
+/** Abandona la partida en curso desde la cabecera y espera la tarjeta de resultado. */
+async function abandon(page) {
+  await page.locator('.btn-leave').click()
+  await page.getByRole('button', { name: 'Abandonar' }).last().click()
+  await page.locator('.result-card').waitFor({ timeout: 30_000 })
+}
+
+/** Elige la reacción `i` en el 😀 de `page`. */
+async function sendEmoji(page, i) {
+  await page.locator('.reactions-toggle').click()
+  await page.locator(`.reaction-btn[data-i="${i}"]`).click()
+}
+
+/**
+ * Cabecera de la partida a 390 px: sin desbordar, 😀 y «Abandonar» visibles, enteros (≥ 44 px) y en una
+ * sola fila (el texto no se parte en dos líneas).
+ */
+async function checkHeader(page) {
+  const r = await page.evaluate(() => {
+    const box = (sel) => {
+      const el = document.querySelector(sel)
+      if (!el) return null
+      const b = el.getBoundingClientRect()
+      return { x: b.left, y: b.top, w: b.width, h: b.height, r: b.right, lines: Math.round(b.height / parseFloat(getComputedStyle(el).lineHeight || '16')) }
+    }
+    const head = document.querySelector('.match-head')
+    return {
+      vw: document.documentElement.clientWidth,
+      docW: document.documentElement.scrollWidth,
+      headScroll: head.scrollWidth,
+      headClient: head.clientWidth,
+      toggle: box('.reactions-toggle'),
+      leave: box('.btn-leave'),
+      vs: box('.match-vs'),
+      game: box('.match-game'),
+    }
+  })
+  const bad = []
+  if (r.vw !== 390) bad.push('viewport ' + r.vw)
+  if (r.docW > r.vw) bad.push(`la página desborda: ${r.docW} > ${r.vw}`)
+  if (r.headScroll > r.headClient) bad.push(`la cabecera desborda: ${r.headScroll} > ${r.headClient}`)
+  for (const k of ['toggle', 'leave']) {
+    const b = r[k]
+    if (!b) bad.push(k + ' no existe')
+    else {
+      if (b.x < 0 || b.r > r.vw) bad.push(`${k} fuera de pantalla (${b.x.toFixed(0)}..${b.r.toFixed(0)})`)
+      if (b.h < 44) bad.push(`${k} mide ${b.h.toFixed(0)} px de alto`)
+    }
+  }
+  if (r.leave && r.leave.h > 60) bad.push(`«Abandonar» se parte en varias líneas (${r.leave.h.toFixed(0)} px)`)
+  if (r.toggle && r.leave && Math.abs(r.toggle.y - r.leave.y) > 24) bad.push('😀 y «Abandonar» no están en la misma fila')
+  if (bad.length) throw new Error('cabecera a 390 px: ' + bad.join('; ') + ' ' + JSON.stringify(r))
+  return r
 }
 
 const waitTransport = (page, want, timeout) =>
@@ -425,14 +498,14 @@ async function run(browser) {
     console.log(`     aviso a los ${sec} s; A sigue en «racing»`)
     await a.screenshot({ path: join(SHOTS, 'carreras-esperando.png') })
     // Se cierra la partida para poder empezar otra: A abandona.
-    await a.locator('.btn-leave').click()
-    await a.getByRole('button', { name: 'Abandonar' }).last().click()
-    await a.locator('.result-card').waitFor({ timeout: 30_000 })
+    await abandon(a)
   })
 
   await step('Móvil (iPhone 13) para B: se ve el pad y, al tocar ◀, el coche acelera solo y gira', async () => {
     const m = await newPlayer(browser, IPHONE, BETO)
-    await setFlags(m.page, { 'rc-laps': '1', 'net-force-relay': null })
+    // El control por defecto es el volante; este paso prueba los botones ◀ ▶.
+    await m.ctx.addInitScript(() => localStorage.setItem('rc-steer', 'arrows'))
+    await setFlags(m.page, { 'rc-laps': '1', 'net-force-relay': null, 'rc-steer': 'arrows' })
     await go(a, '#/menu')
     await startMatch(a, m.page)
     await Promise.all([waitTransport(a, 'p2p', 20_000), waitTransport(m.page, 'p2p', 20_000)])
@@ -467,6 +540,87 @@ async function run(browser) {
     if (turned > -0.15) throw new Error(`◀ debía girar a la izquierda (cambio de ángulo negativo) y dio ${turned.toFixed(2)} rad`)
     console.log(`     velocidad ${mid.speed.toFixed(0)} u/s, giro ${turned.toFixed(2)} rad`)
     await m.ctx.close()
+    // B ya no está: A abandona para dejar libre la siguiente partida.
+    await abandon(a)
+  })
+
+  // Volante en pantalla (el modo por defecto), emojis y cabecera a 390 px, con el F1 de Indianápolis.
+  await step('iPhone 13 (volante por defecto): arrastrar el volante gira el coche; emojis en las dos direcciones; cabecera 390 px', async () => {
+    const m = await newPlayer(browser, IPHONE, BETO)
+    await setFlags(m.page, { 'rc-laps': '1', 'net-force-relay': null, 'rc-steer': null })
+    await go(a, '#/menu')
+    await go(m.page, '#/menu')
+    await startMatch(a, m.page, { vsShot: 'vs-cara-a-cara.png' })
+    await Promise.all([waitTransport(a, 'p2p', 20_000), waitTransport(m.page, 'p2p', 20_000)])
+    await m.page.waitForFunction(() => window.__rcView?.phase === 'racing', null, { timeout: 30_000 })
+    if ((await m.page.locator('.rc-pad').getAttribute('data-steer')) !== 'wheel') throw new Error('el modo por defecto no es «wheel»')
+    const wheel = m.page.locator('.rc-wheel')
+    await wheel.waitFor({ state: 'visible' })
+    const wb = await wheel.boundingBox()
+    const cx = wb.x + wb.width / 2
+    const cy = wb.y + wb.height / 2
+    const rad = wb.width * 0.38
+    const at = (deg) => [cx + rad * Math.sin((deg * Math.PI) / 180), cy - rad * Math.cos((deg * Math.PI) / 180)]
+    const cdp = await m.ctx.newCDPSession(m.page)
+    const touch = (type, [x, y]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+    // Se agarra el volante arriba y se gira 70° en el sentido de las agujas (derecha): el ángulo del coche debe crecer.
+    const before = await viewOf(m.page)
+    await touch('touchStart', at(0))
+    for (let d = 5; d <= 70; d += 5) await touch('touchMove', at(d))
+    let prev = before.angle
+    let turned = 0
+    let mid = before
+    let topSpeed = 0
+    // Con el volante a 70° el coche acaba saliéndose a la hierba: se mide el giro al empezar y la punta de velocidad.
+    for (let k = 0; k < 8; k++) {
+      await sleep(125)
+      mid = await viewOf(m.page)
+      topSpeed = Math.max(topSpeed, mid.speed)
+      turned += Math.atan2(Math.sin(mid.angle - prev), Math.cos(mid.angle - prev))
+      prev = mid.angle
+    }
+    const rot = await wheel.evaluate((el) => el.style.transform)
+    await m.page.screenshot({ path: join(SHOTS_APP, 'carreras-volante-f1.png') })
+    await touch('touchEnd', at(70))
+    if (topSpeed < 20) throw new Error(`el coche no ha acelerado solo (velocidad máxima ${topSpeed.toFixed(1)})`)
+    if (turned < 0.15) throw new Error(`el volante a la derecha debía girar el coche a la derecha (ángulo creciente) y dio ${turned.toFixed(2)} rad`)
+    const deg = Number(/rotate\((-?[\d.]+)deg\)/.exec(rot)?.[1] ?? NaN)
+    if (!(deg > 50 && deg <= 90)) throw new Error('el volante dibujado no ha girado como el dedo: ' + rot)
+    console.log(`     volante ${deg.toFixed(0)}°, velocidad máx. ${topSpeed.toFixed(0)} u/s, giro ${turned.toFixed(2)} rad`)
+    // Soltado: vuelve al centro.
+    await m.page.waitForFunction(() => /rotate\(0(deg)?\)/.test(document.querySelector('.rc-wheel').style.transform), null, { timeout: 3_000 })
+
+    // Emojis: B → A y, pasados 2 s (límite de ritmo), A → B. La burbuja va en la tarjeta del que la envía.
+    await sendEmoji(m.page, 1)
+    await a.locator('.match-opponent .reaction-bubble', { hasText: '😱' }).waitFor({ timeout: 5_000 })
+    await m.page.locator('.match-me .reaction-bubble', { hasText: '😱' }).waitFor({ timeout: 2_000 })
+    await sleep(2_100)
+    await sendEmoji(a, 3)
+    await m.page.locator('.match-opponent .reaction-bubble', { hasText: '👏' }).waitFor({ timeout: 5_000 })
+    await m.page.screenshot({ path: join(SHOTS_APP, 'emoji-burbuja.png') })
+    await m.page.waitForFunction(() => !document.querySelector('.reaction-bubble'), null, { timeout: 4_000 })
+    // Cabecera con el selector abierto (el caso más ancho) y cerrado.
+    await m.page.locator('.reactions-toggle').click()
+    await checkHeader(m.page)
+    await m.page.screenshot({ path: join(SHOTS_APP, 'cabecera-390.png') })
+    await m.page.locator('.reactions-toggle').click()
+    await checkHeader(m.page)
+    await m.ctx.close()
+    await abandon(a)
+  })
+
+  // Coche de rally en Amorebieta (tierra).
+  await step('iPhone 13: Amorebieta con el coche de rally (captura)', async () => {
+    const m = await newPlayer(browser, IPHONE, BETO)
+    await setFlags(m.page, { 'rc-laps': '1', 'net-force-relay': null, 'rc-steer': null })
+    await go(a, '#/menu')
+    await go(m.page, '#/menu')
+    await startMatch(a, m.page, { track: 'Amorebieta' })
+    await m.page.waitForFunction(() => window.__rcView?.phase === 'racing', null, { timeout: 30_000 })
+    await sleep(1_500)
+    await m.page.screenshot({ path: join(SHOTS_APP, 'carreras-amorebieta-rally.png') })
+    await m.ctx.close()
+    await abandon(a)
   })
 
   await ctxA.close()
@@ -475,6 +629,7 @@ async function run(browser) {
 // --------------------------------------------------------------------- arranque
 
 mkdirSync(SHOTS, { recursive: true })
+mkdirSync(SHOTS_APP, { recursive: true })
 const vite = startVite()
 let browser = null
 let failed = false

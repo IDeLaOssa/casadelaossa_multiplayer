@@ -1,8 +1,9 @@
-import type { InputSource, MatchResult, MatchSession } from './contracts'
+import type { InputSource, NetChannel, MatchResult, MatchSession } from './contracts'
 import { getDefaultFirebase, type FirebaseHandles } from './firebase'
 import { saveMatchStats } from './match-stats'
 import { reportResult } from './matches'
 import { setPlaying } from './presence'
+import { wrapWithReactions, type Reactions } from './reactions'
 import type { MatchDoc, Report, UserDoc } from './types'
 import { ratingOf } from './users'
 import { createFirestoreChannel } from '../net/firestore-channel'
@@ -21,10 +22,15 @@ export function createMatchSession(
 ): MatchSession {
   const info = (u: UserDoc) => ({ uid: u.uid, name: u.name, avatar: u.avatar, elo: ratingOf(u, match.game).elo })
   const isHost = match.players[0] === me.uid
-  const net =
-    mode === 'realtime'
-      ? createRealtimeChannel({ matchId, myUid: me.uid, oppUid: opponent.uid, isHost, fb })
-      : createFirestoreChannel(matchId, me.uid, fb)
+  let net: NetChannel
+  let reactions: Reactions | undefined
+  if (mode === 'realtime') {
+    const wrapped = wrapWithReactions(createRealtimeChannel({ matchId, myUid: me.uid, oppUid: opponent.uid, isHost, fb }))
+    net = wrapped.net
+    reactions = wrapped.reactions
+  } else {
+    net = createFirestoreChannel(matchId, me.uid, fb)
+  }
   let finished = false
 
   return {
@@ -35,6 +41,7 @@ export function createMatchSession(
     options: match.options,
     net,
     input,
+    ...(reactions ? { reactions } : {}),
     finish(result) {
       if (finished) return
       finished = true

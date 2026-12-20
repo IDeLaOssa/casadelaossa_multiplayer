@@ -78,6 +78,15 @@ export function headToHead(matches: MatchDoc[], uid: string): Map<string, HeadTo
   return out
 }
 
+/** Cara a cara de `uid` contra `rival` solo en `game` (partidas aplicadas). */
+export function headToHeadIn(matches: MatchDoc[], uid: string, rival: string, game: GameId): { wins: number; draws: number; losses: number } {
+  const r = headToHead(
+    matches.filter((m) => m.game === game),
+    uid,
+  ).get(rival)
+  return { wins: r?.wins ?? 0, draws: r?.draws ?? 0, losses: r?.losses ?? 0 }
+}
+
 export function formatDelta(d: number): string {
   return d > 0 ? `+${d}` : d < 0 ? `−${Math.abs(d)}` : '±0'
 }

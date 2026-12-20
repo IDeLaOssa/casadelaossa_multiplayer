@@ -10,7 +10,7 @@ function ring(): Track {
     const a = (i / 120) * Math.PI * 2
     center.push({ x: Math.cos(a) * 3000, y: Math.sin(a) * 3000 })
   }
-  return buildTrack({ id: 'indianapolis', name: 'Prueba', tagline: '', center, width: 400, runoff: 300, base: 'asphalt', obstacles: [], theme: 'oval' })
+  return buildTrack({ id: 'indianapolis', name: 'Prueba', tagline: '', center, width: 400, runoff: 300, base: 'asphalt', obstacles: [], theme: 'oval', car: 'f1' })
 }
 
 const at = (t: Track, s: number): Car => {

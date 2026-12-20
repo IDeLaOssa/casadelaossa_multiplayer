@@ -9,6 +9,7 @@ import { gameIcon } from '../components/game-icon'
 import { startChallengeFlow } from '../components/outgoing-challenge'
 import { mountTicker } from '../components/ticker'
 import { h, type Cleanup } from '../dom'
+import { dismissInstallHint, installHintWanted } from '../install-hint'
 import { sortFriends } from '../friends'
 import { routeHash } from '../router'
 import { currentStreak } from '../stats'
@@ -215,12 +216,22 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
   }
 
   const tickerHost = h('div', { class: 'menu-ticker' })
+  let installHint: HTMLElement | null = null
+  if (installHintWanted()) {
+    const close = h('button', { class: 'install-hint-close', type: 'button', 'aria-label': 'Cerrar aviso de instalación' }, '×')
+    installHint = h('p', { class: 'install-hint', role: 'note' }, h('span', {}, 'Instálala: Compartir → Añadir a pantalla de inicio'), close)
+    close.addEventListener('click', () => {
+      dismissInstallHint()
+      installHint?.remove()
+    })
+  }
   container.replaceChildren(
     h(
       'main',
       { class: 'screen screen-menu' },
       hello,
       h('div', { class: 'menu-grid' }, play, friendsTile, rankTile, profileTile),
+      installHint,
     ),
     tickerHost,
   )

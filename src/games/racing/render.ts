@@ -4,8 +4,8 @@
  * espacio de nombres de Phaser ya importado.
  *
  * El circuito se dibuja una vez en una textura grande (track-art.ts). Cada fotograma: marcas
- * de derrape (se desvanecen), coches como rectángulos redondeados (yo amarillo, el rival rojo)
- * con el avatar pequeño encima, y la cámara de `cameraFor` (sin giro), suavizada. El minimapa,
+ * de derrape (se desvanecen), coches como sprites (yo amarillo, el rival rojo; el dibujo depende
+ * del circuito: F1, rally o rally de invierno) con el avatar pequeño encima, y la cámara de `cameraFor` (sin giro), suavizada. El minimapa,
  * el HUD y los avisos son DOM (index.ts).
  */
 import type * as PhaserNS from 'phaser'
@@ -13,6 +13,7 @@ import type { Avatar } from '../../core/types'
 import { prefersReducedMotion } from '../../ui/motion'
 import { avatarCanvas, defaultAvatar, type Team } from '../court/avatars'
 import { cameraFor, type Camera } from './camera'
+import { CAR_ART_H, CAR_ART_W, carCanvas } from './car-art'
 import type { Car } from './car'
 import type { RcView } from './controller'
 import { formatGap } from './race'
@@ -25,14 +26,21 @@ type G = PhaserNS.GameObjects.Graphics
 type Img = PhaserNS.GameObjects.Image
 
 export const CAR_COLORS = { mine: 0xfacc15, rival: 0xef4444 } as const
-const CAR_DARK = { mine: 0xa16207, rival: 0x991b1b } as const
+export const CAR_DARK = { mine: 0xa16207, rival: 0x991b1b } as const
 export const SKID_COLOR = 0x1b1b1b
 
 /** Medidas del coche (u): choca como un círculo de radio 14. */
 const CAR_L = 36
 const CAR_W = 20
 /** Diámetro del avatar sobre el coche (u). */
-const BADGE_U = 24
+const BADGE_U = 16
+/** Marcas de derrape: grosor y opacidad. En nieve se ven más, que el gris sobre blanco se pierde. */
+export const SKID_STYLE: Record<'default' | 'snow', { width: number; alpha: number }> = {
+  default: { width: 5, alpha: 0.42 },
+  snow: { width: 6, alpha: 0.62 },
+}
+/** Anchura (px) de las texturas de coche: cerca de su tamaño en pantalla, para que no brillen al reducirlas. */
+const CAR_TEX_PX = 128
 /** Las marcas se ven a partir de este derrape y duran tanto (ms). */
 const SKID_MIN = 0.5
 const SKID_LIFE_MS = 2500
@@ -157,7 +165,9 @@ export function createRaceRenderer(
   const cssH = () => Math.max(1, parent.clientHeight || 500)
   let scene: PhaserNS.Scene | null = null
   let skidG: G | null = null
-  let carsG: G | null = null
+  /** Sprites de los coches: el mío y los rivales (se crean al hacer falta, una vez). */
+  let mineCar: Img | null = null
+  const rivalCars: Img[] = []
   let partG: G | null = null
   const reduced = prefersReducedMotion()
   /** Anillos fijos de partículas por coche: al llenarse se reutiliza la más antigua. */
@@ -228,6 +238,8 @@ export function createRaceRenderer(
     }
   }
 
+  const skidStyle = track.base === 'snow' ? SKID_STYLE.snow : SKID_STYLE.default
+
   function drawSkids(g: G, now: number) {
     g.clear()
     for (const team of ['mine', 'rival'] as const) {
@@ -240,29 +252,31 @@ export function createRaceRenderer(
         if (a <= 0) continue
         if (a !== alpha) {
           alpha = a
-          g.lineStyle(5, SKID_COLOR, 0.42 * a)
+          g.lineStyle(skidStyle.width, SKID_COLOR, skidStyle.alpha * a)
         }
         g.lineBetween(m.x1, m.y1, m.x2, m.y2)
       }
     }
   }
 
-  function drawCar(g: G, team: Team, c: Car) {
-    g.save().translateCanvas(c.x, c.y).rotateCanvas(c.angle)
-    // Sombra, ruedas, carrocería, alerón, cabina y faros (el morro apunta a +x).
-    g.fillStyle(0x000000, 0.3).fillRoundedRect(-CAR_L / 2 + 3, -CAR_W / 2 + 3, CAR_L, CAR_W, 6)
-    g.fillStyle(0x15171b, 1)
-    for (const wx of [-CAR_L * 0.32, CAR_L * 0.3]) {
-      g.fillRect(wx - 5, -CAR_W / 2 - 2, 10, 5)
-      g.fillRect(wx - 5, CAR_W / 2 - 3, 10, 5)
-    }
-    g.fillStyle(CAR_COLORS[team], 1).fillRoundedRect(-CAR_L / 2, -CAR_W / 2, CAR_L, CAR_W, 6)
-    g.fillStyle(CAR_DARK[team], 1).fillRect(-CAR_L / 2 - 2, -CAR_W / 2 + 1, 5, CAR_W - 2)
-    g.fillStyle(0x1f2937, 0.85).fillRoundedRect(-CAR_L * 0.12, -CAR_W / 2 + 3, CAR_L * 0.36, CAR_W - 6, 4)
-    g.fillStyle(0xfff7cc, 1)
-    g.fillRect(CAR_L / 2 - 3, -CAR_W / 2 + 2, 3, 4)
-    g.fillRect(CAR_L / 2 - 3, CAR_W / 2 - 6, 3, 4)
-    g.restore()
+  function placeCar(img: Img, c: Car) {
+    img.setPosition(c.x, c.y).setRotation(c.angle)
+  }
+
+  function rivalSprite(i: number): Img | null {
+    if (!scene) return null
+    return (rivalCars[i] ??= newCarSprite(scene, 'rival'))
+  }
+
+  function newCarSprite(sc: PhaserNS.Scene, team: Team): Img {
+    return sc.add.image(-10000, -10000, carTexture(sc, team)).setDisplaySize(CAR_ART_W, CAR_ART_H).setDepth(10)
+  }
+
+  /** Una textura por equipo y estilo de circuito: se crea la primera vez y se reutiliza. */
+  function carTexture(sc: PhaserNS.Scene, team: Team): string {
+    const key = `rc-car-${team}-${track.car}`
+    if (!sc.textures.exists(key)) sc.textures.addCanvas(key, carCanvas(track.car, CAR_COLORS[team], CAR_DARK[team], CAR_TEX_PX))
+    return key
   }
 
   function placeCamera(v: RcView, now: number) {
@@ -289,15 +303,18 @@ export function createRaceRenderer(
   }
 
   function paint(v: RcView) {
-    if (!scene || !carsG || !skidG || !partG) return
+    if (!scene || !mineCar || !skidG || !partG) return
     const now = performance.now()
     const rivals = v.rivals.map((r) => r.car)
     if (rivals[0]) trackSkid('rival', rivals[0], now)
     trackSkid('mine', v.me.car, now)
     drawSkids(skidG, now)
-    carsG.clear()
-    for (const c of rivals) drawCar(carsG, 'rival', c)
-    drawCar(carsG, 'mine', v.me.car)
+    rivals.forEach((c, i) => {
+      const img = rivalSprite(i)
+      if (img) placeCar(img, c)
+    })
+    rivalCars.forEach((sprite, i) => sprite.setVisible(i < rivals.length))
+    placeCar(mineCar!, v.me.car)
     // El avatar va sobre el coche, sin girar (se lee siempre derecho).
     badges.mine?.setPosition(v.me.car.x, v.me.car.y)
     if (rivals[0]) badges.rival?.setPosition(rivals[0].x, rivals[0].y).setVisible(true)
@@ -366,7 +383,8 @@ export function createRaceRenderer(
         this.add.image(art.x0, art.y0, 'rc-track').setOrigin(0, 0).setScale(1 / art.scale).setDepth(0)
         skidG = this.add.graphics().setDepth(1)
         partG = this.add.graphics().setDepth(2)
-        carsG = this.add.graphics().setDepth(10)
+        mineCar = newCarSprite(this, 'mine')
+        rivalSprite(0)
         arrowEl = document.createElement('div')
         arrowEl.className = 'rc-arrow'
         arrowEl.hidden = true
@@ -407,7 +425,8 @@ export function createRaceRenderer(
     destroy() {
       ro?.disconnect()
       scene = null
-      skidG = carsG = partG = null
+      skidG = partG = mineCar = null
+      rivalCars.length = 0
       arrowEl?.remove()
       arrowEl = arrowGap = null
       pending = null

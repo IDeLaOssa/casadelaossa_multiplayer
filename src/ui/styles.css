@@ -1697,3 +1697,55 @@ body:has(.ticker:not([hidden])) .toasts { bottom: calc(44px + 1rem); }
 .toast-board .waiting-ring { margin: 0.75rem auto; }
 .toast-board .waiting { color: var(--chalk); }
 .toast-board .countdown { color: var(--amber); }
+
+/* Cara a cara y aviso de instalación */
+.h2h-slot { min-height: 1.4em; margin: 0 0 8px; text-align: center; }
+.h2h-line { font-size: 13px; letter-spacing: 0.04em; color: var(--muted); }
+.vs-h2h { min-height: 1.4em; text-align: center; }
+.vs-h2h .h2h-line { font-size: clamp(13px, 3.6vw, 16px); color: var(--chalk); opacity: 0.85; }
+.install-hint { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 14px 0 0; font-size: 12px; color: var(--muted); }
+.install-hint-close { background: none; border: 0; color: inherit; font-size: 18px; line-height: 1; padding: 4px 8px; cursor: pointer; }
+
+/* ---------- reacciones con emojis ---------- */
+.match-player { position: relative; }
+.match-vs { position: relative; }
+.reactions-toggle { min-height: 44px; min-width: 44px; padding: 0.15rem 0.5rem; font-size: 1.2rem; line-height: 1; }
+.reactions-picker {
+  position: absolute; top: 100%; left: 50%; transform: translateX(-50%); z-index: 20;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem; width: max-content; max-width: calc(100vw - 1.5rem);
+  margin-top: 0.3rem; padding: 0.4rem; border-radius: 12px; background: var(--slate); border: 1px solid var(--line);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
+}
+.reactions-picker[hidden] { display: none; }
+.reaction-btn { min-width: 44px; min-height: 44px; font-size: 1.5rem; line-height: 1; background: transparent; border: 0; border-radius: 10px; cursor: pointer; }
+.reaction-btn:active { background: rgb(255 255 255 / 0.12); }
+.reactions-mute { flex-basis: 100%; min-height: 36px; font-size: 0.8rem; }
+/* La burbuja vive dentro de la tarjeta del jugador (cabecera): nunca sobre el tablero, el HUD ni los pads. */
+.reaction-bubble {
+  position: absolute; top: 50%; right: 0.5rem; transform: translateY(-50%); z-index: 5;
+  font-size: 1.8rem; line-height: 1; pointer-events: none;
+  padding: 0.1rem 0.4rem; border-radius: 999px; background: var(--slate); border: 1px solid var(--line);
+}
+.match-opponent .reaction-bubble { right: auto; left: 0.5rem; }
+.reaction-bubble-anim { animation: reaction-pop 1.5s ease-out both; }
+.reaction-bubble-fallback {
+  top: 0; right: auto; left: 50%; transform: translateX(-50%); z-index: 6;
+  font-size: 1rem; white-space: nowrap;
+}
+.match-opponent .reaction-bubble-fallback { left: 50%; }
+.reaction-bubble-fade { animation: reaction-fade 1.5s ease-out both; }
+@keyframes reaction-fade { 0% { opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes reaction-pop {
+  0% { opacity: 0; transform: translateY(-30%) scale(0.5); }
+  15% { opacity: 1; transform: translateY(-50%) scale(1.15); }
+  25% { transform: translateY(-50%) scale(1); }
+  85% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-80%) scale(1); }
+}
+
+/* Escritorio: 😀 va al lado de «Abandonar» (no debajo), para que la cabecera no crezca y el tablero siga a la vista. */
+@media (min-width: 721px) and (not (pointer: coarse)) {
+  .match-vs { flex-direction: row; flex-wrap: wrap; justify-content: center; column-gap: 0.4rem; }
+  .match-vs .match-game, .match-vs .vs { flex-basis: 100%; text-align: center; }
+  .match-vs .btn-leave { margin-top: 0; }
+}

@@ -1,3 +1,4 @@
+import type { Reactions } from './reactions'
 import type { Avatar } from './types'
 
 export type GameId = 'chess' | 'futsal' | 'basketball' | 'racing' | 'airhockey' | 'billiards' | 'cardsoccer'
@@ -58,6 +59,8 @@ export interface MatchSession {
   options: Record<string, string>
   net: NetChannel
   input: InputSource
+  /** Reacciones con emojis: solo en los juegos en tiempo real. */
+  reactions?: Reactions
   finish(result: MatchResult): void
 }
 

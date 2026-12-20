@@ -75,6 +75,18 @@ describe('showVs', () => {
     expect(text).toContain('Ajedrez')
   })
 
+  it('lleva una línea de cara a cara bajo la fila de jugadores', async () => {
+    const win = { game: 'chess', players: ['a', 'b'], status: 'applied', reports: { a: { winner: 'a', reason: 'normal' }, b: { winner: 'a', reason: 'normal' } } }
+    const loadMatches = vi.fn().mockResolvedValue([win, win])
+    showVs(host, { me: user('a', 'Ana', 1350), opp: user('b', 'Bea'), game: 'chess', loadMatches })
+    const line = host.querySelector('.vs-screen .h2h-line')!
+    expect(line).not.toBeNull()
+    expect(host.querySelector('.vs-row')!.nextElementSibling!.contains(line)).toBe(true)
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+    expect(loadMatches).toHaveBeenCalledWith('a')
+    expect(line.textContent).toBe('Historial en Ajedrez: 2–0')
+  })
+
   it('cuenta atrás 3, 2, 1, ¡YA! y se retira al terminar', async () => {
     const { done } = open()
     let resolved = false

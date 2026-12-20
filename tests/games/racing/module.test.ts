@@ -118,7 +118,7 @@ describe('módulo de las carreras', () => {
   it('el acelerado automático lo activa el pad táctil (autoThrottle)', () => {
     const { container } = setup('host')
     expect(ctl.opts?.autoThrottle?.()).toBe(false)
-    const b = container.querySelector<HTMLButtonElement>('button[aria-label="Girar a la izquierda"]')!
+    const b = container.querySelector<HTMLButtonElement>('button[aria-label="Frenar"]')!
     b.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, bubbles: true }))
     expect(ctl.opts?.autoThrottle?.()).toBe(true)
   })

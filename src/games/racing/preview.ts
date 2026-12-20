@@ -2,12 +2,15 @@
 // dando vueltas. Se usa en las tarjetas del reto, en el aviso y en el VS.
 
 import type { GameOption } from '../../core/contracts'
+import { CAR_STYLE_LABEL, carCanvas } from './car-art'
 import { pointAt } from './track'
 import { CIRCUIT_IDS, TRACKS, type CircuitId } from './tracks'
 
 const ASPECT = 0.68
 const ROAD: Record<string, string> = { oval: '#9aa3ad', city: '#8c939c', dirt: '#b98a56', snow: '#dfe9f2' }
 const BG: Record<string, string> = { oval: '#3b5a3c', city: '#4b5058', dirt: '#6b4a2b', snow: '#8aa3b8' }
+/** Ancho (px del lienzo, que va al doble) del icono del coche. */
+const ICON_PX = 64
 /** Vuelta de la miniatura, en segundos. */
 const LAP_S = 6
 /** Fotogramas que se espera a que el canvas llegue al DOM antes de rendirse. */
@@ -35,9 +38,13 @@ export function trackPreview(id: CircuitId | 'random', opts: { animate?: boolean
   canvas.style.height = `${hgt}px`
   canvas.setAttribute('role', 'img')
   canvas.setAttribute('aria-label', track.name)
+  // El coche de este circuito se anuncia con su nombre.
+  canvas.title = CAR_STYLE_LABEL[track.car]
   // jsdom no tiene contexto 2D: sin él no se pinta (el elemento sigue valiendo).
   const ctx = canvas.getContext('2d')
   if (!ctx) return canvas
+  // ...y se ve como icono en una esquina.
+  const icon = carCanvas(track.car, 0xfacc15, 0xa16207, ICON_PX)
 
   const { bounds: b } = track
   const pad = 14
@@ -70,6 +77,7 @@ export function trackPreview(id: CircuitId | 'random', opts: { animate?: boolean
     ctx.strokeStyle = '#fff'
     ctx.lineWidth = 4
     ctx.stroke()
+    ctx.drawImage(icon, canvas.width - icon.width - 6, canvas.height - icon.height - 4)
     if (car !== null) {
       const c = pointAt(track, car * track.length)
       ctx.beginPath()
