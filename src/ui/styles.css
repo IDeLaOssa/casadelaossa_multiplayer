@@ -1697,3 +1697,11 @@ body:has(.ticker:not([hidden])) .toasts { bottom: calc(44px + 1rem); }
 .toast-board .waiting-ring { margin: 0.75rem auto; }
 .toast-board .waiting { color: var(--chalk); }
 .toast-board .countdown { color: var(--amber); }
+
+/* Cara a cara y aviso de instalación */
+.h2h-slot { min-height: 1.4em; margin: 0 0 8px; text-align: center; }
+.h2h-line { font-size: 13px; letter-spacing: 0.04em; color: var(--muted); }
+.vs-h2h { min-height: 1.4em; text-align: center; }
+.vs-h2h .h2h-line { font-size: clamp(13px, 3.6vw, 16px); color: var(--chalk); opacity: 0.85; }
+.install-hint { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 14px 0 0; font-size: 12px; color: var(--muted); }
+.install-hint-close { background: none; border: 0; color: inherit; font-size: 18px; line-height: 1; padding: 4px 8px; cursor: pointer; }

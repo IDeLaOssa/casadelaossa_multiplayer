@@ -18,6 +18,9 @@ vi.mock('../../src/core/challenges', () => ({
   },
 }))
 
+const m = vi.hoisted(() => ({ list: vi.fn() }))
+vi.mock('../../src/core/matches', () => ({ listMatchesOf: m.list }))
+
 import { startChallengeFlow } from '../../src/ui/components/outgoing-challenge'
 
 const ts = (ms: number) => ({ toMillis: () => ms })
@@ -37,6 +40,7 @@ describe('reto enviado: caducidad y cancelación contra el servidor', () => {
     h.cancel.mockReset()
     h.get.mockReset()
     h.unwatch.mockReset()
+    m.list.mockReset().mockResolvedValue([])
     expiresAt = Date.now() + 30_000
   })
   afterEach(() => {
@@ -52,6 +56,34 @@ describe('reto enviado: caducidad y cancelación contra el servidor', () => {
     await flush()
     pendingNow()
   }
+
+  it('con juego (revancha) muestra el cara a cara bajo el título', async () => {
+    const win = { game: 'chess', players: ['a', 'b'], status: 'applied', reports: { a: { winner: 'a', reason: 'normal' }, b: { winner: 'a', reason: 'normal' } } }
+    m.list.mockResolvedValue([win])
+    await startDirect()
+    expect(m.list).toHaveBeenCalledWith('a', 1000)
+    expect(document.querySelector('dialog .h2h-line')!.textContent).toBe('Historial en Ajedrez: 1–0')
+  })
+
+  it('al elegir juego, el cara a cara sigue al juego marcado', async () => {
+    m.list.mockResolvedValue([])
+    flows.push(startChallengeFlow({ me: 'a', opponent: { uid: 'b', name: 'Bea' } }))
+    await flush()
+    expect(document.querySelector('dialog .h2h-line')!.textContent).toBe('Primera vez en Ajedrez')
+    const racing = document.querySelector<HTMLInputElement>('input[name="challenge-game"][value="racing"]')!
+    racing.checked = true
+    racing.dispatchEvent(new Event('change'))
+    await flush()
+    expect(document.querySelector('dialog .h2h-line')!.textContent).toBe('Primera vez en Carreras')
+    expect(document.querySelectorAll('dialog .h2h-line')).toHaveLength(1)
+  })
+
+  it('si el historial no carga, la línea queda vacía y el reto sigue', async () => {
+    m.list.mockRejectedValue(new Error('sin red'))
+    await startDirect()
+    expect(document.querySelector('dialog .h2h-line')!.textContent).toBe('')
+    expect(document.querySelector('.waiting')).not.toBeNull()
+  })
 
   it('el título es «Retar a Bea» con juego y «Revancha» solo con rematch', async () => {
     await startDirect()

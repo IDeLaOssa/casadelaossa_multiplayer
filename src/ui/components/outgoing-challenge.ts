@@ -5,6 +5,7 @@ import { getGame } from '../../games/registry'
 import { GAME_CATALOG, challengeErrorMessage, gameName } from '../catalog'
 import { h } from '../dom'
 import { routeHash, navigate } from '../router'
+import { h2hLine } from './h2h-line'
 import { openModal, type Modal } from './modal'
 
 /** Tras darlo por caducado, cuánto se sigue escuchando por si llega tarde la aceptación. */
@@ -68,6 +69,12 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
   }
   modal = openModal(p.rematch ? 'Revancha' : `Retar a ${p.opponent.name}`, { onClose: dispose, className: 'challenge-modal' })
   const body = modal.body
+  // Cara a cara con el rival, bajo el título, en cuanto se conoce el juego.
+  const h2hSlot = h('div', { class: 'h2h-slot' })
+  body.before(h2hSlot)
+  const showH2h = (game: GameId): void => {
+    h2hSlot.replaceChildren(h2hLine({ me: p.me, opp: p.opponent.uid, game }))
+  }
 
   const goMatch = (matchId: string): void => {
     pending = false
@@ -188,6 +195,7 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
   }
 
   if (p.game) {
+    showH2h(p.game)
     body.replaceChildren(h('p', { class: 'waiting' }, 'Enviando reto…'))
     void send(p.game, p.options ?? {})
     return dispose
@@ -215,6 +223,7 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
     input.addEventListener('change', () => {
       chosen = g.id
       renderOptions(g.id)
+      showH2h(g.id)
     })
     if (playable && !chosen) {
       input.checked = true
@@ -253,7 +262,10 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
       optionsBox.append(h('label', { class: 'field-inline' }, h('span', {}, opt.label), select))
     }
   }
-  if (chosen) renderOptions(chosen)
+  if (chosen) {
+    renderOptions(chosen)
+    showH2h(chosen)
+  }
 
   form.addEventListener('submit', (e) => {
     e.preventDefault()

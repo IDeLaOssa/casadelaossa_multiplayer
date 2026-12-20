@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Timestamp } from 'firebase/firestore'
 import type { Rating, UserDoc } from '../../src/core/types'
 
@@ -205,6 +205,30 @@ describe('menú inicial', () => {
     expect(h.photo).toBe(first)
     expect(q('.tile-play').style.getPropertyValue('--photo')).toContain('QUJD')
     expect(q('.tile-play').classList.contains('no-photo')).toBe(false)
+  })
+
+  describe('aviso de instalar', () => {
+    const SAFARI =
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1'
+    beforeEach(() => localStorage.removeItem('install-hint-dismissed'))
+    afterEach(() => vi.restoreAllMocks())
+
+    it('no sale fuera de Safari de iPhone', () => {
+      mount()
+      expect(root.querySelector('.install-hint')).toBeNull()
+    })
+
+    it('sale en Safari de iPhone y al cerrarlo no vuelve', () => {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(SAFARI)
+      mount()
+      expect(q('.install-hint').textContent).toContain('Instálala: Compartir → Añadir a pantalla de inicio')
+      q<HTMLButtonElement>('.install-hint-close').click()
+      expect(root.querySelector('.install-hint')).toBeNull()
+      expect(localStorage.getItem('install-hint-dismissed')).toBe('1')
+      stop()
+      mount()
+      expect(root.querySelector('.install-hint')).toBeNull()
+    })
   })
 
   it('la limpieza se da de baja de todo', () => {
