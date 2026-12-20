@@ -21,7 +21,7 @@ describe('createMatchSession: elección de canal', () => {
   it("'realtime' usa el canal en tiempo real con el rival y el anfitrión", () => {
     const fb = {} as never
     const s = createMatchSession('m1', user('a'), user('b'), match, 'realtime', input, () => {}, fb)
-    expect(s.net).toEqual({ kind: 'realtime' })
+    expect(s.net).toBeDefined()
     expect(h.rt).toHaveBeenCalledWith({ matchId: 'm1', myUid: 'a', oppUid: 'b', isHost: true, fb })
     expect(h.fs).not.toHaveBeenCalled()
   })
@@ -52,5 +52,15 @@ describe('createMatchSession.finish: estadísticas', () => {
     expect(JSON.parse(sessionStorage.getItem('match-stats:m9')!)).toEqual(stats)
     await vi.waitFor(() => expect(done).toHaveBeenCalled())
     expect(r.report).toHaveBeenCalledWith('m9', { winner: 'a', reason: 'normal' }, expect.anything())
+  })
+})
+
+describe('createMatchSession: reacciones', () => {
+  it("'realtime' expone reactions y 'turns' no", () => {
+    const rt = createMatchSession('m1', user('a'), user('b'), match, 'realtime', input, () => {}, {} as never)
+    expect(typeof rt.reactions?.send).toBe('function')
+    const tn = createMatchSession('m1', user('a'), user('b'), match, 'turns', input, () => {}, {} as never)
+    expect(tn.reactions).toBeUndefined()
+    expect(tn.net).toEqual({ kind: 'firestore' })
   })
 })

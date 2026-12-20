@@ -9,6 +9,7 @@ import { createKeyboardMouseInput } from '../../input/keyboard-mouse'
 import { gameName } from '../catalog'
 import { avatarThumb } from '../components/avatar-thumb'
 import { confirmDialog } from '../components/modal'
+import { mountReactionsBar } from '../components/reactions-bar'
 import { markVsSeen, shouldShowVs, showVs } from '../components/vs-screen'
 import { h, type Cleanup } from '../dom'
 import { navigate, routeHash } from '../router'
@@ -84,6 +85,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
   let gameMode: 'realtime' | 'turns' | null = null
   let confirmTimer: ReturnType<typeof setTimeout> | null = null
   let oppName = 'Tu rival'
+  let unReactions: (() => void) | null = null
 
   const status = h('p', { class: 'loading' }, 'Cargando la partida…')
   const head = h('div', { class: 'match-head', hidden: true })
@@ -221,17 +223,19 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     }
     status.hidden = true
     head.hidden = false
-    head.replaceChildren(
-      playerCard(me, m, 'me'),
-      h('div', { class: 'match-vs' }, h('span', { class: 'match-game' }, gameName(m.game)), h('span', { class: 'vs vs-blink' }, 'VS'), leave),
-      playerCard(opp, m, 'opponent'),
-    )
+    const meCard = playerCard(me, m, 'me')
+    const oppCard = playerCard(opp, m, 'opponent')
+    const vsBox = h('div', { class: 'match-vs' }, h('span', { class: 'match-game' }, gameName(m.game)), h('span', { class: 'vs vs-blink' }, 'VS'), leave)
+    head.replaceChildren(meCard, vsBox, oppCard)
     leave.hidden = false
 
     gameMode = module.mode
     oppName = opp.name
     input = createKeyboardMouseInput(stage)
     session = createMatchSession(id, me, opp, m, module.mode, input, () => goResult())
+    if (session.reactions) {
+      unReactions = mountReactionsBar({ host: vsBox, reactions: session.reactions, anchors: { me: meCard, opp: oppCard } })
+    }
     try {
       game = module.mount(stage, session)
     } catch (err) {
@@ -326,6 +330,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     unMatch()
     unUsers()
     unPresence?.()
+    unReactions?.()
     stopAbandonWatch()
     try {
       game?.destroy()

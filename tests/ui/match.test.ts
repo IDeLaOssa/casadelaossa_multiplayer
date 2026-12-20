@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   preload: vi.fn(async () => ({})),
   mode: 'turns' as 'turns' | 'realtime' | 'racing',
   setPlaying: vi.fn(async () => {}),
+  reactions: undefined as undefined | { send: () => boolean; on: () => () => void },
 }))
 vi.mock('../../src/core/matches', () => ({
   watchMatch: (_id: string, cb: (m: unknown) => void) => {
@@ -31,7 +32,7 @@ vi.mock('../../src/core/users', () => ({
   ratingOf: () => ({ elo: 1200, games: 0, wins: 0, losses: 0, draws: 0 }),
 }))
 vi.mock('../../src/core/session', () => ({
-  createMatchSession: () => ({ finish: h.finish, net: { close() {} } }),
+  createMatchSession: () => ({ finish: h.finish, net: { close() {} }, reactions: h.reactions }),
 }))
 vi.mock('../../src/games/registry', async () => {
   const { raceScoreFits } = await import('../../src/games/racing/race')
@@ -427,6 +428,36 @@ describe('pantalla de partida: el rival registró el final (juegos en tiempo rea
     vi.advanceTimersByTime(5000)
     expect(confirmBtn()).toBeUndefined()
     expect(h.finish).not.toHaveBeenCalled()
+    stop()
+  })
+})
+
+describe('pantalla de partida: reacciones', () => {
+  let host: HTMLElement
+  beforeEach(() => {
+    host = document.createElement('div')
+    document.body.replaceChildren(host)
+    h.mount.mockReset().mockReturnValue({ destroy() {} })
+    h.reactions = { send: () => true, on: () => () => {} }
+  })
+  afterEach(() => {
+    h.reactions = undefined
+    document.body.replaceChildren()
+  })
+
+  it('monta el botón 😀 si la sesión tiene reactions y lo quita al salir', () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(base({}))
+    expect(host.querySelector('.reactions-toggle')).not.toBeNull()
+    stop()
+    expect(host.querySelector('.reactions-toggle')).toBeNull()
+  })
+
+  it('no lo monta sin reactions (ajedrez)', () => {
+    h.reactions = undefined
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(base({}))
+    expect(host.querySelector('.reactions-toggle')).toBeNull()
     stop()
   })
 })
