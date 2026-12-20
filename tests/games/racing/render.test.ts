@@ -5,7 +5,7 @@ import { newCar, type Car } from '../../../src/games/racing/car'
 import { MAX_SPEED } from '../../../src/games/racing/config'
 import type { RcView } from '../../../src/games/racing/controller'
 import { newProgress } from '../../../src/games/racing/race'
-import { CAR_COLORS, PARTICLE_COLORS, PARTICLE_MAX, SKID_COLOR, cameraFor, avoidBoxes, createRaceRenderer, offscreenArrow } from '../../../src/games/racing/render'
+import { CAR_COLORS, SKID_STYLE, PARTICLE_COLORS, PARTICLE_MAX, SKID_COLOR, cameraFor, avoidBoxes, createRaceRenderer, offscreenArrow } from '../../../src/games/racing/render'
 import { surfaceAt, pointAt, type Surface, type Track } from '../../../src/games/racing/track'
 import { TRACKS } from '../../../src/games/racing/tracks'
 
@@ -95,7 +95,7 @@ function fakeGraphics(log: Call[]) {
   )
   return chain
 }
-type FakeImage = { key: string; x: number; y: number; visible: boolean }
+type FakeImage = { key: string; x: number; y: number; visible: boolean; rot?: number }
 function fakePhaser() {
   const textures: string[] = []
   const canvases: Record<string, HTMLCanvasElement> = {}
@@ -113,6 +113,10 @@ function fakePhaser() {
           setOrigin: () => api,
           setDisplaySize: () => api,
           setScale: () => api,
+          setRotation(r: number) {
+            im.rot = r
+            return api
+          },
           setDepth: () => api,
           setPosition(x2: number, y2: number) {
             im.x = x2
@@ -129,6 +133,7 @@ function fakePhaser() {
       },
     },
     textures: {
+      exists: (key: string) => textures.includes(key),
       addCanvas: (key: string, canvas: HTMLCanvasElement) => {
         textures.push(key)
         canvases[key] = canvas
@@ -178,16 +183,44 @@ describe('createRaceRenderer con Phaser simulado', () => {
     expect(keys).toContain('rc-avatar-rival')
   })
 
-  it('los coches son de colores distintos: yo amarillo, el rival rojo', () => {
+  it('los coches son de colores distintos: yo amarillo, el rival rojo, con una textura por equipo y estilo', () => {
     expect(CAR_COLORS.mine).not.toBe(CAR_COLORS.rival)
     const f = fakePhaser()
     const r = createRaceRenderer(f.Phaser as never, document.createElement('div'), track)
     f.create()
-    f.log.length = 0
-    r.draw(view())
-    const fills = f.log.filter((c) => c[0] === 'fillStyle').map((c) => c[1])
-    expect(fills).toContain(CAR_COLORS.mine)
-    expect(fills).toContain(CAR_COLORS.rival)
+    expect(f.textures).toContain('rc-car-mine-f1')
+    expect(f.textures).toContain('rc-car-rival-f1')
+    r.draw(view({}, { x: 100, y: 200, angle: 1 }, { x: 500, y: 300, angle: 2 }))
+    const mine = f.images.find((i) => i.key === 'rc-car-mine-f1')!
+    const rival = f.images.find((i) => i.key === 'rc-car-rival-f1')!
+    expect([mine.x, mine.y, mine.rot]).toEqual([100, 200, 1])
+    expect([rival.x, rival.y, rival.rot]).toEqual([500, 300, 2])
+  })
+
+  it.each([
+    ['amorebieta', 'rally'],
+    ['rovaniemi', 'rally-snow'],
+  ] as const)('el estilo del coche sale del circuito: %s → %s', (id, style) => {
+    const f = fakePhaser()
+    createRaceRenderer(f.Phaser as never, document.createElement('div'), TRACKS[id])
+    f.create()
+    expect(f.textures).toContain(`rc-car-mine-${style}`)
+    expect(f.textures).toContain(`rc-car-rival-${style}`)
+  })
+
+  it('1000 fotogramas no crean texturas ni sprites nuevos; el avatar sigue encima del coche', () => {
+    const f = fakePhaser()
+    const r = createRaceRenderer(f.Phaser as never, document.createElement('div'), track)
+    f.create()
+    const tex = f.textures.length
+    const imgs = f.images.length
+    for (let i = 0; i < 1000; i++) r.draw(view({}, { x: i, y: 200 }, { x: 500, y: 300 }))
+    expect(f.textures.length).toBe(tex)
+    expect(f.images.length).toBe(imgs)
+    const order = f.images.map((i) => i.key)
+    expect(order.indexOf('rc-car-mine-f1')).toBeLessThan(order.indexOf('rc-avatar-mine'))
+    const mine = f.images.find((i) => i.key === 'rc-avatar-mine')!
+    expect(mine.x).toBe(999)
   })
 
   it('el avatar de cada coche va sobre su coche', () => {
@@ -214,6 +247,22 @@ describe('createRaceRenderer con Phaser simulado', () => {
     f.log.length = 0
     for (let i = 5; i < 10; i++) r.draw(view({}, { x: 100 + i * 10, y: 200, vx: 400, skid: 0.9 }, { skid: 0 }))
     expect(skidLines(f.log)).toBeGreaterThan(0)
+  })
+
+  it('las marcas en nieve son más marcadas que en asfalto', () => {
+    const widths = (t: Track): [number, number] => {
+      const f = fakePhaser()
+      const r = createRaceRenderer(f.Phaser as never, document.createElement('div'), t)
+      f.create()
+      for (let i = 0; i < 6; i++) r.draw({ ...view(), track: t, me: { ...view().me, car: { ...newCar(t, 0), x: 100 + i * 10, y: 200, vx: 400, skid: 0.9 } } })
+      const l = f.log.find((c) => c[0] === 'lineStyle' && c[2] === SKID_COLOR)!
+      return [l[1] as number, l[3] as number]
+    }
+    const [aw, aa] = widths(TRACKS.indianapolis)
+    const [sw, sa] = widths(TRACKS.rovaniemi)
+    expect(sw).toBeGreaterThan(aw)
+    expect(sa).toBeGreaterThan(aa)
+    expect(SKID_STYLE.snow.alpha).toBeGreaterThan(SKID_STYLE.default.alpha)
   })
 
   it('draw() mueve la cámara a cameraFor', () => {

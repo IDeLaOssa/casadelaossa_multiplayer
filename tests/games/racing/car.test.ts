@@ -32,6 +32,7 @@ function ring(base: TrackDef['base'] = 'asphalt', runoff = 300): Track {
     base,
     obstacles,
     theme: 'oval',
+    car: 'f1',
   })
 }
 

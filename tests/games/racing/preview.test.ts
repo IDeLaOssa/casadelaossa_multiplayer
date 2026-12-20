@@ -31,6 +31,16 @@ describe('vista previa de circuitos', () => {
     expect(el.getAttribute('role')).toBe('img')
   })
 
+  it.each([
+    ['indianapolis', 'Fórmula 1'],
+    ['monaco', 'Fórmula 1'],
+    ['amorebieta', 'Rally'],
+    ['rovaniemi', 'Rally de invierno'],
+  ] as const)('%s lleva el icono del coche «%s»', (id, label) => {
+    const el = trackPreview(id)
+    expect(el.getAttribute('title')).toBe(label)
+  })
+
   it('«Al azar» pinta «?»', () => {
     const el = trackPreview('random')
     expect(el.textContent).toContain('?')

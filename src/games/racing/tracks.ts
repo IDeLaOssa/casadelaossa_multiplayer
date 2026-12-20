@@ -20,6 +20,7 @@ const indianapolis: TrackDef = {
   base: 'asphalt',
   obstacles: [fillet([c(980, 430, 160), c(980, -430, 160), c(-980, -430, 160), c(-980, 430, 160)])],
   theme: 'oval',
+  car: 'f1',
 }
 
 // Mónaco: callejero estrecho. Recta de salida, dos 90° seguidos, chicane (izquierda-derecha),
@@ -45,6 +46,7 @@ const monaco: TrackDef = {
   runoff: 50,
   base: 'asphalt',
   theme: 'city',
+  car: 'f1',
 }
 
 // Amorebieta: tierra, curvas amplias y encadenadas.
@@ -72,6 +74,7 @@ const amorebieta: TrackDef = {
   runoff: 80,
   base: 'dirt',
   theme: 'dirt',
+  car: 'rally',
 }
 
 // Rovaniemi: rally de nieve entre bosque, con placas de hielo en algunas curvas.
@@ -100,6 +103,7 @@ const rovaniemi: TrackDef = {
     { from: 0.69, to: 0.73, surface: 'ice' },
   ],
   theme: 'snow',
+  car: 'rally-snow',
 }
 
 export const TRACKS: Record<CircuitId, Track> = {

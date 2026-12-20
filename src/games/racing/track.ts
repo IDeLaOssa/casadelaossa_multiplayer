@@ -6,6 +6,9 @@ import type { CircuitId } from './tracks'
 export type Vec = { x: number; y: number }
 export type Surface = 'asphalt' | 'dirt' | 'snow' | 'ice' | 'grass'
 
+/** Coche del circuito: F1 en asfalto, rally en tierra, rally con focos y clavos en nieve. */
+export type CarStyle = 'f1' | 'rally' | 'rally-snow'
+
 export type TrackDef = {
   id: CircuitId
   name: string
@@ -23,6 +26,8 @@ export type TrackDef = {
   /** Polígonos de muro anti-atajo. */
   obstacles?: Vec[][]
   theme: 'oval' | 'city' | 'dirt' | 'snow'
+  /** Cómo se dibuja el coche (solo aspecto: la colisión es la misma). */
+  car: CarStyle
 }
 
 export type Track = TrackDef & {
