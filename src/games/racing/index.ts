@@ -101,7 +101,7 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
   const help = el('p', 'rc-help')
   help.append(
     el('span', 'rc-help-keys', 'Acelerar: W o ↑ · Frenar: S o ↓ · Girar: A/D o ←/→ · Derrapar: Espacio (freno de mano)'),
-    el('span', 'rc-help-touch', 'Acelera solo · ◀ ▶ para girar · Frenar · Derrapar'),
+    el('span', 'rc-help-touch', 'Acelera solo · Gira con el volante · Frenar · Derrapar'),
   )
   const pad = createRacePad()
   root.append(box, help, pad.el)

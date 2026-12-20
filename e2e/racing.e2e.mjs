@@ -432,7 +432,9 @@ async function run(browser) {
 
   await step('Móvil (iPhone 13) para B: se ve el pad y, al tocar ◀, el coche acelera solo y gira', async () => {
     const m = await newPlayer(browser, IPHONE, BETO)
-    await setFlags(m.page, { 'rc-laps': '1', 'net-force-relay': null })
+    // El control por defecto es el volante; este paso prueba los botones ◀ ▶.
+    await m.ctx.addInitScript(() => localStorage.setItem('rc-steer', 'arrows'))
+    await setFlags(m.page, { 'rc-laps': '1', 'net-force-relay': null, 'rc-steer': 'arrows' })
     await go(a, '#/menu')
     await startMatch(a, m.page)
     await Promise.all([waitTransport(a, 'p2p', 20_000), waitTransport(m.page, 'p2p', 20_000)])
