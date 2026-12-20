@@ -379,3 +379,40 @@ describe('selector de modo', () => {
     expect(pad.get('moveX')).toBe(0)
   })
 })
+
+describe('permiso del sensor: gesto y cierre', () => {
+  it('con «tilt» guardado, el permiso se pide al levantar el dedo (no al pulsar)', async () => {
+    const s = fakeSensors(true)
+    const { pad, btn } = mk('tilt', s)
+    btn('Frenar').dispatchEvent(ptr('pointerdown', 1))
+    expect(s.request).not.toHaveBeenCalled()
+    btn('Frenar').dispatchEvent(ptr('pointerup', 1))
+    expect(s.request).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(pad.mode()).toBe('tilt'))
+  })
+
+  it('si ese permiso implícito se deniega: volante en esta sesión, pero no se pisa «tilt» guardado', async () => {
+    localStorage.setItem('rc-steer', 'tilt')
+    const s = fakeSensors(false)
+    const { pad, btn } = mk('tilt', s)
+    btn('Frenar').dispatchEvent(ptr('pointerdown', 1))
+    btn('Frenar').dispatchEvent(ptr('pointerup', 1))
+    await vi.waitFor(() => expect(pad.mode()).toBe('wheel'))
+    expect(localStorage.getItem('rc-steer')).toBe('tilt')
+    expect(pad.el.querySelector<HTMLElement>('.rc-pad-notice')!.hidden).toBe(false)
+  })
+
+  it('si el permiso se resuelve tras destroy(), no se vuelve a suscribir el sensor', async () => {
+    let resolve!: (v: boolean) => void
+    const s = fakeSensors()
+    s.request = vi.fn(() => new Promise<boolean>((r) => { resolve = r }))
+    const { pad } = mk('wheel', s)
+    const p = pad.setMode('tilt')
+    pad.destroy()
+    resolve(true)
+    await p
+    expect(s.subs).toBe(0)
+    expect(s.listening()).toBe(false)
+    expect(localStorage.getItem('rc-steer')).toBeNull()
+  })
+})

@@ -68,7 +68,10 @@ function toScreen(x: number, y: number, angle: number): [number, number] {
 
 /** Sensor real: `devicemotion` (gravedad) y, si no la da, `deviceorientation`. */
 export function createDeviceSensors(): SensorSource {
-  const isIOS = typeof navigator !== 'undefined' && /iP(hone|ad|od)/.test(navigator.userAgent)
+  // iPadOS se presenta como Mac, pero con pantalla táctil.
+  const isIOS =
+    typeof navigator !== 'undefined' &&
+    (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || navigator.userAgent)))
   return {
     async request() {
       if (typeof window === 'undefined' || typeof DeviceMotionEvent === 'undefined') return false
@@ -88,7 +91,16 @@ export function createDeviceSensors(): SensorSource {
           window.removeEventListener('deviceorientation', onEv)
           resolve(ok)
         }
-        const onEv = () => done(true)
+        // Solo vale una muestra con datos: Chrome de escritorio dispara un evento vacío.
+        const onEv = (e: Event) => {
+          if (e.type === 'devicemotion') {
+            const g = (e as DeviceMotionEvent).accelerationIncludingGravity
+            if (g && g.x != null && g.y != null) done(true)
+          } else {
+            const o = e as DeviceOrientationEvent
+            if (o.gamma != null && o.beta != null) done(true)
+          }
+        }
         const timer = setTimeout(() => done(false), SENSOR_WAIT_MS)
         window.addEventListener('devicemotion', onEv)
         window.addEventListener('deviceorientation', onEv)
@@ -157,6 +169,8 @@ export function createRacePad(opts: { mode?: SteerMode; sensors?: SensorSource }
   let touched = false
   let mode: SteerMode = opts.mode ?? loadSteerMode()
   let modeToken = 0
+  let destroyed = false
+  let implicitPending = false
   /** Botón → puntero que lo mantiene. */
   const held = new Map<Key, number>()
   const cleanups: (() => void)[] = []
@@ -416,12 +430,15 @@ export function createRacePad(opts: { mode?: SteerMode; sensors?: SensorSource }
       if (pressed !== undefined) b.setAttribute('aria-pressed', String(pressed))
       b.addEventListener('click', onClick)
       modeOffs.push(() => b.removeEventListener('click', onClick))
-      modeBox.appendChild(b)
+      ;(menuOpen ? modeBox.querySelector('.rc-mode-menu')! : modeBox).appendChild(b)
     }
     if (!menuOpen) {
       mk(`⚙ ${MODE_LABEL[mode]}`, 'Cambiar el control de giro', () => { menuOpen = true; renderModeBox() }, 'rc-mode-btn')
       return
     }
+    const menu = document.createElement('div')
+    menu.className = 'rc-mode-menu'
+    modeBox.appendChild(menu)
     for (const m of MODE_ORDER) {
       mk(MODE_LABEL[m], MODE_LABEL[m], () => {
         menuOpen = false
@@ -438,36 +455,41 @@ export function createRacePad(opts: { mode?: SteerMode; sensors?: SensorSource }
     held.delete('right')
     resetTilt()
   })
-  // Con inclinación guardada, iOS pide el permiso con un toque: el primero lo pide.
+  // Con inclinación guardada, iOS pide el permiso con un gesto: en un toque solo activa al
+  // levantar el dedo, así que se pide en `pointerup`. Si se deniega aquí, la sesión sigue con el
+  // volante pero no se pisa la preferencia guardada.
   const firstTouch = () => {
-    if (mode !== 'tilt' || everSampled) return
-    void api.setMode('tilt')
+    if (mode !== 'tilt' || everSampled || implicitPending || destroyed) return
+    implicitPending = true
+    void applyMode('tilt', false).finally(() => { implicitPending = false })
   }
-  el.addEventListener('pointerdown', firstTouch)
-  cleanups.push(() => el.removeEventListener('pointerdown', firstTouch))
+  el.addEventListener('pointerup', firstTouch)
+  cleanups.push(() => el.removeEventListener('pointerup', firstTouch))
+
+  async function applyMode(m: SteerMode, persist: boolean): Promise<SteerMode> {
+    const token = ++modeToken
+    let next = m
+    if (m === 'tilt') {
+      const ok = await sensors.request().catch(() => false)
+      if (destroyed || token !== modeToken) return mode // cerrado, o una elección posterior manda
+      if (!ok) {
+        next = 'wheel'
+        showNotice(DENIED_NOTICE)
+      }
+    }
+    mode = next
+    if (persist) saveSteerMode(mode)
+    menuOpen = false
+    render()
+    return mode
+  }
 
   const on = (k: Key) => (held.has(k) ? 1 : 0)
   const api: RacePad = {
     el,
     active: () => touched,
     mode: () => mode,
-    async setMode(m: SteerMode) {
-      const token = ++modeToken
-      let next = m
-      if (m === 'tilt') {
-        const ok = await sensors.request().catch(() => false)
-        if (token !== modeToken) return mode // otra elección posterior manda
-        if (!ok) {
-          next = 'wheel'
-          showNotice(DENIED_NOTICE)
-        }
-      }
-      mode = next
-      saveSteerMode(mode)
-      menuOpen = false
-      render()
-      return mode
-    },
+    setMode: (m: SteerMode) => applyMode(m, true),
     get(a: InputAction) {
       switch (a) {
         case 'moveX': {
@@ -486,6 +508,8 @@ export function createRacePad(opts: { mode?: SteerMode; sensors?: SensorSource }
     },
     hasPointer: () => false,
     destroy() {
+      destroyed = true
+      modeToken++
       cleanups.forEach((c) => c())
       cleanups.length = 0
       steerOffs.forEach((o) => o())

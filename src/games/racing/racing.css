@@ -233,10 +233,11 @@
 .rc-root .rc-tilt::before { content: ''; position: absolute; left: 50%; top: 6px; bottom: 6px; width: 2px; background: rgba(229, 231, 235, 0.5); }
 .rc-root .rc-tilt-dot { width: 18px; height: 18px; border-radius: 999px; background: #facc15; transition: transform 60ms linear; }
 /* Selector de modo: en el centro del pad, lejos del HUD y del minimapa (arriba del juego). */
-.rc-root .rc-pad-mode { display: flex; flex-direction: column; gap: 4px; align-items: center; justify-content: center; }
+.rc-root .rc-pad-mode { position: relative; display: flex; flex-direction: column; gap: 4px; align-items: center; justify-content: center; }
 .rc-root .rc-mode-btn,
 .rc-root .rc-mode-opt {
-  min-height: 30px;
+  min-height: 44px;
+  min-width: 88px;
   padding: 0 0.6rem;
   border: 1px solid rgba(229, 231, 235, 0.55);
   border-radius: 999px;
@@ -244,6 +245,18 @@
   color: #e5e7eb;
   background: rgba(15, 23, 42, 0.7);
   white-space: nowrap;
+}
+/* El menú abierto sale hacia arriba, sobre el borde bajo del juego (no sobre el HUD ni el minimapa). */
+.rc-root .rc-mode-menu {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-bottom: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 2;
 }
 .rc-root .rc-mode-opt[aria-pressed='true'] { background: #facc15; color: #0b1220; border-color: #facc15; }
 .rc-root .rc-pad-notice {
@@ -318,6 +331,7 @@
   .rc-root .rc-btn { width: 70px; height: 70px; }
   .rc-root .rc-wheel { width: 76px; height: 76px; }
   .rc-root .rc-pad-mode { grid-column: 1; grid-row: 1; align-self: start; justify-self: start; margin: 4px 0 0 env(safe-area-inset-left, 0px); }
+  .rc-root .rc-mode-menu { position: static; transform: none; margin: 0; }
   .rc-root .rc-pad-notice { position: absolute; left: 50%; right: auto; bottom: 6px; transform: translateX(-50%); }
   .rc-root .rc-btn-left,
   .rc-root .rc-btn-right { font-size: 1.5rem; }
