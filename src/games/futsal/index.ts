@@ -75,6 +75,11 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
     aimBox.y = ((e.clientY - r.top) / r.height) * (SCREEN_H + PITCH_MARGIN.top + PITCH_MARGIN.bottom) - PITCH_MARGIN.top
     aimBox.has = true
   }
+  // Al salir el ratón del campo el apuntado caduca: los chutes con solo teclado vuelven a ir rectos.
+  const onPitchLeave = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse') aimBox.has = false
+  }
+  pitchBox.addEventListener('pointerleave', onPitchLeave)
   pitchBox.addEventListener('pointermove', onPitchAim)
   pitchBox.addEventListener('pointerdown', onPitchAim)
   // Controles, en una línea bajo el campo: el de teclado en escritorio y el táctil en el móvil (CSS).
@@ -124,7 +129,14 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
 
   // El controlador lee la entrada de la partida (teclado y ratón) sumada al pad táctil.
   // El apuntado lo da el campo (no el contenedor de la sesión): se sobreescribe aquí.
-  const merged = mergeInputs(session.input, pad)
+  // En el fútbol Shift también roba (la física decide: regate con balón, robo sin él). Se hace solo
+  // con la entrada del teclado: el botón «Regate» del pad táctil nunca roba, y el baloncesto no cambia.
+  const keys: InputSource = {
+    ...session.input,
+    get: (a) => (a === 'steal' ? Math.max(session.input.get('steal'), session.input.get('dribble')) : session.input.get(a)),
+    destroy: () => session.input.destroy(),
+  }
+  const merged = mergeInputs(keys, pad)
   const input: InputSource = {
     get: (a) => (a === 'aimX' ? aimBox.x : a === 'aimY' ? aimBox.y : merged.get(a)),
     hasPointer: () => aimBox.has,
@@ -164,6 +176,7 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
       pitch?.destroy()
       pitch = null
       pitchBox.removeEventListener('pointerdown', onPitchDown)
+      pitchBox.removeEventListener('pointerleave', onPitchLeave)
       pitchBox.removeEventListener('pointermove', onPitchAim)
       pitchBox.removeEventListener('pointerdown', onPitchAim)
       if (exposeTransport) delete (window as unknown as { __fsView?: FsView }).__fsView

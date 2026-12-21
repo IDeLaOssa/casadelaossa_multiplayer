@@ -4,8 +4,7 @@ import { BALL_R, FIELD_H, FIELD_W, MATCH_MS, PLAYER_R, TICK_HZ } from '../../../
 import { createInputReader, startFutsal, type FsView } from '../../../src/games/futsal/controller'
 import { initialWorld, type Side, type Vec, type World } from '../../../src/games/futsal/physics'
 import { createLocalSession } from '../../../src/games/local-session'
-import { worldDirToScreen, worldToScreen } from '../../../src/games/futsal/screen'
-import { screenToWorld } from '../../../src/games/futsal/screen'
+import { screenToWorld, worldDirToScreen, worldToScreen } from '../../../src/games/futsal/screen'
 import type { PlayerInput } from '../../../src/games/futsal/types'
 
 const TICK = 1000 / TICK_HZ

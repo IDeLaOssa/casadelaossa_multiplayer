@@ -1,13 +1,11 @@
 import type { InputAction, InputSource } from '../core/contracts'
 
-// Una tecla puede activar varias acciones: Shift regatea y roba a la vez
-// (la física decide cuál vale según haya posesión o no).
-const KEY_ACTIONS: Record<string, InputAction[]> = {
-  Space: ['action1'],
-  KeyE: ['action2'],
-  ShiftLeft: ['dribble', 'steal'],
-  ShiftRight: ['dribble', 'steal'],
-  KeyQ: ['steal'],
+const KEY_ACTIONS: Record<string, InputAction> = {
+  Space: 'action1',
+  KeyE: 'action2',
+  ShiftLeft: 'dribble',
+  ShiftRight: 'dribble',
+  KeyQ: 'steal',
 }
 
 const MOVE_KEYS: Record<string, [InputAction, number]> = {
@@ -61,7 +59,7 @@ export function createKeyboardMouseInput(container: HTMLElement): InputSource {
   }
   const pressed = (a: InputAction, button?: number): number => {
     if (button !== undefined && buttons.has(button)) return 1
-    return Object.entries(KEY_ACTIONS).some(([code, acts]) => acts.includes(a) && down.has(code)) ? 1 : 0
+    return Object.entries(KEY_ACTIONS).some(([code, act]) => act === a && down.has(code)) ? 1 : 0
   }
 
   return {
