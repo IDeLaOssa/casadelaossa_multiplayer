@@ -32,6 +32,12 @@ function jugarUci(chess: Chess, uci: string): boolean {
   }
 }
 
+/** ¿La jugada da jaque mate? */
+function daMate(fenBefore: string, played: string): boolean {
+  const chess = new Chess(fenBefore)
+  return jugarUci(chess, played) && chess.isCheckmate()
+}
+
 /**
  * ¿Sacrificio? El balance de material del que mueve, tras la jugada y las 4
  * primeras medias jugadas de la línea principal del motor, queda ≥ 2 puntos
@@ -67,6 +73,8 @@ export function classifyMove(i: {
   if (loss >= 10) return r('mistake')
   if (loss >= 5) return r('inaccuracy')
   if (cpLoss > 20) return r(null)
+  // Dar mate nunca es brillante ni genial: queda sin marca.
+  if (daMate(i.fenBefore, i.played)) return r(null)
 
   if (playedCp >= -50 && bestCp < 500 && esSacrificio(i.fenBefore, i.played, i.after[0]?.uci ?? [])) {
     return r('brilliant')

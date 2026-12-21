@@ -56,6 +56,22 @@ describe('analyzeGame', () => {
     expect(r.moves.at(-1)!.mark).toBeNull()
   })
 
+  it('Dxf7# con segunda línea floja queda sin marca', async () => {
+    const sans = ['e4', 'e5', 'Bc4', 'Nc6', 'Qh5', 'Nf6', 'Qxf7#']
+    const c = new Chess()
+    for (const s of sans.slice(0, 6)) c.move(s)
+    const antesDelMate = c.fen()
+    const engine: Engine = {
+      analyse: async (fen) =>
+        fen === antesDelMate
+          ? [{ uci: ['h5f7'], cp: 10_000 }, { uci: ['h5e2'], cp: -200 }]
+          : [{ uci: [new Chess(fen).moves({ verbose: true })[0]!.lan], cp: 0 }],
+      destroy: () => {},
+    }
+    const r = await analyzeGame(sans, engine)
+    expect(r.moves.at(-1)).toMatchObject({ san: 'Qxf7#', mark: null, evalAfter: 10_000 })
+  })
+
   it('precisión por jugador, evalAfter desde las blancas y la mejor jugada', async () => {
     const c = new Chess()
     const f0 = c.fen()

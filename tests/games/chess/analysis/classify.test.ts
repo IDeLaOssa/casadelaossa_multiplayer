@@ -94,6 +94,21 @@ describe('classifyMove: genial', () => {
   })
 })
 
+describe('classifyMove: jaque mate', () => {
+  // Mate del pastor: 4.Dxf7# con una segunda línea muy inferior.
+  const PASTOR = 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4'
+  it('dar mate no es genial (aunque la segunda sea mucho peor)', () => {
+    const r = classifyMove({
+      before: [{ uci: ['h5f7'], cp: 10_000 }, { uci: ['h5e2'], cp: -200 }],
+      after: [{ uci: [], cp: -10_000 }],
+      fenBefore: PASTOR,
+      played: 'h5f7',
+    })
+    expect(r.mark).toBeNull()
+    expect(r.loss).toBe(0)
+  })
+})
+
 describe('classifyMove: brillante', () => {
   // Sacrificio griego: Axh7+ Rxh7 Cg5+ Rg8 Dh5.
   const GRIEGO = 'rnbq1rk1/pppn1ppp/4p3/3pP3/1b1P4/2NB1N2/PPP2PPP/R1BQK2R w KQ - 0 7'
