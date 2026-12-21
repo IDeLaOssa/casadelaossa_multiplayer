@@ -261,3 +261,5 @@
   pointer-events: none;
   z-index: 2;
 }
+
+.chess-root .chess-control { margin: 0; text-align: center; font-size: 0.85rem; font-weight: 700; opacity: 0.8; }

@@ -5,7 +5,7 @@ import { avatarCanvas } from '../avatar-canvas'
 import { gameIcon } from './game-icon'
 import { avatarThumb } from './avatar-thumb'
 import { gameName } from '../catalog'
-import { cardsChoice } from './option-summary'
+import { shownChoice } from './option-summary'
 import { h } from '../dom'
 import { prefersReducedMotion } from '../motion'
 import { h2hLine } from './h2h-line'
@@ -55,7 +55,7 @@ function side(u: UserDoc, game: GameId, cls: 'me' | 'opp'): HTMLElement {
 export function showVs(host: HTMLElement, p: { me: UserDoc; opp: UserDoc; game: GameId; options?: Record<string, string>; loadMatches?: (uid: string) => Promise<MatchDoc[]> }): { done: Promise<void>; cancel: () => void } {
   const reduced = prefersReducedMotion()
   const count = h('span', { class: 'vs-count' })
-  const picked = cardsChoice(p.game, p.options)
+  const picked = shownChoice(p.game, p.options)
   const overlay = h(
     'div',
     { class: `vs-screen${reduced ? ' is-static' : ''}`, role: 'status' },

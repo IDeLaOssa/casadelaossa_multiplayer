@@ -5,7 +5,7 @@ export type CatalogGame = { id: GameId; name: string; blurb: string; color: stri
 
 /** Los 5 juegos de la web, en el orden en que se muestran. */
 export const GAME_CATALOG: readonly CatalogGame[] = [
-  { id: 'chess', name: 'Ajedrez', blurb: '5 min + 3 s por jugada', color: '#7a9a7e' },
+  { id: 'chess', name: 'Ajedrez', blurb: 'De bala 1+1 a rápida 10+5', color: '#7a9a7e' },
   { id: 'futsal', name: 'Fútbol sala', blurb: 'Uno contra uno con portero', color: '#3fae5a' },
   { id: 'basketball', name: 'Baloncesto', blurb: 'Media pista, a 21', color: '#f28c28' },
   { id: 'racing', name: 'Carreras', blurb: 'Tres vueltas, con derrapes', color: '#e63946' },
