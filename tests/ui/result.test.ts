@@ -99,6 +99,20 @@ describe('pantalla de resultado', () => {
     expect(delta.classList.contains('is-up')).toBe(true)
   })
 
+  it('botón Analizar partida: solo en ajedrez no activo en el que juego', () => {
+    mount(applied('me'))
+    const link = c.querySelector<HTMLAnchorElement>('.result-analyze')!
+    expect(link.hidden).toBe(false)
+    expect(link.textContent).toBe('🔍 Analizar partida')
+    expect(link.getAttribute('href')).toBe('#/analisis/m1')
+    mount(applied('me', { game: 'airhockey' }))
+    expect(c.querySelector<HTMLAnchorElement>('.result-analyze')!.hidden).toBe(true)
+    mount(applied('me', { status: 'active', reports: {} }))
+    expect(c.querySelector<HTMLAnchorElement>('.result-analyze')!.hidden).toBe(true)
+    mount(applied('me', { players: ['x', 'y'] as never }))
+    expect(c.querySelector<HTMLAnchorElement>('.result-analyze')!.hidden).toBe(true)
+  })
+
   it('derrota: HAS PERDIDO, .is-loss con shake, sin confeti y −14', () => {
     mount(applied('ana'), 1186)
     const card = c.querySelector('.result-card')!

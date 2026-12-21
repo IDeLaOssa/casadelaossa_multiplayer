@@ -341,6 +341,10 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
       h('span', { class: 'pf-game' }, gameName(m.game)),
       h('span', { class: 'pf-how' }, how),
       h('span', { class: 'pf-delta' }, d === undefined ? '—' : formatDelta(d)),
+      // Solo en mi perfil y en partidas de ajedrez ya terminadas que he jugado.
+      isMe && m.game === 'chess' && m.status !== 'active' && m.players.includes(me)
+        ? h('a', { class: 'pf-analyze', href: routeHash('analisis', { id: m.id }) }, '🔍 Analizar partida')
+        : null,
     )
   }
 

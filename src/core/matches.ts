@@ -6,12 +6,14 @@ import {
   getDoc,
   getDocs,
   onSnapshot,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
   where,
   type Firestore,
 } from 'firebase/firestore'
+import type { Color, Entry } from '../games/chess/logic'
 import { applyResult } from './elo'
 import { getDefaultFirebase, type FirebaseHandles } from './firebase'
 import { listenError } from './listen-error'
@@ -187,6 +189,27 @@ export async function resumeActiveMatch(uid: string, fb: FirebaseHandles = getDe
   active.sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0))
   await setPlaying(uid, true, fb)
   return active[0].id
+}
+
+/** Lee una vez el documento de una partida (null si no existe). */
+export async function loadMatch(id: string, fb: FirebaseHandles = getDefaultFirebase()): Promise<MatchDoc | null> {
+  const snap = await getDoc(doc(fb.db, 'matches', id))
+  return snap.exists() ? (snap.data() as MatchDoc) : null
+}
+
+/**
+ * Mensajes de una partida de ajedrez (`matches/{id}/messages`, por `seq`). Cada
+ * uno lleva `by`: el anfitrión (players[0]) juega con blancas, como en la partida.
+ */
+export async function loadChessEntries(matchId: string, fb: FirebaseHandles = getDefaultFirebase()): Promise<Entry[]> {
+  const m = await loadMatch(matchId, fb)
+  if (!m) throw new Error('match-not-found')
+  const snap = await getDocs(query(collection(fb.db, 'matches', matchId, 'messages'), orderBy('seq')))
+  return snap.docs.map((d) => {
+    const { data, from } = d.data() as { data: unknown; from: string }
+    const by: Color = from === m.players[0] ? 'white' : 'black'
+    return { ...(data as object), by } as Entry
+  })
 }
 
 export type MatchWithId = MatchDoc & { id: string }

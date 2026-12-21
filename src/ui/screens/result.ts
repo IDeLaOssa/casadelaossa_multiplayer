@@ -35,8 +35,9 @@ export function render(container: HTMLElement, params: ResultParams): Cleanup {
   const players = h('div', { class: 'result-players' })
   const rematch = h('button', { class: 'btn btn-primary', type: 'button', hidden: true }, 'Revancha')
   const ranking = h('a', { class: 'btn btn-ghost', href: routeHash('rankings'), hidden: true }, 'Ver clasificación')
+  const analyze = h('a', { class: 'btn btn-ghost result-analyze', href: routeHash('analisis', { id }), hidden: true }, '🔍 Analizar partida')
   const statsBox = h('div', { class: 'result-stats-wrap' })
-  const card = h('section', { class: 'result-card' }, title, streakBadge, sub, players, statsBox, h('div', { class: 'row-actions' }, rematch, ranking))
+  const card = h('section', { class: 'result-card' }, title, streakBadge, sub, players, statsBox, h('div', { class: 'row-actions' }, rematch, analyze, ranking))
   container.replaceChildren(h('main', { class: 'screen screen-result' }, card))
 
   // Estadísticas guardadas por la sesión al terminar; sin ellas (historial, otra pestaña) no hay tabla.
@@ -153,6 +154,7 @@ export function render(container: HTMLElement, params: ResultParams): Cleanup {
     paintSide(theirSide, oppUid, m, false, celebrating)
     ranking.href = routeHash('rankings', { game: m.game })
     ranking.hidden = false
+    analyze.hidden = !(m.game === 'chess' && m.status !== 'active' && m.players.includes(uid))
     rematch.hidden = m.status === 'active' && !myReport
   }
 
