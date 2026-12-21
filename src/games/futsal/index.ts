@@ -62,7 +62,7 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
   // Controles, en una línea bajo el campo: el de teclado en escritorio y el táctil en el móvil (CSS).
   const help = el('p', 'fs-help')
   help.append(
-    el('span', 'fs-help-keys', 'Mover: WASD o flechas · Chutar: Espacio (mantén para cargar) · Regate: Shift · Robar: Q'),
+    el('span', 'fs-help-keys', 'Mover: WASD o flechas · Chutar: Espacio (mantén para cargar) · Regate / Robar: Shift'),
     el('span', 'fs-help-touch', 'Arrastra a la izquierda para moverte · Mantén Chutar para cargar el tiro'),
   )
   const pad = createTouchPad({ action1: 'Chutar', dribble: 'Regate', steal: 'Robar' })

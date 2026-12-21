@@ -207,7 +207,7 @@ describe('módulo del fútbol sala', () => {
     const help = container.querySelector('.fs-help')!
     expect(help.querySelector('.fs-help-keys')!.textContent).toContain('Espacio')
     expect(help.querySelector('.fs-help-keys')!.textContent).toContain('Shift')
-    expect(help.querySelector('.fs-help-keys')!.textContent).toContain('Q')
+    expect(help.querySelector('.fs-help-keys')!.textContent).toContain('Regate / Robar: Shift')
     expect(help.querySelector('.fs-help-touch')!.textContent).toContain('Chutar')
   })
 

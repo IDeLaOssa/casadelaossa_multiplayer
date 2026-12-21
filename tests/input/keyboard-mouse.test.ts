@@ -31,6 +31,22 @@ describe('keyboard-mouse input', () => {
     key('keydown', 'KeyQ'); expect(input.get('steal')).toBe(1)
     input.destroy()
   })
+  it('Shift activa a la vez dribble y steal; Q solo steal', () => {
+    const input = createKeyboardMouseInput(document.createElement('div'))
+    for (const code of ['ShiftLeft', 'ShiftRight']) {
+      key('keydown', code)
+      expect(input.get('dribble')).toBe(1)
+      expect(input.get('steal')).toBe(1)
+      key('keyup', code)
+      expect(input.get('dribble')).toBe(0)
+      expect(input.get('steal')).toBe(0)
+    }
+    key('keydown', 'KeyQ')
+    expect(input.get('steal')).toBe(1)
+    expect(input.get('dribble')).toBe(0)
+    key('keyup', 'KeyQ')
+    input.destroy()
+  })
   it('ratón: apuntado y botones', () => {
     const el = document.createElement('div')
     document.body.appendChild(el)
