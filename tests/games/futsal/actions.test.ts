@@ -21,7 +21,7 @@ import {
 
 const DT = 1 / TICK_HZ
 const MS = 1000 * DT
-const idle: PlayerInput = { mx: 0, my: 0, shoot: false, dribble: 0, steal: 0 }
+const idle: PlayerInput = { mx: 0, my: 0, shoot: false, dribble: 0, steal: 0, aim: null }
 
 /** Anfitrión con el balón en (300, 700) mirando arriba; invitado lejos, arriba a la derecha. */
 function owned(): World {
@@ -313,5 +313,37 @@ describe('estados de acción: casos límite', () => {
     expect(w.owner).toBeNull()
     w = hold(w, Math.ceil(STUN_MS / MS), {})
     expect(w.owner).toBe('host')
+  })
+})
+
+describe('Shift contextual (regate y robo a la vez)', () => {
+  it('Shift con balón regatea y no deja robo pendiente', () => {
+    let w = tick(owned(), { dribble: 1, steal: 1 })
+    expect(w.players.host.state).toBe('dribble')
+    expect(w.lastPresses.host.steal).toBe(1)
+    // pierde el balón y sigue con los mismos contadores: nunca pasa a robar
+    w.owner = null
+    w.ball = { x: 100, y: 300, vx: 0, vy: 0 }
+    for (let i = 0; i < 90; i++) {
+      w = tick(w, { dribble: 1, steal: 1 })
+      expect(w.players.host.state).not.toBe('steal')
+    }
+  })
+
+  it('Shift sin balón roba y no regatea', () => {
+    const w0 = owned()
+    w0.owner = null
+    w0.ball = { x: 100, y: 300, vx: 0, vy: 0 }
+    const w = tick(w0, { dribble: 1, steal: 1 })
+    expect(w.players.host.state).toBe('steal')
+    expect(w.players.host.dribbleCd).toBe(0)
+  })
+
+  it('el botón táctil Regate sin balón no roba', () => {
+    const w0 = owned()
+    w0.owner = null
+    w0.ball = { x: 100, y: 300, vx: 0, vy: 0 }
+    const w = tick(w0, { dribble: 1 })
+    expect(w.players.host.state).not.toBe('steal')
   })
 })

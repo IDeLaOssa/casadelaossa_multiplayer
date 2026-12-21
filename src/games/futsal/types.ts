@@ -15,7 +15,11 @@ export type Player = Body & {
   charging: boolean
 }
 export type Keeper = { x: number; vx: number }
-export type PlayerInput = { mx: number; my: number; shoot: boolean; dribble: number; steal: number }
+/**
+ * Entrada de un jugador. `aim` es el punto del MUNDO al que apunta el ratón (null sin ratón);
+ * solo desvía el chute (shotDir) y nunca viaja por la red.
+ */
+export type PlayerInput = { mx: number; my: number; shoot: boolean; dribble: number; steal: number; aim: Vec | null }
 export type World = {
   tick: number
   ball: Body

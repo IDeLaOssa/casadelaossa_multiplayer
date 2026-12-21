@@ -1,5 +1,5 @@
 import type { InputSource } from '../../core/contracts'
-import { screenDirToWorld } from './screen'
+import { screenDirToWorld, screenToWorld } from './screen'
 import type { PlayerInput, Side } from './types'
 
 /**
@@ -22,6 +22,10 @@ export function createInputReader(input: InputSource, mySide: Side): () => Playe
     dribbleHeld = d
     stealHeld = s
     const m = screenDirToWorld(input.get('moveX'), input.get('moveY'), mySide)
-    return { mx: m.x, my: m.y, shoot: input.get('action1') > 0, dribble, steal }
+    // Apuntado: solo con puntero y con coordenadas válidas (px de pantalla del campo, sin márgenes).
+    const ax = input.get('aimX')
+    const ay = input.get('aimY')
+    const aim = input.hasPointer?.() === true && Number.isFinite(ax) && Number.isFinite(ay) ? screenToWorld({ x: ax, y: ay }, mySide) : null
+    return { mx: m.x, my: m.y, shoot: input.get('action1') > 0, dribble, steal, aim }
   }
 }

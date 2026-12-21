@@ -1,4 +1,5 @@
 import {
+  AIM_MAX_DEG,
   BALL_FRICTION_PER_S,
   BALL_HIST_MAX,
   BALL_MAX_SPEED,
@@ -463,16 +464,35 @@ function startActions(w: World, side: Side, input: PlayerInput, dtMs: number) {
       p.charging = true
       p.charge = Math.min(1, p.charge + dtMs / CHARGE_MS)
     } else if (p.charging) {
-      kick(w, side)
+      kick(w, side, input.aim)
     }
   }
 }
 
-function kick(w: World, side: Side) {
+/**
+ * Dirección del chute: el encare, desviado hacia el puntero hasta `AIM_MAX_DEG`. Sin puntero,
+ * con el puntero sobre el jugador o a 90° o más del encare, sale recto. Vector unitario.
+ */
+export function shotDir(p: { x: number; y: number; fx: number; fy: number }, aim: Vec | null): Vec {
+  const straight = { x: p.fx, y: p.fy }
+  if (!aim) return straight
+  const dx = aim.x - p.x
+  const dy = aim.y - p.y
+  const dot = dx * p.fx + dy * p.fy
+  if (Math.hypot(dx, dy) < 1e-9 || dot <= 1e-9) return straight
+  const max = (AIM_MAX_DEG * Math.PI) / 180
+  const a = Math.max(-max, Math.min(max, Math.atan2(p.fx * dy - p.fy * dx, dot)))
+  const c = Math.cos(a)
+  const s = Math.sin(a)
+  return { x: p.fx * c - p.fy * s, y: p.fx * s + p.fy * c }
+}
+
+function kick(w: World, side: Side, aim: Vec | null) {
   const p = w.players[side]
+  const dir = shotDir(p, aim)
   const speed = SHOT_MIN + (SHOT_MAX - SHOT_MIN) * p.charge
-  w.ball.vx = p.fx * speed + p.vx
-  w.ball.vy = p.fy * speed + p.vy
+  w.ball.vx = dir.x * speed + p.vx
+  w.ball.vy = dir.y * speed + p.vy
   w.owner = null
   w.noTouch[side] = NO_TOUCH_MS
   p.charge = 0

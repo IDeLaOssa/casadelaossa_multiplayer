@@ -31,6 +31,14 @@ describe('keyboard-mouse input', () => {
     key('keydown', 'KeyQ'); expect(input.get('steal')).toBe(1)
     input.destroy()
   })
+  it('Shift NO activa steal (solo el fútbol lo hace en su módulo)', () => {
+    const input = createKeyboardMouseInput(document.createElement('div'))
+    key('keydown', 'ShiftLeft')
+    expect(input.get('dribble')).toBe(1)
+    expect(input.get('steal')).toBe(0)
+    key('keyup', 'ShiftLeft')
+    input.destroy()
+  })
   it('ratón: apuntado y botones', () => {
     const el = document.createElement('div')
     document.body.appendChild(el)

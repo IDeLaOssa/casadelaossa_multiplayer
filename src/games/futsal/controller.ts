@@ -46,6 +46,8 @@ export type FsView = {
   rttMs: number | null
   /** Último gol visto en esta sesión (`n` crece con cada gol); null hasta el primero. Solo para el «¡GOL!». */
   lastGoal?: { n: number; by: Side } | null
+  /** Mi apuntado con el ratón (punto del mundo); null sin ratón. Solo para la flecha de chute. */
+  aim: Vec | null
 }
 
 export type Clock = { now(): number; every(ms: number, fn: () => void): () => void }
@@ -89,7 +91,7 @@ const halfOf = (p: Vec): Side => (p.y >= MID ? 'host' : 'guest')
 const kickoffBall = (side: Side): Body => ({ x: FIELD_W / 2, y: side === 'host' ? 0.75 * FIELD_H : 0.25 * FIELD_H, vx: 0, vy: 0 })
 /** Balón llevado por `p`. */
 const carried = (p: Player): Body => ({ x: p.x + p.fx * CARRY_DIST, y: p.y + p.fy * CARRY_DIST, vx: p.vx, vy: p.vy })
-const IDLE: PlayerInput = { mx: 0, my: 0, shoot: false, dribble: 0, steal: 0 }
+const IDLE: PlayerInput = { mx: 0, my: 0, shoot: false, dribble: 0, steal: 0, aim: null }
 const toWire = (p: Player): WirePlayer => ({
   x: p.x,
   y: p.y,
@@ -202,6 +204,8 @@ export function startFutsal(
   let acc = 0
   let last = clock.now()
   let running = false
+  /** Último apuntado leído (mundo); la flecha de chute lo usa. */
+  let lastAim: Vec | null = null
 
   // ---- latencia ----
   let rtt: number | null = null
@@ -612,6 +616,7 @@ export function startFutsal(
         acc = 0
       } else acc = Math.max(0, acc - n * TICK_MS)
       const input = readInput()
+      lastAim = input.aim
       for (let i = 0; i < n && !role.ended(); i++) stepOnce(input)
       role.afterSteps()
       if (!role.ended() && ++frames % SEND_EVERY[transport()] === 0) {
@@ -632,7 +637,7 @@ export function startFutsal(
       }
       seenScore = { ...shown.score }
     }
-    onFrame({ world: shown, lastGoal, mySide: me, waiting: waiting(), transport: transport(), rttMs: rtt === null ? null : Math.round(rtt) })
+    onFrame({ aim: lastAim, world: shown, lastGoal, mySide: me, waiting: waiting(), transport: transport(), rttMs: rtt === null ? null : Math.round(rtt) })
     role.afterFrame()
   })
   cancels.push(cancelTick)

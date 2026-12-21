@@ -22,7 +22,7 @@ import type { Side } from '../../../src/games/futsal/types'
 const view = (side: Side, f: (w: FsView['world']) => void = () => {}): FsView => {
   const world = initialWorld()
   f(world)
-  return { world, mySide: side, waiting: false, transport: 'p2p', rttMs: 40 }
+  return { world, mySide: side, waiting: false, transport: 'p2p', rttMs: 40, aim: null }
 }
 
 const AV: Avatar = { skin: 3, hair: 2, hairColor: '#c2461f', shirt: '#2f6fdb', shorts: '#f4f1e8', number: 9, shoes: 2 }
@@ -287,6 +287,31 @@ describe('createPitchRenderer con Phaser simulado', () => {
     f.log.length = 0
     r.draw(charging('guest', 1))
     expect(fills(f)).toHaveLength(0)
+  })
+
+  it('la flecha sigue el apuntado del ratón: con el puntero a 45° sale girada 20° respecto al encare', () => {
+    const f = fakePhaser()
+    const r = createPitchRenderer(f.Phaser as never, document.createElement('div'), 'host', undefined, { mine: null, rival: null })
+    f.create()
+    const base = view('host', (w) => {
+      w.players.host = { ...w.players.host, x: 300, y: 560, fx: 0, fy: -1, charging: true, charge: 0.6 }
+      w.owner = 'host'
+    })
+    /** Ángulo (°) de la flecha dibujada: de la media de sus puntos a la punta más lejana del jugador. */
+    const arrowAngle = (v: FsView) => {
+      f.log.length = 0
+      r.draw(v)
+      const pts = fills(f)[0][1] as { x: number; y: number }[]
+      const at = worldToScreen({ x: 300, y: 560 }, 'host')
+      const tip = pts.reduce((a, b) => (Math.hypot(b.x - at.x, b.y - at.y) > Math.hypot(a.x - at.x, a.y - at.y) ? b : a))
+      return (Math.atan2(tip.y - at.y, tip.x - at.x) * 180) / Math.PI
+    }
+    const straight = arrowAngle({ ...base, aim: null })
+    const rad = Math.PI / 180
+    const aim = { x: 300 + 200 * Math.sin(45 * rad), y: 560 - 200 * Math.cos(45 * rad) }
+    const aimed = arrowAngle({ ...base, aim })
+    expect(Math.abs(aimed - straight)).toBeGreaterThan(19)
+    expect(Math.abs(aimed - straight)).toBeLessThan(21)
   })
 
   it('shotArrow apunta hacia donde encara en pantalla y es nula sin carga', () => {

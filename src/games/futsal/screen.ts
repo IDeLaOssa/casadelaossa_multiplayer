@@ -14,6 +14,12 @@ import type { Side, Vec } from './types'
 export const SCREEN_W = FIELD_H
 export const SCREEN_H = FIELD_W
 
+/**
+ * Margen alrededor del campo (u de pantalla): a los lados para las porterías, arriba para la
+ * cabeza de quien pisa la banda de arriba y abajo para la barra de carga.
+ */
+export const PITCH_MARGIN = { x: 34, top: 48, bottom: 24 }
+
 // `+ 0` convierte −0 en 0 (las comparaciones de los tests y el JSON lo agradecen).
 const v = (x: number, y: number): Vec => ({ x: x + 0, y: y + 0 })
 
