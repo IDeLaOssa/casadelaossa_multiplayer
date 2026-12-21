@@ -55,6 +55,7 @@ const view = (over: Partial<FsView> = {}): FsView => ({
   waiting: false,
   transport: 'p2p',
   rttMs: 40,
+  aim: null,
   ...over,
 })
 
@@ -207,7 +208,9 @@ describe('módulo del fútbol sala', () => {
     const help = container.querySelector('.fs-help')!
     expect(help.querySelector('.fs-help-keys')!.textContent).toContain('Espacio')
     expect(help.querySelector('.fs-help-keys')!.textContent).toContain('Shift')
-    expect(help.querySelector('.fs-help-keys')!.textContent).toContain('Regate / Robar: Shift')
+    expect(help.querySelector('.fs-help-keys')!.textContent).toBe(
+      'Mover: WASD o flechas · Chutar: Espacio (mantén para cargar) · Apuntar: ratón · Regate / Robar: Shift',
+    )
     expect(help.querySelector('.fs-help-touch')!.textContent).toContain('Chutar')
   })
 
@@ -243,6 +246,65 @@ describe('módulo del fútbol sala', () => {
     expect(mouse!.get('action1')).toBe(0)
     stage.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 9, button: 0, pointerType: 'mouse', bubbles: true }))
     expect(mouse!.get('action1')).toBe(1)
+  })
+
+  describe('apuntar con el ratón', () => {
+    const MX = 34
+    const MT = 48
+    const MB = 24
+    /** Canvas simulado en (100, 50) a la mitad de tamaño del lienzo del juego (1068 × 624). */
+    async function withCanvas(side: 'host' | 'guest' = 'host') {
+      const s = setup(side, true)
+      await flush()
+      const canvas = s.container.querySelector('canvas')!
+      canvas.getBoundingClientRect = () => ({ left: 100, top: 50, width: 534, height: 312, right: 634, bottom: 362, x: 100, y: 50, toJSON() {} }) as DOMRect
+      return { ...s, canvas }
+    }
+    const move = (target: Element, type: string, x: number, y: number) =>
+      target.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y, bubbles: true }))
+
+    it('sin ratón todavía, hasPointer es false', async () => {
+      await withCanvas()
+      expect(ctl.session!.input.hasPointer?.()).toBe(false)
+    })
+
+    it('un pointermove de ratón sobre el campo llega como aimX/aimY en coordenadas del campo', async () => {
+      const { container } = await withCanvas()
+      const stage = container.querySelector('.fs-stage')!
+      // Centro del canvas → centro del lienzo del juego (con márgenes).
+      move(stage, 'pointermove', 100 + 267, 50 + 156)
+      expect(ctl.session!.input.hasPointer?.()).toBe(true)
+      expect(ctl.session!.input.get('aimX')).toBeCloseTo((1000 + 2 * MX) / 2 - MX, 6)
+      expect(ctl.session!.input.get('aimY')).toBeCloseTo((600 + MT + MB) / 2 - MT, 6)
+      // Esquina superior izquierda del canvas → (−margen, −margen superior).
+      move(stage, 'pointermove', 100, 50)
+      expect(ctl.session!.input.get('aimX')).toBeCloseTo(-MX, 6)
+      expect(ctl.session!.input.get('aimY')).toBeCloseTo(-MT, 6)
+    })
+
+    it('un pointerdown de ratón también apunta', async () => {
+      const { container } = await withCanvas()
+      move(container.querySelector('.fs-stage')!, 'pointerdown', 100 + 534, 50 + 312)
+      expect(ctl.session!.input.hasPointer?.()).toBe(true)
+      expect(ctl.session!.input.get('aimX')).toBeCloseTo(1000 + MX, 6)
+      expect(ctl.session!.input.get('aimY')).toBeCloseTo(600 + MB, 6)
+    })
+
+    it('un toque con el dedo sobre el campo no activa hasPointer', async () => {
+      const { container } = await withCanvas()
+      const stage = container.querySelector('.fs-stage')!
+      stage.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 2, pointerType: 'touch', clientX: 300, clientY: 150, bubbles: true }))
+      stage.dispatchEvent(new PointerEvent('pointermove', { pointerId: 2, pointerType: 'touch', clientX: 310, clientY: 150, bubbles: true }))
+      expect(ctl.session!.input.hasPointer?.()).toBe(false)
+    })
+
+    it('el resto de acciones pasan tal cual', async () => {
+      const { container, mouse } = await withCanvas()
+      mouse!.get('action1')
+      const stage = container.querySelector('.fs-stage')!
+      stage.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 7, button: 0, pointerType: 'mouse', clientX: 200, clientY: 100, bubbles: true }))
+      expect(ctl.session!.input.get('action1')).toBe(1)
+    })
   })
 
   it('la raíz es un grupo con nombre para el lector de pantalla', () => {

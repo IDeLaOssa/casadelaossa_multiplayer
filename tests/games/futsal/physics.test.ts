@@ -4,6 +4,7 @@ import {
   BALL_R,
   FIELD_H,
   FIELD_W,
+  AIM_MAX_DEG,
   GOAL_PAUSE_MS,
   PLAYER_R,
   PLAYER_SPEED,
@@ -16,11 +17,12 @@ import {
   type World,
   drift,
   initialWorld,
+  shotDir,
   step,
 } from '../../../src/games/futsal/physics'
 
 const DT = 1 / TICK_HZ
-const idle: PlayerInput = { mx: 0, my: 0, shoot: false, dribble: 0, steal: 0 }
+const idle: PlayerInput = { mx: 0, my: 0, shoot: false, dribble: 0, steal: 0, aim: null }
 const idles = { host: idle, guest: idle }
 
 /** Mundo en juego (sin pausa), jugadores apartados en las esquinas. */
@@ -339,5 +341,66 @@ describe('final', () => {
     const r = step(w, idles, DT).world
     expect(r.golden).toBe(true)
     expect(r.over).toBeNull()
+  })
+})
+
+describe('shotDir (apuntar con el ratón)', () => {
+  const RAD = Math.PI / 180
+  // Encare hacia arriba (0, −1) desde (300, 500).
+  const p = { x: 300, y: 500, fx: 0, fy: -1 }
+  /** Puntero a `deg` grados del encare (positivo = giro a la derecha), a 200 u. */
+  const at = (deg: number) => ({ x: p.x + Math.sin(deg * RAD) * 200, y: p.y - Math.cos(deg * RAD) * 200 })
+  /** Ángulo (grados, positivo = derecha) de un vector respecto al encare (0, −1). */
+  const ang = (d: { x: number; y: number }) => (Math.atan2(d.x, -d.y) / RAD)
+
+  it('el máximo es 20°', () => expect(AIM_MAX_DEG).toBe(20))
+
+  it('sin puntero, recto', () => {
+    expect(shotDir(p, null)).toEqual({ x: 0, y: -1 })
+  })
+
+  it('puntero a 10° del encare: sale a 10°', () => {
+    expect(ang(shotDir(p, at(10)))).toBeCloseTo(10, 9)
+    expect(ang(shotDir(p, at(-10)))).toBeCloseTo(-10, 9)
+  })
+
+  it('puntero a 45° a cada lado: se limita a ±20°', () => {
+    expect(ang(shotDir(p, at(45)))).toBeCloseTo(20, 9)
+    expect(ang(shotDir(p, at(-45)))).toBeCloseTo(-20, 9)
+  })
+
+  it('el resultado es unitario', () => {
+    const d = shotDir(p, at(33))
+    expect(Math.hypot(d.x, d.y)).toBeCloseTo(1, 12)
+  })
+
+  it('puntero a más de 90° o en el borde exacto de los 90°: recto', () => {
+    expect(shotDir(p, at(100))).toEqual({ x: 0, y: -1 })
+    expect(shotDir(p, at(-170))).toEqual({ x: 0, y: -1 })
+    expect(shotDir(p, { x: p.x + 200, y: p.y })).toEqual({ x: 0, y: -1 }) // 90° justos
+  })
+
+  it('puntero sobre el propio jugador (vector nulo): recto, sin NaN', () => {
+    const d = shotDir(p, { x: p.x, y: p.y })
+    expect(d).toEqual({ x: 0, y: -1 })
+    expect(Number.isNaN(d.x) || Number.isNaN(d.y)).toBe(false)
+  })
+
+  it('kick usa shotDir: con carga y puntero a 45°, el balón sale a 20° del encare', () => {
+    const w = initialWorld()
+    w.pauseMs = 0
+    w.players.host = { ...w.players.host, x: 300, y: 700, fx: 0, fy: -1 }
+    w.players.guest = { ...w.players.guest, x: 560, y: 100 }
+    w.owner = 'host'
+    w.ball = { x: 300, y: 700 - (PLAYER_R + 12), vx: 0, vy: 0 }
+    const aim = { x: 300 + 200 * Math.sin(45 * RAD), y: 700 - 200 * Math.cos(45 * RAD) }
+    const input = (shoot: boolean) => ({ host: { ...idle, shoot, aim }, guest: idle })
+    let cur = w
+    for (let i = 0; i < 10; i++) cur = step(cur, input(true), 1 / TICK_HZ).world
+    cur = step(cur, input(false), 1 / TICK_HZ).world
+    const pl = cur.players.host
+    const rel = { x: cur.ball.vx - pl.vx, y: cur.ball.vy - pl.vy }
+    expect(cur.owner).toBeNull()
+    expect(ang(rel)).toBeCloseTo(20, 6)
   })
 })

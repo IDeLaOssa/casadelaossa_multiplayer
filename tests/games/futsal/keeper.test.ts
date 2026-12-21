@@ -25,7 +25,7 @@ import {
 } from '../../../src/games/futsal/physics'
 
 const DT = 1 / TICK_HZ
-const idle: PlayerInput = { mx: 0, my: 0, shoot: false, dribble: 0, steal: 0 }
+const idle: PlayerInput = { mx: 0, my: 0, shoot: false, dribble: 0, steal: 0, aim: null }
 const idles = { host: idle, guest: idle }
 const CX = FIELD_W / 2
 

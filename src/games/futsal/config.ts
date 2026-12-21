@@ -23,6 +23,8 @@ export const KEEPER_MIN_EXIT = 350 // u/s, alejándose de su portería
 
 // Acciones: chute con carga, regate, robo y duelo.
 export const CHARGE_MS = 1000 // de 0 a carga máxima
+/** Desvío máximo del chute respecto al encare al apuntar con el ratón (grados). */
+export const AIM_MAX_DEG = 20
 export const SHOT_MIN = 450 // u/s
 export const SHOT_MAX = 1100 // u/s
 export const NO_TOUCH_MS = 250 // tras chutar o perder el balón, no se puede volver a tomar

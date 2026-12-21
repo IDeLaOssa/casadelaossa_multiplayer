@@ -17,7 +17,8 @@ import { avatarCanvas, defaultAvatar, type Team } from '../court/avatars'
 import { BALL_R, DRIBBLE_CD_MS, GOAL_W, PLAYER_R, SHOT_MIN, keeperY } from './config'
 import { prefersReducedMotion } from '../../ui/motion'
 import type { FsView } from './controller'
-import { SCREEN_H, SCREEN_W, worldDirToScreen, worldToScreen } from './screen'
+import { PITCH_MARGIN, SCREEN_H, SCREEN_W, worldDirToScreen, worldToScreen } from './screen'
+import { shotDir } from './physics'
 import type { Player, Side, Vec } from './types'
 
 type PhaserLib = typeof PhaserNS
@@ -50,11 +51,7 @@ export const PITCH_COLORS = {
 }
 const C = PITCH_COLORS
 
-/**
- * Margen alrededor del campo (u de pantalla): a los lados para las porterías, arriba para la
- * cabeza de quien pisa la banda de arriba y abajo para la barra de carga.
- */
-export const PITCH_MARGIN = { x: 34, top: 48, bottom: 24 }
+export { PITCH_MARGIN }
 const MX = PITCH_MARGIN.x
 const MT = PITCH_MARGIN.top
 /** Cuánto se ve el rótulo «¡GOL!» (ms) y puntos máximos de la estela del balón. */
@@ -253,7 +250,7 @@ export function createPitchRenderer(
     t.fillStyle(C.star).fillPoints(pts, true)
   }
 
-  function drawPlayer(team: Team, p: Player, at: Placed, now: number, hasBall: boolean) {
+  function drawPlayer(team: Team, p: Player, at: Placed, now: number, hasBall: boolean, aim: Vec | null) {
     const fill = team === 'mine' ? C.mine : C.rival
     const dark = team === 'mine' ? C.mineDark : C.rivalDark
     const t = ground!
@@ -298,7 +295,8 @@ export function createPitchRenderer(
     }
     // Flecha de chute (solo la mía): hacia donde encaro, más larga cuanto más cargo.
     if (team === 'mine' && p.charging) {
-      const arrow = shotArrow(at, worldDirToScreen(p.fx, p.fy, mySide), p.charge)
+      const dir = shotDir(p, aim)
+      const arrow = shotArrow(at, worldDirToScreen(dir.x, dir.y, mySide), p.charge)
       if (arrow) {
         const hot = Math.max(0, Math.min(1, p.charge))
         const color = hot < 0.5 ? C.star : hot < 0.85 ? C.charge : 0xef4444
@@ -385,8 +383,8 @@ export function createPitchRenderer(
     drawFootRing(ground, l.keepers.rival, C.rival)
     placeBody('kMine', l.keepers.mine, now)
     placeBody('kRival', l.keepers.rival, now)
-    drawPlayer('rival', w.players[rival], l.players.rival, now, w.owner === rival)
-    drawPlayer('mine', w.players[mySide], l.players.mine, now, w.owner === mySide)
+    drawPlayer('rival', w.players[rival], l.players.rival, now, w.owner === rival, null)
+    drawPlayer('mine', w.players[mySide], l.players.mine, now, w.owner === mySide, v.aim)
     drawCooldown(w.players[mySide], l.players.mine)
     drawTrail(v, l.ball)
     drawBall(l.ball)

@@ -1,9 +1,10 @@
-import type { GameInstance, GameModule, MatchSession } from '../../core/contracts'
+import type { GameInstance, InputSource, GameModule, MatchSession } from '../../core/contracts'
 import { matchMs } from './config'
 import { startFutsal, type FsView } from './controller'
 import type { PitchRenderer } from './render'
 import { createTouchPad, mergeInputs } from '../court/touch'
 import { formatClock, netLevel, netText } from '../court/hud'
+import { PITCH_MARGIN, SCREEN_H, SCREEN_W } from './screen'
 import type { Side } from './types'
 import '../court/court.css'
 import './futsal.css'
@@ -59,10 +60,27 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
     if (e.pointerType === 'touch') e.stopPropagation()
   }
   pitchBox.addEventListener('pointerdown', onPitchDown)
+
+  // Apuntado con el ratón: el último punto sobre el campo, en coordenadas de pantalla del campo
+  // (sin márgenes), calculado con el rectángulo del <canvas> en el momento del evento (el canvas
+  // se escala con Scale.FIT). Solo ratón: un dedo no apunta.
+  const aimBox = { x: 0, y: 0, has: false }
+  const onPitchAim = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse') return
+    const canvas = stage.querySelector('canvas')
+    if (!canvas) return
+    const r = canvas.getBoundingClientRect()
+    if (r.width <= 0 || r.height <= 0) return
+    aimBox.x = ((e.clientX - r.left) / r.width) * (SCREEN_W + 2 * PITCH_MARGIN.x) - PITCH_MARGIN.x
+    aimBox.y = ((e.clientY - r.top) / r.height) * (SCREEN_H + PITCH_MARGIN.top + PITCH_MARGIN.bottom) - PITCH_MARGIN.top
+    aimBox.has = true
+  }
+  pitchBox.addEventListener('pointermove', onPitchAim)
+  pitchBox.addEventListener('pointerdown', onPitchAim)
   // Controles, en una línea bajo el campo: el de teclado en escritorio y el táctil en el móvil (CSS).
   const help = el('p', 'fs-help')
   help.append(
-    el('span', 'fs-help-keys', 'Mover: WASD o flechas · Chutar: Espacio (mantén para cargar) · Regate / Robar: Shift'),
+    el('span', 'fs-help-keys', 'Mover: WASD o flechas · Chutar: Espacio (mantén para cargar) · Apuntar: ratón · Regate / Robar: Shift'),
     el('span', 'fs-help-touch', 'Arrastra a la izquierda para moverte · Mantén Chutar para cargar el tiro'),
   )
   const pad = createTouchPad({ action1: 'Chutar', dribble: 'Regate', steal: 'Robar' })
@@ -105,7 +123,14 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
   }
 
   // El controlador lee la entrada de la partida (teclado y ratón) sumada al pad táctil.
-  const controller = startFutsal({ ...session, input: mergeInputs(session.input, pad) }, onFrame)
+  // El apuntado lo da el campo (no el contenedor de la sesión): se sobreescribe aquí.
+  const merged = mergeInputs(session.input, pad)
+  const input: InputSource = {
+    get: (a) => (a === 'aimX' ? aimBox.x : a === 'aimY' ? aimBox.y : merged.get(a)),
+    hasPointer: () => aimBox.has,
+    destroy: () => merged.destroy(),
+  }
+  const controller = startFutsal({ ...session, input }, onFrame)
 
   // ---- Phaser, de forma diferida ----
   // Con el campo dibujado, el controlador empieza a saludar al rival.
@@ -139,6 +164,8 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
       pitch?.destroy()
       pitch = null
       pitchBox.removeEventListener('pointerdown', onPitchDown)
+      pitchBox.removeEventListener('pointermove', onPitchAim)
+      pitchBox.removeEventListener('pointerdown', onPitchAim)
       if (exposeTransport) delete (window as unknown as { __fsView?: FsView }).__fsView
       root.remove()
     },

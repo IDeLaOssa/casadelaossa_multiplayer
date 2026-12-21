@@ -21,7 +21,7 @@ import {
 
 const DT = 1 / TICK_HZ
 const MS = 1000 * DT
-const idle: PlayerInput = { mx: 0, my: 0, shoot: false, dribble: 0, steal: 0 }
+const idle: PlayerInput = { mx: 0, my: 0, shoot: false, dribble: 0, steal: 0, aim: null }
 
 /** Anfitrión con el balón en (300, 700) mirando arriba; invitado lejos, arriba a la derecha. */
 function owned(): World {

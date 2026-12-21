@@ -5,6 +5,7 @@ import { createInputReader, startFutsal, type FsView } from '../../../src/games/
 import { initialWorld, type Side, type Vec, type World } from '../../../src/games/futsal/physics'
 import { createLocalSession } from '../../../src/games/local-session'
 import { worldDirToScreen, worldToScreen } from '../../../src/games/futsal/screen'
+import { screenToWorld } from '../../../src/games/futsal/screen'
 import type { PlayerInput } from '../../../src/games/futsal/types'
 
 const TICK = 1000 / TICK_HZ
@@ -144,13 +145,42 @@ const guestPl = { x: 300, y: 250, vx: 0, vy: 0, fx: 0, fy: 1, state: 'free', sta
 const guestSt = (seq: number, extra: Msg = {}) => ({ t: 'st', seq, pl: guestPl, kx: 300, hseq: 0, own: 'host', ko: 0, ...extra })
 
 describe('createInputReader', () => {
+  describe('apuntado', () => {
+    const ptr = (keys: Partial<Record<InputAction, number>>, has: boolean): InputSource => ({
+      get: (a) => keys[a] ?? 0,
+      hasPointer: () => has,
+      destroy() {},
+    })
+    const spot = { aimX: 300, aimY: 100 }
+
+    it('sin puntero, aim es null', () => {
+      expect(createInputReader(ptr(spot, false), 'host')().aim).toBeNull()
+    })
+
+    it('anfitrión: aimX/aimY de pantalla se pasan al mundo', () => {
+      expect(createInputReader(ptr(spot, true), 'host')().aim).toEqual(screenToWorld({ x: 300, y: 100 }, 'host'))
+    })
+
+    it('invitado: se respeta el giro de 180° de la pantalla', () => {
+      const a = createInputReader(ptr(spot, true), 'guest')().aim
+      expect(a).toEqual(screenToWorld({ x: 300, y: 100 }, 'guest'))
+      expect(a).not.toEqual(screenToWorld({ x: 300, y: 100 }, 'host'))
+    })
+
+    it('una fuente sin hasPointer no apunta; aimX/aimY inválidos dan null', () => {
+      const noMethod: InputSource = { get: (a) => (spot as Record<string, number>)[a] ?? 0, destroy() {} }
+      expect(createInputReader(noMethod, 'host')().aim).toBeNull()
+      expect(createInputReader(ptr({ aimX: NaN, aimY: 3 }, true), 'host')().aim).toBeNull()
+    })
+  })
+
   const src = (keys: Partial<Record<InputAction, number>>): InputSource => ({ get: (a) => keys[a] ?? 0, destroy() {} })
 
   it('lee ejes y chute; regate y robo cuentan flancos de subida', () => {
     const keys: Partial<Record<InputAction, number>> = { moveX: 0.5, moveY: -1 }
     const read = createInputReader(src(keys), 'host')
     // Anfitrión: derecha en pantalla = −y en el mundo; abajo en pantalla = +x.
-    expect(read()).toEqual({ mx: -1, my: -0.5, shoot: false, dribble: 0, steal: 0 })
+    expect(read()).toEqual({ mx: -1, my: -0.5, shoot: false, dribble: 0, steal: 0, aim: null })
     keys.dribble = 1
     keys.action1 = 1
     expect(read()).toMatchObject({ shoot: true, dribble: 1, steal: 0 })
