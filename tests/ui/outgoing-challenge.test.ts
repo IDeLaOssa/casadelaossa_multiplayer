@@ -80,6 +80,35 @@ describe('reto enviado: caducidad y cancelación contra el servidor', () => {
     expect(document.querySelectorAll('dialog .h2h-line')).toHaveLength(1)
   })
 
+  it('con juego prefijado y opciones (ajedrez) muestra el formulario con el juego fijo y envía el ritmo elegido', async () => {
+    flows.push(startChallengeFlow({ me: 'a', opponent: { uid: 'b', name: 'Bea' }, game: 'chess' }))
+    await flush()
+    expect(h.send).not.toHaveBeenCalled()
+    expect(document.querySelector('input[name="challenge-game"]')).toBeNull()
+    expect(document.querySelector('dialog .h2h-line')!.textContent).toBe('Primera vez en Ajedrez')
+    const sel = document.querySelector<HTMLSelectElement>('select[name="time"]')!
+    sel.value = '1+1'
+    button('Enviar reto').click()
+    await flush()
+    expect(h.send).toHaveBeenCalledWith('b', 'chess', { time: '1+1' })
+  })
+
+  it('con juego prefijado de carreras permite elegir el circuito', async () => {
+    flows.push(startChallengeFlow({ me: 'a', opponent: { uid: 'b', name: 'Bea' }, game: 'racing' }))
+    await flush()
+    expect(h.send).not.toHaveBeenCalled()
+    expect(document.querySelectorAll('.option-card').length).toBeGreaterThan(1)
+    button('Enviar reto').click()
+    await flush()
+    expect(h.send).toHaveBeenCalledWith('b', 'racing', expect.objectContaining({ circuit: expect.any(String) }))
+  })
+
+  it('la revancha y el juego sin opciones se envían directamente', async () => {
+    flows.push(startChallengeFlow({ me: 'a', opponent: { uid: 'b', name: 'Bea' }, game: 'chess', options: { time: '3+2' }, rematch: true }))
+    await flush()
+    expect(h.send).toHaveBeenCalledWith('b', 'chess', { time: '3+2' })
+  })
+
   it('si el historial no carga, la línea queda vacía y el reto sigue', async () => {
     m.list.mockRejectedValue(new Error('sin red'))
     await startDirect()

@@ -281,6 +281,13 @@ describe('startApp', () => {
     await expect(answer).resolves.toBe(false)
   })
 
+  it('al recargar en #/analisis/<id> se queda en el análisis y no vuelve al menú', async () => {
+    window.location.hash = '#/analisis/m1'
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await enter()
+    expect(window.location.hash).toBe('#/analisis/m1')
+  })
+
   it('si cerrar sesión falla, vuelve a arrancar la presencia', async () => {
     h.ensureUserDoc.mockResolvedValue({ uid: 'u1', name: 'Ana', photoURL: null, avatar })
     h.signOutUser.mockRejectedValue(new Error('red'))

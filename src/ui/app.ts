@@ -25,10 +25,31 @@ import * as result from './screens/result'
 import * as sessionError from './screens/session-error'
 import { resetMenuPhotoCache } from './menu-photo-cache'
 
+/** La pantalla de análisis se carga al abrirla: así el bundle principal no crece. */
+function mountAnalysisLazy(c: HTMLElement, p: { matchId: string; uid: string }): Cleanup {
+  let view: { destroy(): void } | null = null
+  let cancelled = false
+  void import('./screens/analysis')
+    .then((m) => {
+      if (!cancelled) view = m.mountAnalysis(c, p)
+    })
+    .catch((err) => {
+      console.error('no se pudo cargar la pantalla de análisis', err)
+      if (cancelled) return
+      c.replaceChildren(
+        h('main', { class: 'screen' }, h('p', { role: 'alert' }, 'No se ha podido cargar la partida'), h('a', { class: 'btn btn-primary', href: routeHash('menu') }, 'Volver')),
+      )
+    })
+  return () => {
+    cancelled = true
+    view?.destroy()
+  }
+}
+
 type Ready = Extract<SessionState, { status: 'ready' }>
 
 /** Rutas que se conservan al recargar (si no hay partida activa a la que volver). */
-const KEEP_ON_BOOT: ReadonlySet<Route['name']> = new Set(['menu', 'juegos', 'amigos', 'result', 'rankings', 'profile', 'admin'])
+const KEEP_ON_BOOT: ReadonlySet<Route['name']> = new Set(['menu', 'juegos', 'amigos', 'result', 'rankings', 'profile', 'admin', 'analisis'])
 
 /**
  * Arranca la web: escucha la sesión, monta el marco (cabecera con el usuario)
@@ -162,6 +183,9 @@ export function startApp(root: HTMLElement): void {
         return
       case 'result':
         show((c) => result.render(c, { id: r.params.id, uid: s.uid }))
+        return
+      case 'analisis':
+        show((c) => mountAnalysisLazy(c, { matchId: r.params.id, uid: s.uid }))
         return
       case 'rankings':
         show((c) => rankings.render(c, { game: r.params.game, uid: s.uid }))

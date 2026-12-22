@@ -194,7 +194,8 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
     }
   }
 
-  if (p.game) {
+  // Con juego prefijado se envía ya solo en revancha, con opciones dadas o si el juego no tiene opciones.
+  if (p.game && (p.rematch || p.options || !getGame(p.game)?.options?.length)) {
     showH2h(p.game)
     body.replaceChildren(h('p', { class: 'waiting' }, 'Enviando reto…'))
     void send(p.game, p.options ?? {})
@@ -209,9 +210,10 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
   const cancel = h('button', { class: 'btn btn-ghost', type: 'button' }, 'Cancelar')
   cancel.addEventListener('click', dispose)
   let chosen: GameId | null = null
+  const fixedGame = p.game ?? null
 
   const list = h('div', { class: 'choice-games', role: 'radiogroup', 'aria-label': 'Juego' })
-  for (const g of GAME_CATALOG) {
+  for (const g of fixedGame ? [] : GAME_CATALOG) {
     const playable = !!getGame(g.id)
     const input = h('input', { type: 'radio', name: 'challenge-game', value: g.id, class: 'sr-only', disabled: !playable })
     const label = h(
@@ -262,6 +264,7 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
       optionsBox.append(h('label', { class: 'field-inline' }, h('span', {}, opt.label), select))
     }
   }
+  if (fixedGame) chosen = fixedGame
   if (chosen) {
     renderOptions(chosen)
     showH2h(chosen)
@@ -276,7 +279,12 @@ export function startChallengeFlow(p: ChallengeFlowParams): () => void {
     status.textContent = ''
     void send(chosen, options, submit, status)
   })
-  form.append(h('p', { class: 'legend' }, 'Elige el juego'), list, optionsBox, status, h('div', { class: 'row-actions' }, cancel, submit))
+  form.append(
+    fixedGame ? h('p', { class: 'legend' }, gameName(fixedGame)) : h('p', { class: 'legend' }, 'Elige el juego'),
+    ...(fixedGame ? [] : [list]),
+    optionsBox, status,
+    h('div', { class: 'row-actions' }, cancel, submit),
+  )
   body.replaceChildren(form)
   submit.focus()
   return dispose

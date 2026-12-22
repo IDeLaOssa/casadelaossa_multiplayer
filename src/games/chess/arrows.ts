@@ -29,7 +29,7 @@ const svg = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string,
  * Capa SVG sobre el tablero (viewBox 8×8, una unidad por casilla) que pinta las
  * marcas. No recibe eventos de puntero: los gestos los recoge el tablero.
  */
-export function createArrowLayer(boardEl: HTMLElement, orientation: Color): {
+export function createArrowLayer(boardEl: HTMLElement, orientation: Color, color: string = COLOR_FLECHA): {
   set(marks: Mark[]): void
   el: SVGSVGElement
   destroy(): void
@@ -55,9 +55,9 @@ export function createArrowLayer(boardEl: HTMLElement, orientation: Color): {
     // el trazo termina donde empieza la punta
     const ex = x2 - dx * punta
     const ey = y2 - dy * punta
-    const g = svg('g', { class: 'chess-arrow', 'data-from': from, 'data-to': to, fill: COLOR_FLECHA, stroke: 'none' })
+    const g = svg('g', { class: 'chess-arrow', 'data-from': from, 'data-to': to, fill: color, stroke: 'none' })
     g.append(
-      svg('line', { x1, y1, x2: ex, y2: ey, stroke: COLOR_FLECHA, 'stroke-width': 0.17, 'stroke-linecap': 'round' }),
+      svg('line', { x1, y1, x2: ex, y2: ey, stroke: color, 'stroke-width': 0.17, 'stroke-linecap': 'round' }),
       svg('polygon', {
         points: [
           [x2, y2],

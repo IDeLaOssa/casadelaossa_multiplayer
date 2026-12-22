@@ -1,6 +1,6 @@
 /** Enrutado por hash: '#/match/abc' → { name: 'match', params: { id: 'abc' } }. */
 
-export type RouteName = 'login' | 'avatar' | 'menu' | 'juegos' | 'amigos' | 'match' | 'result' | 'rankings' | 'profile' | 'admin'
+export type RouteName = 'login' | 'avatar' | 'menu' | 'juegos' | 'amigos' | 'match' | 'result' | 'analisis' | 'rankings' | 'profile' | 'admin'
 export type RouteParams = Record<string, string>
 export type Route = { name: RouteName; params: RouteParams }
 
@@ -15,6 +15,7 @@ const PATTERNS: Record<string, Pattern> = {
   amigos: { name: 'amigos' },
   match: { name: 'match', param: 'id' },
   result: { name: 'result', param: 'id' },
+  analisis: { name: 'analisis', param: 'id' },
   rankings: { name: 'rankings', param: 'game', optional: true },
   profile: { name: 'profile', param: 'uid' },
   admin: { name: 'admin' },

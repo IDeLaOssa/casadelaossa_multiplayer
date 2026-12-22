@@ -235,6 +235,26 @@ describe('pantalla Perfil', () => {
       expect(row.querySelector('.pf-how')!.textContent).toBe('Resuelta por el admin')
     })
 
+    it('mi perfil: botón Analizar partida solo en ajedrez terminado', async () => {
+      matches = [
+        match('ana', 10, { id: 'mx' }),
+        match('luis', 5, { game: 'airhockey' }),
+      ]
+      await open()
+      const rows = all('.pf-match')
+      const link = rows[0].querySelector<HTMLAnchorElement>('.pf-analyze')!
+      expect(link.textContent).toBe('🔍 Analizar partida')
+      expect(link.getAttribute('href')).toBe('#/analisis/mx')
+      expect(rows[1].querySelector('.pf-analyze')).toBeNull()
+    })
+
+    it('el perfil de otra persona no ofrece analizar', async () => {
+      matches = [match('ana', 10, { players: ['luis', 'ana'] })]
+      await open('luis')
+      expect(all('.pf-match').length).toBeGreaterThan(0)
+      expect(all('.pf-analyze')).toHaveLength(0)
+    })
+
     it('un rival que ya no existe sale como «¿?»', async () => {
       matches = [match('fantasma', 10)]
       await open()

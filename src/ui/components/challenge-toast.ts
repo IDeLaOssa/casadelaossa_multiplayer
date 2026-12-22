@@ -6,7 +6,7 @@ import { challengeErrorMessage, gameName } from '../catalog'
 import { h } from '../dom'
 import { navigate, routeHash } from '../router'
 import { avatarThumb } from './avatar-thumb'
-import { cardsChoice } from './option-summary'
+import { shownChoice } from './option-summary'
 
 export type ToastHandle = { setHidden(hidden: boolean): void; destroy(): void }
 
@@ -61,7 +61,7 @@ export function mountChallengeToasts(host: HTMLElement, uid: string): ToastHandl
     const decline = h('button', { class: 'btn btn-ghost btn-small toast-decline', type: 'button' }, 'Rechazar')
     const from = users.get(c.from)
     const who = nameOf(c.from).toUpperCase()
-    const picked = cardsChoice(c.game, c.options)
+    const picked = shownChoice(c.game, c.options)
     const el = h(
       'article',
       { class: 'toast toast-board', 'data-challenge': c.id },

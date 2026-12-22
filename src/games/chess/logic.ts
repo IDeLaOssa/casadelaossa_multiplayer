@@ -1,7 +1,7 @@
 import { Chess, type PieceSymbol, type Square } from 'chess.js'
 import type { MatchResult, MatchStats } from '../../core/contracts'
 import type { Clocks } from './clock'
-import { INCREMENT_MS, INITIAL_MS } from './config'
+import { TIME_CONTROLS, type TimeControl } from './time-control'
 
 export type Color = 'white' | 'black'
 
@@ -28,6 +28,7 @@ export type ChessState = {
   sans: string[]
   turn: Color
   clock: Clocks
+  control: TimeControl
   lastMove: { from: Square; to: Square } | null
   pendingOffer: Color | null
   outcome: Outcome | null
@@ -60,13 +61,14 @@ function timeoutOutcome(chess: Chess, loser: Color): Outcome {
   return { winner: hasMatingMaterial(chess, winner) ? winner : 'draw', reason: 'timeout' }
 }
 
-export function initialState(fen?: string): ChessState {
+export function initialState(fen?: string, control: TimeControl = TIME_CONTROLS[0]!): ChessState {
   const chess = fen ? new Chess(fen) : new Chess()
   return {
     chess,
     sans: [],
     turn: colorOf(chess.turn()),
-    clock: { white: INITIAL_MS, black: INITIAL_MS },
+    clock: { white: control.initialMs, black: control.initialMs },
+    control,
     lastMove: null,
     pendingOffer: null,
     outcome: boardOutcome(chess),
@@ -104,7 +106,7 @@ export function applyEntry(s: ChessState, e: Entry): ChessState {
         s.outcome = timeoutOutcome(s.chess, mover)
         return s
       }
-      s.clock[mover] = left + INCREMENT_MS
+      s.clock[mover] = left + s.control.incrementMs
       s.outcome = boardOutcome(s.chess)
       return s
     }
@@ -151,13 +153,13 @@ function stepOffer(p: Pending, m: Entry): { pending: Pending; agreed: boolean } 
 }
 
 /** Reconstruye el estado completo a partir del registro de mensajes. */
-export function rebuild(entries: Entry[], fen?: string): ChessState {
-  return entries.reduce(applyEntry, initialState(fen))
+export function rebuild(entries: Entry[], fen?: string, control?: TimeControl): ChessState {
+  return entries.reduce(applyEntry, initialState(fen, control))
 }
 
 /** Reproduce una lista de jugadas SAN; lanza si alguna es ilegal. */
-export function replay(sans: string[], fen?: string): ChessState {
-  const s = initialState(fen)
+export function replay(sans: string[], fen?: string, control?: TimeControl): ChessState {
+  const s = initialState(fen, control)
   for (const san of sans) {
     const before = s.sans.length
     applyEntry(s, { t: 'move', san, spent: 0 })

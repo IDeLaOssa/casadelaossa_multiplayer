@@ -261,3 +261,28 @@
   pointer-events: none;
   z-index: 2;
 }
+
+.chess-root .chess-control { margin: 0; text-align: center; font-size: 0.85rem; font-weight: 700; opacity: 0.8; }
+
+/* ---- Pantalla de análisis ---- */
+.screen-analysis { align-items: stretch; flex-wrap: nowrap; max-width: 980px; margin: 0 auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.an-head { display: flex; flex-direction: column; gap: 4px; }
+.an-player { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.an-summary { font-size: 0.85rem; opacity: 0.85; }
+.an-meta { margin: 0; font-size: 0.85rem; opacity: 0.8; }
+.an-status, .an-error { margin: 0; text-align: center; font-weight: 700; }
+.an-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+@media (min-width: 760px) { .an-layout { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; } }
+.an-board-wrap { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 6px; }
+.an-eval { position: relative; background: #2b2b2b; border-radius: 4px; overflow: hidden; }
+.an-eval-fill { position: absolute; left: 0; right: 0; bottom: 0; background: #f3f0e8; transition: height 0.25s ease; }
+.an-nav { display: flex; gap: 8px; justify-content: center; margin-bottom: 8px; }
+.an-moves { list-style: none; margin: 0; padding: 3px; display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; }
+.an-row { display: grid; grid-template-columns: 3ch minmax(0, 1fr) minmax(0, 1fr); gap: 4px; align-items: center; }
+.an-caption { margin: 0 0 8px; min-height: 1.3em; text-align: center; font-weight: 700; font-size: 0.95rem; }
+.an-move { width: 100%; min-height: 40px; display: flex; justify-content: space-between; align-items: center; gap: 4px; padding: 6px 8px; border: 0; border-radius: 6px; background: #ffffff10; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.an-move.is-current { background: #ffffff30; outline: 2px solid #fff; }
+.an-mark { font-weight: 900; }
+
+.an-eval.is-flipped .an-eval-fill { top: 0; bottom: auto; }
+.an-num { text-align: right; font-size: 0.8rem; opacity: 0.7; }

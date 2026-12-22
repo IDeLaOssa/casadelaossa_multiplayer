@@ -7,6 +7,7 @@ import {
   applyEntry, capturedBy, chessStats, describeOutcome, initialState, materialDiff, other, toMatchResult,
   type ChessMsg, type Color, type Entry,
 } from './logic'
+import { TIME_CONTROLS, resolveTimeControl } from './time-control'
 import './chess.css'
 
 const now = () => performance.now()
@@ -29,7 +30,8 @@ function button(text: string, cls: string, onClick: () => void): HTMLButtonEleme
 export function mountChess(container: HTMLElement, session: MatchSession): GameInstance {
   const me: Color = session.isHost ? 'white' : 'black'
   const opp = other(me)
-  const state = initialState()
+  const control = resolveTimeControl(session.options)
+  const state = initialState(undefined, control)
 
   let destroyed = false
   let finished = false
@@ -120,7 +122,8 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
   const side = el('div', 'chess-side-panel')
   side.append(status, offerBar, actions, moveList)
   const main = el('div', 'chess-main')
-  main.append(top.bar, boardWrap, bottom.bar)
+  const controlTag = el('p', 'chess-control', control.label)
+  main.append(controlTag, top.bar, boardWrap, bottom.bar)
   root.append(main, side)
   container.append(root)
 
@@ -399,5 +402,12 @@ export const chessModule: GameModule = {
   id: 'chess',
   name: 'Ajedrez',
   mode: 'turns',
+  options: [{
+    key: 'time',
+    label: 'Ritmo',
+    display: 'select',
+    summary: true,
+    choices: TIME_CONTROLS.map((t) => ({ value: t.id, label: t.label })),
+  }],
   mount: mountChess,
 }
