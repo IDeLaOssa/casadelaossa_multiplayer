@@ -8,6 +8,7 @@ import { avatarThumb, statusDot } from '../components/avatar-thumb'
 import { gameIcon } from '../components/game-icon'
 import { startChallengeFlow } from '../components/outgoing-challenge'
 import { mountTicker } from '../components/ticker'
+import { mountTournamentCard } from '../components/tournament-card'
 import { h, type Cleanup } from '../dom'
 import { dismissInstallHint, installHintWanted } from '../install-hint'
 import { sortFriends } from '../friends'
@@ -215,6 +216,10 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
     paintProfile()
   }
 
+  // Tarjeta del torneo: solo se ve con un torneo abierto.
+  const tournamentHost = h('div', { class: 'menu-tournament', hidden: true })
+  const tournament = mountTournamentCard(tournamentHost, { uid: params.uid, users, presence, busy })
+
   const tickerHost = h('div', { class: 'menu-ticker' })
   let installHint: HTMLElement | null = null
   if (installHintWanted()) {
@@ -230,6 +235,7 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
       'main',
       { class: 'screen screen-menu' },
       hello,
+      tournamentHost,
       h('div', { class: 'menu-grid' }, play, friendsTile, rankTile, profileTile),
       installHint,
     ),
@@ -241,17 +247,20 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
     users = list
     gotUsers = true
     paintAll()
+    tournament.update({ users })
   })
   const unPresence = watchPresence((m) => {
     presence = m
     gotPresence = true
     paintPlay()
     paintFriends()
+    tournament.update({ presence })
   })
   // El aviso "Tienes una partida en curso" lo pone el marco (active-match-banner).
   const unActive = watchActiveMatches(params.uid, (list) => {
     busy = list.length > 0
     paintFriends()
+    tournament.update({ busy })
   })
   const unPhoto = subscribeMenuPhoto((dataUrl) => {
     if (dataUrl) {
@@ -278,6 +287,7 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
     unActive()
     unPhoto()
     stopTicker()
+    tournament.destroy()
     closeFlow?.()
   }
 }

@@ -17,6 +17,7 @@ import { avatarThumb } from '../components/avatar-thumb'
 import { confirmDialog } from '../components/modal'
 import { h, type Cleanup } from '../dom'
 import { compressImage } from '../image'
+import { mountAdminTournament } from './admin-tournament'
 
 export type AdminParams = { isAdmin: boolean }
 
@@ -288,6 +289,10 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
   // Una activa pasa a atascada con el tiempo, sin que cambie nada en Firestore.
   const stuckTicker = setInterval(paintStuck, 60_000)
 
+  // ---- torneo ----
+  const tournamentBox = h('div', { class: 'admin-tournament' })
+  const tournament = mountAdminTournament(tournamentBox, { nameOf })
+
   container.replaceChildren(
     h(
       'main',
@@ -296,6 +301,7 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
       h(
         'div',
         { class: 'admin-layout' },
+        h('section', { class: 'panel', 'aria-labelledby': 'adm-tournament' }, h('h2', { id: 'adm-tournament' }, 'Torneo'), tournamentBox),
         h('section', { class: 'panel', 'aria-labelledby': 'adm-disputes' }, h('h2', { id: 'adm-disputes' }, 'Partidas en disputa'), disputeList),
         h(
           'section',
@@ -317,6 +323,7 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
     paintUsers()
     paintDisputes()
     paintStuck()
+    tournament.repaint()
   })
   const unStuck = watchStuckCandidates((list) => {
     candidates = list
@@ -329,6 +336,7 @@ export function render(container: HTMLElement, params: AdminParams): Cleanup {
   const unPhoto = watchMenuPhoto(showPhoto)
   return () => {
     disposed = true
+    tournament.destroy()
     unPhoto()
     unUsers()
     unDisputed()

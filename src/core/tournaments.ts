@@ -279,6 +279,17 @@ export function watchOpenTournament(
   }, listenError('torneo abierto'))
 }
 
+/** Un torneo por id (en cualquier estado), en vivo; null si no existe. */
+export function watchTournament(
+  tid: string,
+  cb: (t: TournamentWithId | null) => void,
+  fb: FirebaseHandles = getDefaultFirebase(),
+): () => void {
+  return onSnapshot(tournamentRef(fb, tid), (snap) => {
+    cb(snap.exists() ? { ...(snap.data() as TournamentDoc), id: snap.id } : null)
+  }, listenError('torneo'))
+}
+
 /** Cruces del torneo por ronda e índice, en vivo. */
 export function watchSlots(
   tid: string,

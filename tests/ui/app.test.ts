@@ -11,6 +11,12 @@ const h = vi.hoisted(() => ({
   active: [] as Array<(list: Array<{ id: string }>) => void>,
 }))
 
+vi.mock('../../src/core/tournaments', () => ({
+  watchOpenTournament: () => () => {},
+  watchTournament: () => () => {},
+  watchSlots: () => () => {},
+  watchEntries: () => () => {},
+}))
 vi.mock('../../src/core/auth', () => ({
   watchSession: (cb: (s: SessionState) => void) => {
     h.listeners.push(cb)
@@ -286,6 +292,13 @@ describe('startApp', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     await enter()
     expect(window.location.hash).toBe('#/analisis/m1')
+  })
+
+  it('al recargar en #/torneo/<id> se queda en el cuadro', async () => {
+    window.location.hash = '#/torneo/t1'
+    await enter()
+    expect(window.location.hash).toBe('#/torneo/t1')
+    expect(root.querySelector('.screen-tournament')).not.toBeNull()
   })
 
   it('si cerrar sesión falla, vuelve a arrancar la presencia', async () => {
