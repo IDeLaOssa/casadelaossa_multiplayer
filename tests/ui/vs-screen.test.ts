@@ -1,5 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UserDoc } from '../../src/core/types'
+const champion = vi.hoisted(() => ({ value: null as string | null }))
+vi.mock('../../src/ui/champion', async () => {
+  const actual = await vi.importActual<typeof import('../../src/ui/champion')>('../../src/ui/champion')
+  return {
+    withTrophy: actual.withTrophy,
+    watchChampion: (cb: (uid: string | null) => void) => {
+      cb(champion.value)
+      return () => {}
+    },
+  }
+})
 import { VS_KEY, markVsSeen, shouldShowVs, showVs } from '../../src/ui/components/vs-screen'
 
 const store = (seen: string[] = []): Pick<Storage, 'getItem'> => ({ getItem: (k) => (seen.includes(k) ? '1' : null) })
@@ -61,6 +72,13 @@ describe('showVs', () => {
   })
   const open = () => showVs(host, { me: user('a', 'Ana', 1350), opp: user('b', 'Bea'), game: 'chess' })
   const overlay = () => host.querySelector('.vs-screen')
+
+  it('el campeón lleva 🏆 tras el nombre', () => {
+    champion.value = 'b'
+    open()
+    expect([...host.querySelectorAll('.vs-name')].map((e) => e.textContent)).toEqual(['Ana', 'Bea 🏆'])
+    champion.value = null
+  })
 
   it('muestra nombres, VS, ELO de cada uno en ese juego y el juego', () => {
     open()

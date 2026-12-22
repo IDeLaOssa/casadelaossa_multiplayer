@@ -4,6 +4,7 @@ import { startPresence } from '../core/presence'
 import type { UserDoc } from '../core/types'
 import { ensureUserDoc, saveAvatar, watchUsers } from '../core/users'
 import { globalRating } from '../core/elo'
+import { resetChampion, startChampion } from './champion'
 import { closeAllModals } from './components/modal'
 import { h, type Cleanup } from './dom'
 import { currentRoute, navigate, onRoute, routeHash, type Route } from './router'
@@ -23,6 +24,7 @@ import * as profile from './screens/profile'
 import * as rankings from './screens/rankings'
 import * as result from './screens/result'
 import * as sessionError from './screens/session-error'
+import { mountTournament } from './screens/tournament'
 import { resetMenuPhotoCache } from './menu-photo-cache'
 
 /** La pantalla de análisis se carga al abrirla: así el bundle principal no crece. */
@@ -49,7 +51,7 @@ function mountAnalysisLazy(c: HTMLElement, p: { matchId: string; uid: string }):
 type Ready = Extract<SessionState, { status: 'ready' }>
 
 /** Rutas que se conservan al recargar (si no hay partida activa a la que volver). */
-const KEEP_ON_BOOT: ReadonlySet<Route['name']> = new Set(['menu', 'juegos', 'amigos', 'result', 'rankings', 'profile', 'admin', 'analisis'])
+const KEEP_ON_BOOT: ReadonlySet<Route['name']> = new Set(['menu', 'juegos', 'amigos', 'result', 'rankings', 'profile', 'admin', 'analisis', 'torneo'])
 
 /**
  * Arranca la web: escucha la sesión, monta el marco (cabecera con el usuario)
@@ -130,6 +132,7 @@ export function startApp(root: HTMLElement): void {
     errorShowing = false
     // La escucha de la foto muere con la sesión (permission-denied): olvídala.
     resetMenuPhotoCache()
+    resetChampion()
     setUser(null)
   }
 
@@ -187,6 +190,9 @@ export function startApp(root: HTMLElement): void {
       case 'analisis':
         show((c) => mountAnalysisLazy(c, { matchId: r.params.id, uid: s.uid }))
         return
+      case 'torneo':
+        show((c) => mountTournament(c, { tid: r.params.id, uid: s.uid }))
+        return
       case 'rankings':
         show((c) => rankings.render(c, { game: r.params.game, uid: s.uid }))
         return
@@ -231,6 +237,7 @@ export function startApp(root: HTMLElement): void {
       }
 
       stopPresence = startPresence(s.uid)
+      startChampion()
       try {
         await concedePendingAbandons(s.uid)
       } catch (err) {

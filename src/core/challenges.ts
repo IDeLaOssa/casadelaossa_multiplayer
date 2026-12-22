@@ -15,7 +15,7 @@ import {
 import type { GameId } from './contracts'
 import { getDefaultFirebase, type FirebaseHandles } from './firebase'
 import { listenError } from './listen-error'
-import type { ChallengeDoc, MatchDoc } from './types'
+import type { ChallengeDoc, MatchDoc, SlotDoc } from './types'
 
 export const CHALLENGE_TTL_MS = 30_000
 /** Desfase de reloj cliente/servidor que se tolera al interpretar un rechazo de aceptación como caducidad. */
@@ -112,8 +112,10 @@ export type AcceptOptions = {
 /**
  * Acepta el reto (solo el retado). Lanza Error('challenge-expired') si ha
  * caducado (y lo marca expired), Error('opponent-busy') si alguno de los dos
- * está en una partida activa o Error('challenger-offline') si la comprobación
- * de presencia dice que el retador se ha ido. Devuelve el id de la partida nueva.
+ * está en una partida activa, Error('challenger-offline') si la comprobación
+ * de presencia dice que el retador se ha ido o Error('tournament-slot-closed')
+ * si es el reto de un cruce del torneo ya decidido (y lo rechaza). Devuelve el
+ * id de la partida nueva.
  */
 export async function acceptChallenge(
   id: string,
@@ -134,7 +136,7 @@ export async function acceptChallenge(
   }
 
   const mref = doc(collection(fb.db, 'matches'))
-  let outcome: 'expired' | 'accepted'
+  let outcome: 'expired' | 'accepted' | 'slot-closed'
   try {
     outcome = await runTransaction(fb.db, async (tx) => {
       const snap = await tx.get(cref)
@@ -144,6 +146,19 @@ export async function acceptChallenge(
       if (expired(c)) {
         tx.update(cref, { status: 'expired' })
         return 'expired' as const
+      }
+      // Reto de un cruce del torneo: la partida se anota en el cruce en esta
+      // misma transacción (las reglas no dejan crear una sin la otra). Si el
+      // cruce ya está decidido, el reto ya no vale: se rechaza.
+      const { tournament, slot } = c.options
+      const sref = tournament && slot ? doc(fb.db, 'tournaments', tournament, 'slots', slot) : null
+      if (sref) {
+        const s = (await tx.get(sref)).data() as SlotDoc | undefined
+        if (!s || s.winner !== null) {
+          tx.update(cref, { status: 'declined' })
+          return 'slot-closed' as const
+        }
+        tx.update(sref, { matchId: mref.id })
       }
       tx.update(cref, { status: 'accepted', matchId: mref.id })
       tx.set(mref, {
@@ -171,6 +186,7 @@ export async function acceptChallenge(
     throw err
   }
   if (outcome === 'expired') throw new Error('challenge-expired')
+  if (outcome === 'slot-closed') throw new Error('tournament-slot-closed')
   return mref.id
 }
 

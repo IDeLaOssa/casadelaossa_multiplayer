@@ -3,6 +3,7 @@ import { watchRecentMatches, type MatchWithId } from '../../core/matches'
 import type { Rating, UserDoc } from '../../core/types'
 import { rankings, watchUsers, type RankingRow } from '../../core/users'
 import { GAME_CATALOG, gameName } from '../catalog'
+import { watchChampion, withTrophy } from '../champion'
 import { avatarThumb } from '../components/avatar-thumb'
 import { h, type Cleanup } from '../dom'
 import { routeHash } from '../router'
@@ -73,6 +74,7 @@ export function render(container: HTMLElement, params: RankingsParams): Cleanup 
   // Las animaciones de entrada solo corren en el primer pintado con datos:
   // los repintados posteriores crean nodos sin la clase y no las reinician.
   let animate = true
+  let champion: string | null = null
 
   const pod = (r: RankingRow, pos: number, delay: number): HTMLElement => {
     const anim = animate ? ' is-anim' : ''
@@ -81,7 +83,7 @@ export function render(container: HTMLElement, params: RankingsParams): Cleanup 
       { class: `pod pos-${pos}${anim}`, href: routeHash('profile', { uid: r.user.uid }), style: `--d:${delay}s` },
       pos === 1 ? crownEl() : null,
       h('span', { class: 'pod-pic' }, avatarThumb(r.user, 72)),
-      h('span', { class: 'pod-name' }, r.user.name),
+      h('span', { class: 'pod-name' }, withTrophy(r.user.name, r.user.uid, champion)),
       h('span', { class: 'pod-elo' }, String(r.value)),
       h('span', { class: 'pod-bar' }, String(pos)),
     )
@@ -128,7 +130,7 @@ export function render(container: HTMLElement, params: RankingsParams): Cleanup 
           'tr',
           { class: `${r.user.uid === params.uid ? 'is-me' : ''}${animate ? ' is-anim' : ''}`.trim(), style: `--d:${i * 0.05}s` },
           h('td', { class: 'num pos' }, String(i + 4)),
-          h('td', {}, h('a', { class: 'rank-user', href: routeHash('profile', { uid: r.user.uid }) }, avatarThumb(r.user, 32), h('span', {}, r.user.name))),
+          h('td', {}, h('a', { class: 'rank-user', href: routeHash('profile', { uid: r.user.uid }) }, avatarThumb(r.user, 32), h('span', {}, withTrophy(r.user.name, r.user.uid, champion)))),
           h('td', { class: 'num elo' }, String(r.value)),
           h('td', { class: 'num games' }, String(games)),
           cell,
@@ -138,6 +140,10 @@ export function render(container: HTMLElement, params: RankingsParams): Cleanup 
     if (ranked.length > 0) animate = false
   }
 
+  const unChampion = watchChampion((c) => {
+    champion = c
+    paint()
+  })
   const unUsers = watchUsers((list) => {
     users = list
     paint()
@@ -150,6 +156,7 @@ export function render(container: HTMLElement, params: RankingsParams): Cleanup 
     : () => {}
 
   return () => {
+    unChampion()
     unUsers()
     unMatches()
   }

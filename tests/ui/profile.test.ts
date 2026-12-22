@@ -7,6 +7,8 @@ const h = vi.hoisted(() => ({
   active: null as null | ((list: unknown[]) => void),
   list: vi.fn(),
   flow: vi.fn(),
+  finished: vi.fn(),
+  champion: null as null | ((uid: string | null) => void),
   un: { users: vi.fn(), presence: vi.fn(), active: vi.fn() },
 }))
 vi.mock('../../src/core/users', async () => {
@@ -20,6 +22,13 @@ vi.mock('../../src/core/users', async () => {
     },
   }
 })
+vi.mock('../../src/core/tournaments', () => ({
+  listFinishedTournaments: h.finished,
+  watchLatestChampion: (cb: (uid: string | null) => void) => {
+    h.champion = cb
+    return () => {}
+  },
+}))
 vi.mock('../../src/core/presence', () => ({
   watchPresence: (cb: (m: Record<string, string>) => void) => {
     h.presence = cb
@@ -35,6 +44,7 @@ vi.mock('../../src/core/matches', () => ({
 }))
 vi.mock('../../src/ui/components/outgoing-challenge', () => ({ startChallengeFlow: h.flow }))
 
+import { resetChampion, startChampion } from '../../src/ui/champion'
 import { eloSeries } from '../../src/ui/stats'
 import { render } from '../../src/ui/screens/profile'
 
@@ -88,6 +98,8 @@ describe('pantalla Perfil', () => {
     Object.values(h.un).forEach((f) => f.mockReset())
     matches = [match('ana', 18), match('luis', 15), match('ana', -14)]
     h.list.mockReset().mockImplementation(() => Promise.resolve(matches))
+    resetChampion()
+    h.finished.mockReset().mockResolvedValue([])
     root = document.createElement('div')
     document.body.replaceChildren(root)
   })
@@ -127,6 +139,43 @@ describe('pantalla Perfil', () => {
     it('un usuario inexistente muestra el aviso', async () => {
       await open('nadie')
       expect(root.textContent).toContain('Jugador no encontrado')
+    })
+  })
+
+  describe('campeón', () => {
+    const won = (name: string, champion: string, iso: string) => ({ id: name, name, champion, status: 'finished', finishedAt: ts(Date.parse(iso)) })
+
+    it('el perfil del campeón lista sus torneos y lleva el 🏆', async () => {
+      h.finished.mockResolvedValue([
+        won('Copa de Navidad', 'me', '2026-12-20T12:00:00Z'),
+        won('Copa de Otoño', 'ana', '2026-11-02T12:00:00Z'),
+        won('Copa de Verano', 'me', '2026-08-15T12:00:00Z'),
+      ])
+      startChampion()
+      h.champion!('me')
+      await open()
+      expect(all('.pf-titles li').map((e) => e.textContent)).toEqual(['Campeón de: Copa de Navidad (dic 2026)', 'Campeón de: Copa de Verano (ago 2026)'])
+      expect(q('.pf-name').textContent).toBe('Mario 🏆')
+    })
+
+    it('sin títulos no hay lista ni 🏆', async () => {
+      await open()
+      expect(q('.pf-titles').hidden).toBe(true)
+      expect(q('.pf-name').textContent).toBe('Mario')
+    })
+
+    it('al terminar un torneo nuevo el 🏆 y la lista se actualizan', async () => {
+      startChampion()
+      h.champion!('me')
+      await open('ana')
+      const rival = (): string => q('.pf-h2h-row .pf-h2h-name').textContent!
+      expect(q('.pf-name').textContent).toBe('Ana')
+      h.finished.mockResolvedValue([won('Copa de Reyes', 'ana', '2027-01-06T12:00:00Z')])
+      h.champion!('ana')
+      await flush()
+      expect(q('.pf-name').textContent).toBe('Ana 🏆')
+      expect(q('.pf-titles').textContent).toBe('Campeón de: Copa de Reyes (ene 2027)')
+      expect(rival()).toBe('Luis')
     })
   })
 

@@ -7,6 +7,7 @@ import { ratingOf, watchUsers } from '../../core/users'
 import { getGame } from '../../games/registry'
 import { createKeyboardMouseInput } from '../../input/keyboard-mouse'
 import { gameName } from '../catalog'
+import { watchChampion, withTrophy } from '../champion'
 import { avatarThumb } from '../components/avatar-thumb'
 import { confirmDialog } from '../components/modal'
 import { mountReactionsBar } from '../components/reactions-bar'
@@ -86,6 +87,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
   let confirmTimer: ReturnType<typeof setTimeout> | null = null
   let oppName = 'Tu rival'
   let unReactions: (() => void) | null = null
+  let unChampion: (() => void) | null = null
 
   const status = h('p', { class: 'loading' }, 'Cargando la partida…')
   const head = h('div', { class: 'match-head', hidden: true })
@@ -227,6 +229,10 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     const oppCard = playerCard(opp, m, 'opponent')
     const vsBox = h('div', { class: 'match-vs' }, h('span', { class: 'match-game' }, gameName(m.game)), h('span', { class: 'vs vs-blink' }, 'VS'), leave)
     head.replaceChildren(meCard, vsBox, oppCard)
+    unChampion = watchChampion((c) => {
+      meCard.querySelector('.match-player-name')!.textContent = withTrophy(me.name, me.uid, c)
+      oppCard.querySelector('.match-player-name')!.textContent = withTrophy(opp.name, opp.uid, c)
+    })
     leave.hidden = false
 
     gameMode = module.mode
@@ -331,6 +337,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     unUsers()
     unPresence?.()
     unReactions?.()
+    unChampion?.()
     stopAbandonWatch()
     try {
       game?.destroy()

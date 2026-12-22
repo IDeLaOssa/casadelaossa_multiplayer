@@ -1,6 +1,7 @@
 // Dibujo fijo del circuito en un lienzo 2D (una vez por partida): fondo del tema, franja de
 // fuera de pista, pianos, pista, placas de hielo, meta a cuadros, parrilla, muros y adornos
-// (gradas, edificios y agua, árboles y piedras, pinos nevados). Phaser lo usa como textura.
+// (gradas, edificios y agua, árboles y piedras, pinos nevados; en el GP, gravilla, pianos en
+// el exterior de las curvas, tribunas y boxes). Phaser lo usa como textura.
 
 import { gridSlot, pointAt, project, type Track, type Vec } from './track'
 
@@ -26,6 +27,7 @@ export const PALETTES: Record<Track['theme'], Palette> = {
   oval: { bg: '#3c7436', speck: '#4f8a46', runoff: '#56954b', road: '#4d525a', roadLine: '#f4f1e8', kerbA: '#f4f1e8', kerbB: '#d62828', wall: '#d9dde3', wallEdge: '#6b7280', infield: '#3f7a39' },
   city: { bg: '#5d626b', speck: '#6a7079', runoff: '#c8b88e', road: '#3f444c', roadLine: '#f4f1e8', kerbA: '#f4f1e8', kerbB: '#d62828', wall: '#eceff3', wallEdge: '#8b1d1d', infield: '#5d626b' },
   dirt: { bg: '#5b8a39', speck: '#6c9a45', runoff: '#7da64f', road: '#a87a4b', roadLine: '#8a6038', kerbA: '#6e4a2a', kerbB: null, wall: '#2b2b2b', wallEdge: '#111111', infield: '#5b8a39' },
+  gp: { bg: '#2e6b45', speck: '#38794f', runoff: '#3f8a57', road: '#35383f', roadLine: '#f4f1e8', kerbA: '#f4f1e8', kerbB: null, wall: '#f4f1e8', wallEdge: '#1d4ed8', infield: '#2e6b45' },
   snow: { bg: '#e4edf4', speck: '#d3e0ea', runoff: '#f5f9fc', road: '#b8c9d8', roadLine: '#a1b6c8', kerbA: '#ffffff', kerbB: null, wall: '#c0392b', wallEdge: '#7f1d1d', infield: '#e4edf4' },
 }
 
@@ -119,15 +121,19 @@ function paint(ctx: CanvasRenderingContext2D, t: Track, f: Frame): void {
   ctx.strokeStyle = pal.runoff
   ctx.lineWidth = 2 * off
   ctx.stroke()
-  if (t.theme === 'oval' || t.theme === 'dirt') {
+  if (t.theme === 'oval' || t.theme === 'dirt' || t.theme === 'gp') {
     // Hierba cortada a franjas.
     ctx.setLineDash([80, 80])
     ctx.strokeStyle = 'rgba(255,255,255,0.06)'
     ctx.stroke()
     ctx.setLineDash([])
   }
+  // En el GP, gravilla por fuera de las curvas y solo una línea blanca de borde.
+  const kerbs = t.theme === 'gp' ? cornerKerbs(t) : []
+  drawGravel(ctx, t, kerbs)
+  polyPath(ctx, t.pts, true) // la gravilla ha cambiado el trazado en curso
   ctx.strokeStyle = pal.kerbA
-  ctx.lineWidth = t.width + 18
+  ctx.lineWidth = t.width + (t.theme === 'gp' ? 10 : 18)
   ctx.stroke()
   if (pal.kerbB) {
     ctx.setLineDash([26, 26])
@@ -139,6 +145,7 @@ function paint(ctx: CanvasRenderingContext2D, t: Track, f: Frame): void {
   ctx.lineWidth = t.width
   ctx.stroke()
   drawRoadTexture(ctx, t, pal, rand)
+  drawCornerKerbs(ctx, t, kerbs)
 
   // Placas de hielo.
   const n = t.pts.length
@@ -195,12 +202,16 @@ function paint(ctx: CanvasRenderingContext2D, t: Track, f: Frame): void {
   ctx.strokeStyle = pal.wall
   ctx.lineWidth = 7
   if (t.theme === 'snow') ctx.setLineDash([14, 10])
+  if (t.theme === 'gp') ctx.setLineDash([30, 30]) // barrera azul y blanca
   ctx.stroke()
   ctx.setLineDash([])
 
   // Adornos fuera del recinto.
   const inObstacle = (p: Vec) => (t.obstacles ?? []).some((poly) => inPolygon(p, poly))
   if (t.theme === 'oval') drawStands(ctx, t, rand)
+  const stands = t.theme === 'gp' ? gpStands(t) : []
+  for (const s of stands) drawGrandstand(ctx, s, '#d62828', rand)
+  if (t.theme === 'gp') drawPits(ctx, t)
   const tries = Math.round((f.w * f.h) / 16000)
   for (let k = 0; k < tries; k++) {
     const p = { x: f.x0 + rand() * f.w, y: f.y0 + rand() * f.h }
@@ -219,6 +230,11 @@ function paint(ctx: CanvasRenderingContext2D, t: Track, f: Frame): void {
       if (!free(p, 45)) continue
       if (r < 0.7) drawTree(ctx, p, 20 + rand() * 22, rand)
       else drawStone(ctx, p, 6 + rand() * 12, rand)
+    } else if (t.theme === 'gp') {
+      // Pocos árboles, lejos de las tribunas y de los boxes.
+      if (r > 0.3 || !free(p, 60) || stands.some((s) => Math.hypot(p.x - s.x, p.y - s.y) < s.len)) continue
+      if (Math.abs(p.y - pointAt(t, 0).y) < 320) continue
+      drawTree(ctx, p, 18 + rand() * 18, rand)
     } else {
       if (!free(p, 40)) continue
       if (r < 0.85) drawPine(ctx, p, 22 + rand() * 20, rand)
@@ -245,6 +261,12 @@ function drawRoadTexture(ctx: CanvasRenderingContext2D, t: Track, pal: Palette, 
       const r = 2 + rand() * 3
       ctx.fillRect(p.x + (rand() - 0.5) * t.width * 0.9, p.y + (rand() - 0.5) * t.width * 0.9, r, r)
     }
+  } else if (t.theme === 'gp') {
+    // Goma en la trazada: un circuito permanente no lleva línea central.
+    polyPath(ctx, t.pts, true)
+    ctx.strokeStyle = 'rgba(0,0,0,0.18)'
+    ctx.lineWidth = t.width * 0.4
+    ctx.stroke()
   } else {
     // Línea discontinua central.
     polyPath(ctx, t.pts, true)
@@ -273,13 +295,163 @@ function drawFinish(ctx: CanvasRenderingContext2D, t: Track): void {
   ctx.restore()
 }
 
+/**
+ * Tribuna: (x, y) es el centro de la fila delantera, `angle` la dirección de la pista y `side`
+ * el lado hacia el que crece (+1 a la derecha del avance).
+ */
+export type Stand = { x: number; y: number; angle: number; side: number; len: number; depth: number }
+
+const CROWD = ['#facc15', '#ef4444', '#38bdf8', '#f4f1e8', '#22c55e', '#f97316', '#a78bfa']
+
+function drawGrandstand(ctx: CanvasRenderingContext2D, st: Stand, roof: string, rand: () => number): void {
+  const { len, depth } = st
+  const rows = Math.floor((depth - 14) / 22)
+  ctx.save()
+  ctx.translate(st.x, st.y)
+  ctx.rotate(st.angle)
+  if (st.side < 0) ctx.scale(1, -1)
+  ctx.fillStyle = 'rgba(0,0,0,0.3)'
+  ctx.fillRect(-len / 2 + 6, 6, len, depth)
+  ctx.fillStyle = '#9aa1ab'
+  ctx.fillRect(-len / 2, 0, len, depth)
+  for (let row = 0; row < rows; row++) {
+    ctx.fillStyle = row % 2 ? '#7c838d' : '#8b929c'
+    ctx.fillRect(-len / 2, 8 + row * 22, len, 18)
+    for (let x = -len / 2 + 6; x < len / 2 - 6; x += 9) {
+      if (rand() < 0.2) continue
+      ctx.fillStyle = CROWD[Math.floor(rand() * CROWD.length)]!
+      ctx.beginPath()
+      ctx.arc(x + rand() * 3, 17 + row * 22, 3.5, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+  // Tejado.
+  ctx.fillStyle = roof
+  ctx.fillRect(-len / 2, depth - 10, len, 14)
+  ctx.restore()
+}
+
+/** ¿Cabe el rectángulo entero fuera de los muros (con un margen)? */
+function standFits(t: Track, s: Stand): boolean {
+  const off = t.width / 2 + t.runoff + 15
+  const ca = Math.cos(s.angle)
+  const sa = Math.sin(s.angle)
+  for (let k = 0; k <= 8; k++) {
+    const u = s.len * (k / 8 - 0.5)
+    for (const v of [0, s.depth / 2, s.depth]) {
+      const p = { x: s.x + ca * u - sa * v * s.side, y: s.y + sa * u + ca * v * s.side }
+      if (Math.abs(project(t, p).d) <= off) return false
+    }
+  }
+  return true
+}
+
+/** Rectángulo junto a la recta en el arco `s` (por el lado `side`); null si ahí no es recta. */
+function besideStraight(t: Track, s: number, side: number, len: number, depth: number): Stand | null {
+  const m = pointAt(t, s)
+  for (const d of [-len / 2, len / 2]) {
+    if (Math.abs(Math.sin((pointAt(t, s + d).angle - m.angle) / 2)) > 0.01) return null
+  }
+  const front = t.width / 2 + t.runoff + 30
+  const x = m.x - Math.sin(m.angle) * side * front
+  const y = m.y + Math.cos(m.angle) * side * front
+  return { x, y, angle: m.angle, side, len, depth }
+}
+
+/** Tribunas del GP: primero las de la recta de meta y luego en otras rectas. */
+export function gpStands(t: Track): Stand[] {
+  const out: Stand[] = []
+  const step = 400
+  for (let k = 0; out.length < 10 && k * step < t.length; k++) {
+    // 0, −400, +400, −800, …: de la meta hacia fuera.
+    const s = (k % 2 ? -1 : 1) * Math.ceil(k / 2) * step
+    for (const side of [1, -1]) {
+      const st = besideStraight(t, s, side, 340, 110)
+      if (!st || !standFits(t, st) || out.some((o) => Math.hypot(o.x - st.x, o.y - st.y) < st.len)) continue
+      out.push(st)
+      break
+    }
+  }
+  return out
+}
+
+/** Edificio de boxes frente a la tribuna de meta (por dentro), con sus garajes y el nombre. */
+function drawPits(ctx: CanvasRenderingContext2D, t: Track): void {
+  const st = besideStraight(t, 120, -1, 520, 100)
+  if (!st || !standFits(t, st)) return
+  ctx.save()
+  ctx.translate(st.x, st.y - st.depth)
+  ctx.fillStyle = '#e5e7eb'
+  ctx.fillRect(-st.len / 2, 0, st.len, st.depth)
+  ctx.fillStyle = '#1f2937'
+  for (let x = -st.len / 2 + 12; x < st.len / 2 - 40; x += 52) ctx.fillRect(x, st.depth - 30, 40, 30)
+  ctx.fillStyle = '#1d4ed8'
+  ctx.fillRect(-st.len / 2, 0, st.len, 12)
+  ctx.font = 'bold 36px sans-serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText('FERNANDO ALONSO', 0, 42)
+  ctx.restore()
+}
+
+/** Curva: puntos [from, to) y lado exterior (+1 a la derecha del avance). */
+export type Kerb = { from: number; to: number; side: number }
+
+/** Media ventana (puntos, ~60 u) y giro mínimo en ella para considerar que es curva. */
+const BEND_WINDOW = 6
+const BEND_MIN = 0.12
+
+/** Tramos en curva de la línea central, con su lado exterior. */
+export function cornerKerbs(t: Track): Kerb[] {
+  const n = t.pts.length
+  const at = (i: number) => t.pts[(i + n) % n]!
+  const heading = (a: number, b: number) => Math.atan2(at(b).y - at(a).y, at(b).x - at(a).x)
+  const out: Kerb[] = []
+  let cur: Kerb | null = null
+  for (let i = 0; i < n; i++) {
+    const d = heading(i, i + BEND_WINDOW) - heading(i - BEND_WINDOW, i)
+    const bend = Math.atan2(Math.sin(d), Math.cos(d))
+    const side = Math.abs(bend) > BEND_MIN ? -Math.sign(bend) : 0
+    if (cur && cur.side === side) cur.to = i + 1
+    else {
+      cur = side ? { from: i, to: i + 1, side } : null
+      if (cur) out.push(cur)
+    }
+  }
+  return out
+}
+
+function drawGravel(ctx: CanvasRenderingContext2D, t: Track, kerbs: Kerb[]): void {
+  ctx.strokeStyle = '#cdb98a'
+  ctx.lineWidth = t.runoff
+  for (const k of kerbs) {
+    polyPath(ctx, offsetLine(t, k.side * (t.width / 2 + t.runoff / 2), k.from, k.to), false)
+    ctx.stroke()
+  }
+}
+
+/** Pianos rojos y blancos por el exterior de las curvas. */
+function drawCornerKerbs(ctx: CanvasRenderingContext2D, t: Track, kerbs: Kerb[]): void {
+  ctx.lineCap = 'butt'
+  ctx.lineWidth = 16
+  for (const k of kerbs) {
+    polyPath(ctx, offsetLine(t, k.side * (t.width / 2 - 2), k.from, k.to), false)
+    ctx.strokeStyle = '#f4f1e8'
+    ctx.stroke()
+    ctx.setLineDash([22, 22])
+    ctx.strokeStyle = '#d62828'
+    ctx.stroke()
+    ctx.setLineDash([])
+  }
+  ctx.lineCap = 'round'
+}
+
 /** Gradas en las rectas del óvalo, por fuera del muro, con el público en puntitos de color. */
 function drawStands(ctx: CanvasRenderingContext2D, t: Track, rand: () => number): void {
   const n = t.pts.length
   const cx = t.pts.reduce((s, p) => s + p.x, 0) / n
   const cy = t.pts.reduce((s, p) => s + p.y, 0) / n
   const off = t.width / 2 + t.runoff + 40
-  const crowd = ['#facc15', '#ef4444', '#38bdf8', '#f4f1e8', '#22c55e', '#f97316', '#a78bfa']
   const step = 22 // puntos (~220 u) por grada
   for (let i = 0; i + step < n; i += step) {
     const a = t.pts[i]!
@@ -293,29 +465,7 @@ function drawStands(ctx: CanvasRenderingContext2D, t: Track, rand: () => number)
     // El lado de fuera es el que se aleja del centro del óvalo.
     const s = (mid.x + nx - cx) ** 2 + (mid.y + ny - cy) ** 2 > (mid.x - cx) ** 2 + (mid.y - cy) ** 2 ? 1 : -1
     const len = Math.hypot(c.x - a.x, c.y - a.y) - 20
-    ctx.save()
-    ctx.translate(mid.x + nx * s * off, mid.y + ny * s * off)
-    ctx.rotate(ang)
-    if (s < 0) ctx.scale(1, -1)
-    ctx.fillStyle = 'rgba(0,0,0,0.3)'
-    ctx.fillRect(-len / 2 + 6, 6, len, 150)
-    ctx.fillStyle = '#9aa1ab'
-    ctx.fillRect(-len / 2, 0, len, 150)
-    for (let row = 0; row < 6; row++) {
-      ctx.fillStyle = row % 2 ? '#7c838d' : '#8b929c'
-      ctx.fillRect(-len / 2, 8 + row * 22, len, 18)
-      for (let x = -len / 2 + 6; x < len / 2 - 6; x += 9) {
-        if (rand() < 0.2) continue
-        ctx.fillStyle = crowd[Math.floor(rand() * crowd.length)]!
-        ctx.beginPath()
-        ctx.arc(x + rand() * 3, 17 + row * 22, 3.5, 0, Math.PI * 2)
-        ctx.fill()
-      }
-    }
-    // Tejado.
-    ctx.fillStyle = '#e5e7eb'
-    ctx.fillRect(-len / 2, 140, len, 14)
-    ctx.restore()
+    drawGrandstand(ctx, { x: mid.x + nx * s * off, y: mid.y + ny * s * off, angle: ang, side: s, len, depth: 150 }, '#e5e7eb', rand)
   }
 }
 

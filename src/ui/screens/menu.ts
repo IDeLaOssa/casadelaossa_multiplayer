@@ -4,10 +4,12 @@ import { watchPresence, type PresenceState } from '../../core/presence'
 import type { UserDoc } from '../../core/types'
 import { rankings, watchUsers } from '../../core/users'
 import { GAME_CATALOG } from '../catalog'
+import { watchChampion, withTrophy } from '../champion'
 import { avatarThumb, statusDot } from '../components/avatar-thumb'
 import { gameIcon } from '../components/game-icon'
 import { startChallengeFlow } from '../components/outgoing-challenge'
 import { mountTicker } from '../components/ticker'
+import { mountTournamentCard } from '../components/tournament-card'
 import { h, type Cleanup } from '../dom'
 import { dismissInstallHint, installHintWanted } from '../install-hint'
 import { sortFriends } from '../friends'
@@ -56,6 +58,7 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
   let busy = false
   let streak = 0
   let disposed = false
+  let champion: string | null = null
   let closeFlow: (() => void) | null = null
 
   const hello = h('h1', { class: 'menu-hello' }, 'Hola')
@@ -166,7 +169,7 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
           h(
             'span',
             { class: 'mf-main' },
-            h('span', { class: 'mf-name' }, user.name),
+            h('span', { class: 'mf-name' }, withTrophy(user.name, user.uid, champion)),
             h('span', { class: `mf-state state-${state}` }, STATE_TEXT[state]),
           ),
           retar,
@@ -190,7 +193,7 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
         h(
           'span',
           { class: `mini-podium-col pos-${i + 1}`, 'data-pos': String(i + 1) },
-          h('span', { class: 'mini-podium-name' }, firstName(top[i].user)),
+          h('span', { class: 'mini-podium-name' }, withTrophy(firstName(top[i].user), top[i].user.uid, champion)),
           h('span', { class: 'mini-podium-bar' }, String(i + 1)),
         ),
       ),
@@ -200,7 +203,7 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
   const paintProfile = (): void => {
     const me = users.find((u) => u.uid === params.uid)
     if (me) {
-      hello.textContent = `Hola, ${firstName(me)}`
+      hello.textContent = `Hola, ${withTrophy(firstName(me), me.uid, champion)}`
       profilePic.replaceChildren(avatarThumb(me, 52))
       profileElo.textContent = String(globalRating(me.ratings ?? {}) ?? '—')
     }
@@ -214,6 +217,10 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
     paintPodium()
     paintProfile()
   }
+
+  // Tarjeta del torneo: solo se ve con un torneo abierto.
+  const tournamentHost = h('div', { class: 'menu-tournament', hidden: true })
+  const tournament = mountTournamentCard(tournamentHost, { uid: params.uid, users, presence, busy })
 
   const tickerHost = h('div', { class: 'menu-ticker' })
   let installHint: HTMLElement | null = null
@@ -230,6 +237,7 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
       'main',
       { class: 'screen screen-menu' },
       hello,
+      tournamentHost,
       h('div', { class: 'menu-grid' }, play, friendsTile, rankTile, profileTile),
       installHint,
     ),
@@ -237,21 +245,29 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
   )
   paintAll()
 
+  const unChampion = watchChampion((c) => {
+    if (c === champion) return
+    champion = c
+    paintAll()
+  })
   const unUsers = watchUsers((list) => {
     users = list
     gotUsers = true
     paintAll()
+    tournament.update({ users })
   })
   const unPresence = watchPresence((m) => {
     presence = m
     gotPresence = true
     paintPlay()
     paintFriends()
+    tournament.update({ presence })
   })
   // El aviso "Tienes una partida en curso" lo pone el marco (active-match-banner).
   const unActive = watchActiveMatches(params.uid, (list) => {
     busy = list.length > 0
     paintFriends()
+    tournament.update({ busy })
   })
   const unPhoto = subscribeMenuPhoto((dataUrl) => {
     if (dataUrl) {
@@ -273,11 +289,13 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
 
   return () => {
     disposed = true
+    unChampion()
     unUsers()
     unPresence()
     unActive()
     unPhoto()
     stopTicker()
+    tournament.destroy()
     closeFlow?.()
   }
 }

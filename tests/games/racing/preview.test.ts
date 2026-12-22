@@ -36,6 +36,7 @@ describe('vista previa de circuitos', () => {
     ['monaco', 'Fórmula 1'],
     ['amorebieta', 'Rally'],
     ['rovaniemi', 'Rally de invierno'],
+    ['alonso', 'Fórmula 1'],
   ] as const)('%s lleva el icono del coche «%s»', (id, label) => {
     const el = trackPreview(id)
     expect(el.getAttribute('title')).toBe(label)
@@ -63,11 +64,11 @@ describe('vista previa de circuitos', () => {
     expect(requested).toBe(0)
   })
 
-  it('la opción tiene 5 tarjetas en orden, la última «Al azar», con detalle y vista previa', () => {
+  it('la opción tiene 6 tarjetas en orden, la última «Al azar», con detalle y vista previa', () => {
     expect(circuitOption.key).toBe('circuit')
     expect(circuitOption.display).toBe('cards')
-    expect(circuitOption.choices.map((c) => c.label)).toEqual(['Indianápolis', 'Mónaco', 'Amorebieta', 'Rovaniemi', 'Al azar'])
-    expect(circuitOption.choices.map((c) => c.value)).toEqual(['indianapolis', 'monaco', 'amorebieta', 'rovaniemi', 'random'])
+    expect(circuitOption.choices.map((c) => c.label)).toEqual(['Indianápolis', 'Mónaco', 'Amorebieta', 'Rovaniemi', 'GP Fernando Alonso', 'Al azar'])
+    expect(circuitOption.choices.map((c) => c.value)).toEqual(['indianapolis', 'monaco', 'amorebieta', 'rovaniemi', 'alonso', 'random'])
     expect(circuitOption.choices[0]!.detail).toBe('Asfalto · rápido')
     expect(circuitOption.choices.every((c) => typeof c.preview === 'function')).toBe(true)
   })

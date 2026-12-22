@@ -26,6 +26,7 @@ export function challengeErrorMessage(err: unknown): string {
   if (msg === 'challenge-accepted') return 'Este reto ya se aceptó.'
   if (msg === 'challenge-declined') return 'Este reto ya se rechazó.'
   if (msg === 'challenge-not-found') return 'El reto ya no existe.'
+  if (msg === 'tournament-slot-closed') return 'Ese cruce ya no admite retos.'
   if ((err as { code?: string })?.code === 'permission-denied') return 'No se ha podido: permiso denegado.'
   return 'No se ha podido completar. Vuelve a intentarlo.'
 }

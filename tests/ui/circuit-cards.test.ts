@@ -67,15 +67,15 @@ describe('reto a carreras: tarjetas de circuito', () => {
     r.dispatchEvent(new Event('change', { bubbles: true }))
   }
 
-  it('5 tarjetas en orden, Indianápolis marcada; elegir Mónaco y enviar', async () => {
+  it('6 tarjetas en orden, Indianápolis marcada; elegir Mónaco y enviar', async () => {
     open()
     pickGame('racing')
     const group = document.querySelector('.option-cards')!
     expect(group.getAttribute('role')).toBe('radiogroup')
     const names = [...group.querySelectorAll('.option-card-name')].map((e) => e.textContent)
-    expect(names).toEqual(['Indianápolis', 'Mónaco', 'Amorebieta', 'Rovaniemi', 'Al azar'])
+    expect(names).toEqual(['Indianápolis', 'Mónaco', 'Amorebieta', 'Rovaniemi', 'GP Fernando Alonso', 'Al azar'])
     const radios = [...group.querySelectorAll<HTMLInputElement>('input[type=radio]')]
-    expect(radios.map((r) => r.checked)).toEqual([true, false, false, false, false])
+    expect(radios.map((r) => r.checked)).toEqual([true, false, false, false, false, false])
     radios[1]!.checked = true
     radios[1]!.dispatchEvent(new Event('change', { bubbles: true }))
     document.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
@@ -110,7 +110,7 @@ describe('reto a carreras: tarjetas de circuito', () => {
     const host = document.createElement('div')
     const user = (uid: string, name: string) => ({ uid, name, avatar: null, ratings: {} }) as never
     const vs = showVs(host, { me: user('a', 'Ana'), opp: user('b', 'Beto'), game: 'racing', options: { circuit: resolveCircuit('random', 'm-42') } })
-    const real = { indianapolis: 'Indianápolis', monaco: 'Mónaco', amorebieta: 'Amorebieta', rovaniemi: 'Rovaniemi' }[resolveCircuit('random', 'm-42')]
+    const real = { indianapolis: 'Indianápolis', monaco: 'Mónaco', amorebieta: 'Amorebieta', rovaniemi: 'Rovaniemi', alonso: 'GP Fernando Alonso' }[resolveCircuit('random', 'm-42')]
     expect(host.querySelector('.vs-option')!.textContent).toContain(real)
     vs.cancel()
     vi.useRealTimers()

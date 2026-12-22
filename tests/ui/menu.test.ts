@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({
   photo: null as null | ((d: string | null) => void),
   matchesOf: vi.fn(),
   flow: vi.fn(),
+  card: vi.fn(),
+  cardHandle: { update: vi.fn(), destroy: vi.fn() },
   un: {
     users: vi.fn(),
     presence: vi.fn(),
@@ -47,6 +49,9 @@ vi.mock('../../src/core/menu-photo', () => ({
     h.photo = cb
     return h.un.photo
   },
+}))
+vi.mock('../../src/ui/components/tournament-card', () => ({
+  mountTournamentCard: h.card,
 }))
 vi.mock('../../src/ui/components/outgoing-challenge', () => ({ startChallengeFlow: h.flow }))
 
@@ -91,6 +96,9 @@ describe('menú inicial', () => {
     h.usersCbs.length = 0
     h.presence = h.active = h.photo = null
     h.matchesOf.mockReset().mockResolvedValue([])
+    h.card.mockReset().mockReturnValue(h.cardHandle)
+    h.cardHandle.update.mockReset()
+    h.cardHandle.destroy.mockReset()
     h.flow.mockReset().mockReturnValue(() => {})
     Object.values(h.un).forEach((f) => f.mockReset())
     root = document.createElement('div')
@@ -240,5 +248,19 @@ describe('menú inicial', () => {
       else if (name !== 'recent') expect(f).toHaveBeenCalled()
     }
     expect(h.un.users).toHaveBeenCalledTimes(h.usersCbs.length)
+  })
+
+  it('tarjeta del torneo: entre el saludo y las pestañas, al día con usuarios, presencia y partida en curso', () => {
+    mount()
+    expect(h.card).toHaveBeenCalledWith(q('.menu-tournament'), expect.objectContaining({ uid: 'me' }))
+    expect(q('.menu-tournament').nextElementSibling!.classList.contains('menu-grid')).toBe(true)
+    emitUsers(people)
+    h.presence!(presence)
+    h.active!([{ id: 'x' }])
+    expect(h.cardHandle.update).toHaveBeenCalledWith({ users: people })
+    expect(h.cardHandle.update).toHaveBeenCalledWith({ presence })
+    expect(h.cardHandle.update).toHaveBeenCalledWith({ busy: true })
+    stop()
+    expect(h.cardHandle.destroy).toHaveBeenCalled()
   })
 })

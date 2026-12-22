@@ -2,9 +2,11 @@ import type { GameId } from '../../core/contracts'
 import { globalRating } from '../../core/elo'
 import { listMatchesOf, watchActiveMatches, type MatchWithId } from '../../core/matches'
 import { watchPresence, type PresenceState } from '../../core/presence'
+import { listFinishedTournaments, type TournamentWithId } from '../../core/tournaments'
 import type { UserDoc } from '../../core/types'
 import { rankings, watchUsers } from '../../core/users'
 import { avatarCanvas } from '../avatar-canvas'
+import { watchChampion, withTrophy } from '../champion'
 import { GAME_CATALOG, REASON_TEXT, formatDelta, gameName, headToHead, outcomeFor } from '../catalog'
 import { avatarThumb } from '../components/avatar-thumb'
 import { startChallengeFlow } from '../components/outgoing-challenge'
@@ -16,6 +18,13 @@ export type ProfileParams = { uid: string; me: string }
 
 const BUSY_TITLE = 'Tienes una partida en curso: termínala antes de retar.'
 const UNKNOWN = '¿?'
+const monthFmt = new Intl.DateTimeFormat('es-ES', { month: 'short' })
+
+/** «Campeón de: Copa de Navidad (dic 2026)». */
+function titleText(t: TournamentWithId): string {
+  const d = t.finishedAt?.toDate()
+  return `Campeón de: ${t.name}${d ? ` (${monthFmt.format(d)} ${d.getFullYear()})` : ''}`
+}
 const RESULT_LETTER = { win: 'V', draw: 'E', loss: 'D' } as const
 const SVG_NS = 'http://www.w3.org/2000/svg'
 const CHART_W = 420
@@ -104,6 +113,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
   let presence: Record<string, PresenceState> = {}
   let busy = false
   let disposed = false
+  let champion: string | null = null
   let closeFlow: (() => void) | null = null
   /** Juego elegido a mano en el selector; null = el de más partidas. */
   let picked: GameId | null = null
@@ -116,6 +126,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
   const rank = h('span', { class: 'pf-rank' })
   const nameEl = h('h1', { class: 'pf-name' })
   const elo = h('div', { class: 'pf-elo' })
+  const titles = h('ul', { class: 'pf-titles', hidden: true })
   const streakSlot = h('div', { class: 'pf-streak-slot' })
   let streak: HTMLElement | null = null
   const recBox = (cls: string, label: string): { box: HTMLElement; num: HTMLElement } => {
@@ -133,6 +144,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
     h('div', { class: 'pf-card-top' }, rank),
     pic,
     nameEl,
+    titles,
     elo,
     h('div', { class: 'pf-elo-label' }, 'ELO GLOBAL'),
     streakSlot,
@@ -187,7 +199,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
   const currentUser = (): UserDoc | undefined => users?.find((u) => u.uid === uid)
 
   const paintCard = (user: UserDoc): void => {
-    setText(nameEl, user.name)
+    setText(nameEl, withTrophy(user.name, uid, champion))
     const g = globalRating(user.ratings ?? {})
     setText(elo, g === null ? '—' : String(g))
     const ranked = rankings(users ?? [], 'global').filter((r) => r.value !== null)
@@ -260,7 +272,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
 
   const paintHistory = (): void => {
     if (!users) return
-    const names = new Map(users.map((u) => [u.uid, u.name]))
+    const names = new Map(users.map((u) => [u.uid, withTrophy(u.name, u.uid, champion)]))
     let key: string
     let content: HTMLElement | null = null
     if (failed) {
@@ -298,7 +310,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
     } else {
       const rivals = users.filter((u) => u.uid !== uid).sort((a, b) => a.name.localeCompare(b.name, 'es'))
       const table = headToHead(matches, uid)
-      key = JSON.stringify([rivals.map((r) => [r.uid, r.name, r.avatar ?? null]), [...table.values()]])
+      key = JSON.stringify([rivals.map((r) => [r.uid, withTrophy(r.name, r.uid, champion), r.avatar ?? null]), [...table.values()]])
       if (key !== h2hKey) {
         content =
           rivals.length === 0
@@ -312,7 +324,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
                     'li',
                     { class: 'pf-h2h-row' },
                     avatarThumb(r, 32),
-                    h('a', { class: 'pf-h2h-name', href: routeHash('profile', { uid: r.uid }) }, r.name),
+                    h('a', { class: 'pf-h2h-name', href: routeHash('profile', { uid: r.uid }) }, withTrophy(r.name, r.uid, champion)),
                     row
                       ? h('span', { class: 'pf-h2h-score' }, h('b', { class: 'w' }, `${row.wins}V`), ' ', h('b', { class: 'd' }, `${row.draws}E`), ' ', h('b', { class: 'l' }, `${row.losses}D`))
                       : h('span', { class: 'pf-h2h-score is-empty' }, 'Sin partidas'),
@@ -402,6 +414,24 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
     paintAction()
   }
 
+  /** Torneos ganados por este jugador; se releen si cambia el campeón vigente. */
+  const loadTitles = (): void => {
+    listFinishedTournaments()
+      .then((list) => {
+        if (disposed) return
+        const won = list.filter((t) => t.champion === uid)
+        titles.hidden = won.length === 0
+        titles.replaceChildren(...won.map((t) => h('li', {}, titleText(t))))
+      })
+      .catch((err) => {
+        if (!disposed) console.error('perfil: no se pudieron cargar los torneos ganados', err)
+      })
+  }
+  const unChampion = watchChampion((c) => {
+    champion = c
+    loadTitles()
+    paint()
+  })
   const unUsers = watchUsers((list) => {
     if (disposed) return
     users = list
@@ -433,6 +463,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
 
   return () => {
     disposed = true
+    unChampion()
     unUsers()
     unPresence()
     unActive()
