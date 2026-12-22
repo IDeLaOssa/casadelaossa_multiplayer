@@ -281,3 +281,8 @@
 .an-move { width: 100%; min-height: 40px; display: flex; justify-content: space-between; align-items: center; gap: 4px; padding: 6px 8px; border: 0; border-radius: 6px; background: #ffffff10; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
 .an-move.is-current { background: #ffffff30; outline: 2px solid #fff; }
 .an-mark { font-weight: 900; }
+
+.an-eval.is-flipped .an-eval-fill { top: 0; bottom: auto; }
+.an-item { display: flex; align-items: center; gap: 4px; }
+.an-num { flex: none; width: 2.2ch; text-align: right; font-size: 0.8rem; opacity: 0.7; }
+.an-item .an-move { flex: 1; }

@@ -33,7 +33,13 @@ function mountAnalysisLazy(c: HTMLElement, p: { matchId: string; uid: string }):
     .then((m) => {
       if (!cancelled) view = m.mountAnalysis(c, p)
     })
-    .catch((err) => console.error('no se pudo cargar la pantalla de análisis', err))
+    .catch((err) => {
+      console.error('no se pudo cargar la pantalla de análisis', err)
+      if (cancelled) return
+      c.replaceChildren(
+        h('main', { class: 'screen' }, h('p', { role: 'alert' }, 'No se ha podido cargar la partida'), h('a', { class: 'btn btn-primary', href: routeHash('menu') }, 'Volver')),
+      )
+    })
   return () => {
     cancelled = true
     view?.destroy()

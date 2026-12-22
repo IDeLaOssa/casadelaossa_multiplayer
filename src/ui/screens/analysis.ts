@@ -73,6 +73,7 @@ export function mountAnalysis(container: HTMLElement, p: AnalysisParams): { dest
     board = createBoard(me, { onSquareClick() {}, onDragStart() {}, onDrop() {} })
     arrow = createArrowLayer(board.el, me, COLOR_FLECHA)
     arrow.el.classList.add('an-best-arrow')
+    evalBar.classList.toggle('is-flipped', me === 'black')
     boardSlot.replaceChildren(board.el)
   }
 
@@ -120,6 +121,9 @@ export function mountAnalysis(container: HTMLElement, p: AnalysisParams): { dest
   prev.addEventListener('click', () => go(pos - 1))
   next.addEventListener('click', () => go(pos + 1))
   const onKey = (e: KeyboardEvent): void => {
+    const t = e.target
+    if (t instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.preventDefault()
     if (e.key === 'ArrowLeft') go(pos - 1)
     else if (e.key === 'ArrowRight') go(pos + 1)
   }
@@ -157,9 +161,12 @@ export function mountAnalysis(container: HTMLElement, p: AnalysisParams): { dest
 
   const arranca = async (): Promise<void> => {
     try {
-      const [m, entries] = await Promise.all([(p.loadMatch ?? loadMatch)(p.matchId), (p.loadEntries ?? loadChessEntries)(p.matchId)])
+      const m = await (p.loadMatch ?? loadMatch)(p.matchId)
       if (destroyed) return
-      if (!m) throw new Error('match-not-found')
+      // Nunca se analiza una partida en curso, de otro juego o ajena (sería ayuda del motor).
+      if (!m || m.game !== 'chess' || m.status === 'active' || !m.players.includes(p.uid)) throw new Error('match-not-analyzable')
+      const entries = await (p.loadEntries ?? loadChessEntries)(p.matchId)
+      if (destroyed) return
       match = m
       me = m.players[1] === p.uid ? 'black' : 'white'
       const state = rebuild(entries, undefined, resolveTimeControl(m.options))
@@ -184,6 +191,7 @@ export function mountAnalysis(container: HTMLElement, p: AnalysisParams): { dest
         },
         abort.signal,
       )
+      engine.destroy() // ya no hace falta; destroy() de la pantalla vuelve a llamarlo sin efecto
       if (destroyed) return
       moves = r.moves
       for (const c of ['white', 'black'] as const) {
@@ -192,11 +200,9 @@ export function mountAnalysis(container: HTMLElement, p: AnalysisParams): { dest
       list.replaceChildren(
         ...moves.map((mv, i) => {
           const sym = mv.mark ? SIMBOLO[mv.mark] : null
-          const num = mv.color === 'white' ? `${Math.floor(i / 2) + 1}. ` : ''
           const b = h('button', { class: 'an-move', type: 'button' }, mv.san, sym ? h('span', { class: 'an-mark', style: `color:${sym[1]}` }, sym[0]) : null)
-          if (num) b.dataset.num = num
           b.addEventListener('click', () => go(i + 1))
-          return h('li', {}, b)
+          return h('li', { class: 'an-item' }, h('span', { class: 'an-num' }, mv.color === 'white' ? `${Math.floor(i / 2) + 1}.` : ''), b)
         }),
       )
       status.textContent = ''

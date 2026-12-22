@@ -116,6 +116,46 @@ describe('pantalla de análisis', () => {
     view.destroy()
   })
 
+  it.each([
+    ['partida en curso', { ...match, status: 'active' }],
+    ['otro juego', { ...match, game: 'airhockey' }],
+    ['partida ajena', { ...match, players: ['x', 'y'] }],
+  ])('no analiza: %s (sin motor ni jugadas)', async (_n, m) => {
+    const loadEntries = vi.fn().mockResolvedValue([mv('e4')])
+    const factory = vi.fn(() => engine)
+    const view = mountAnalysis(c, { matchId: 'm1', uid: 'beto', engineFactory: factory, loadEntries, loadMatch: () => Promise.resolve(m as never) })
+    await flush()
+    expect(c.textContent).toContain('No se ha podido cargar la partida')
+    expect(factory).not.toHaveBeenCalled()
+    expect(loadEntries).not.toHaveBeenCalled()
+    expect(h.analyze).not.toHaveBeenCalled()
+    view.destroy()
+  })
+
+  it('muestra los números de jugada, destruye el motor al terminar y voltea la barra con negras', async () => {
+    h.analyze.mockResolvedValue(result())
+    const view = mount(() => Promise.resolve([mv('e4'), mv('e5')]))
+    await flush()
+    expect([...c.querySelectorAll('.an-num')].map((n) => n.textContent)).toEqual(['1.', ''])
+    expect(engine.destroy).toHaveBeenCalledTimes(1)
+    expect(c.querySelector('.an-eval')!.classList.contains('is-flipped')).toBe(true)
+    view.destroy()
+  })
+
+  it('las flechas del teclado no actúan sobre un campo de texto y llaman a preventDefault', async () => {
+    h.analyze.mockResolvedValue(result())
+    const view = mount(() => Promise.resolve([mv('e4'), mv('e5')]))
+    await flush()
+    const input = document.body.appendChild(document.createElement('input'))
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    expect(c.querySelector('.an-move.is-current')).toBeNull()
+    const ev = new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true })
+    document.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(true)
+    expect(c.querySelector('.an-move.is-current')).not.toBeNull()
+    view.destroy()
+  })
+
   it('destroy a mitad aborta, termina el motor y no hay errores tardíos', async () => {
     let signal!: AbortSignal
     let fallar!: (e: unknown) => void
