@@ -12,19 +12,20 @@ import { prefersReducedMotion } from '../motion'
 import { routeHash } from '../router'
 import { currentStreak } from '../stats'
 import { advanceByRace } from '../../core/tournaments'
-import { isReplayable } from '../tournament-view'
+import { matchWinner } from '../tournament-view'
 
 const COUNT_MS = 1500
 
 export type ResultParams = { id: string; uid: string }
 
 /**
- * Opciones de la revancha. Tras un empate (o una anulación) en un cruce del torneo, la revancha
- * vuelve a ser la carrera del cruce; si la carrera ya decidió, es una carrera
+ * Opciones de la revancha. En un cruce del torneo sigue siendo la carrera del cruce mientras
+ * esta no lo haya decidido (empate, anulada o sin resultado); si ya lo decidió, es una carrera
  * normal en el mismo circuito (el cruce ya no admite retos).
  */
 function rematchOptions(m: MatchDoc): Record<string, string> {
-  if (!m.options?.tournament || isReplayable(m)) return m.options
+  const winner = matchWinner(m)
+  if (!m.options?.tournament || winner === null || winner === 'draw') return m.options
   const { tournament: _t, slot: _s, ...rest } = m.options
   return rest
 }
@@ -171,7 +172,10 @@ export function render(container: HTMLElement, params: ResultParams): Cleanup {
     ranking.href = routeHash('rankings', { game: m.game })
     ranking.hidden = false
     analyze.hidden = !(m.game === 'chess' && m.status !== 'active' && m.players.includes(uid))
-    rematch.hidden = m.status === 'active' && !myReport
+    // Con la carrera de un cruce aún sin cerrar (en juego o en disputa) las reglas no admiten
+    // otro reto del cruce: la revancha espera a que se sepa el resultado.
+    const slotOpen = !!m.options?.tournament && (m.status === 'active' || m.status === 'disputed')
+    rematch.hidden = slotOpen || (m.status === 'active' && !myReport)
     paintTournament(m)
   }
 

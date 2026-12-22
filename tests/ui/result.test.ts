@@ -143,6 +143,34 @@ describe('pantalla de resultado', () => {
     expect(h.flow).toHaveBeenCalledWith(expect.objectContaining({ options: opts }))
   })
 
+  it('torneo con la carrera aún sin cerrar: sin «Revancha»; si acaba en empate, es la carrera del cruce', () => {
+    const opts = { circuit: 'monaco', tournament: 't1', slot: 'r0-0' }
+    const mine = { me: { winner: 'me', reason: 'normal' as const } }
+    mount(applied('me', { game: 'racing', status: 'active', reports: mine, options: opts }))
+    const rematch = c.querySelector<HTMLButtonElement>('.btn-primary')!
+    expect(rematch.hidden).toBe(true)
+    h.match!(applied('draw', { game: 'racing', options: opts }))
+    expect(rematch.hidden).toBe(false)
+    rematch.click()
+    expect(h.flow).toHaveBeenCalledWith(expect.objectContaining({ options: opts }))
+  })
+
+  it('torneo en disputa: el cruce no está decidido, sin «Revancha»; anulada, vuelve a ser del cruce', () => {
+    const opts = { circuit: 'monaco', tournament: 't1', slot: 'r0-0' }
+    mount(applied('me', { game: 'racing', status: 'disputed', options: opts }))
+    const rematch = c.querySelector<HTMLButtonElement>('.btn-primary')!
+    expect(rematch.hidden).toBe(true)
+    h.match!(applied('me', { game: 'racing', status: 'annulled', options: opts }))
+    expect(rematch.hidden).toBe(false)
+    rematch.click()
+    expect(h.flow).toHaveBeenCalledWith(expect.objectContaining({ options: opts }))
+  })
+
+  it('carrera normal con mi reporte y sin el del rival: «Revancha» a la vista', () => {
+    mount(applied('me', { game: 'racing', status: 'active', reports: { me: { winner: 'me', reason: 'normal' } }, options: { circuit: 'monaco' } }))
+    expect(c.querySelector<HTMLButtonElement>('.btn-primary')!.hidden).toBe(false)
+  })
+
   it('botón Analizar partida: solo en ajedrez no activo en el que juego', () => {
     mount(applied('me'))
     const link = c.querySelector<HTMLAnchorElement>('.result-analyze')!
