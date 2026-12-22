@@ -129,20 +129,20 @@ describe('circuitFor', () => {
     expect(circuitFor('t1', 'r3-0', true)).toBe('alonso')
   })
 
-  it('el resto es determinista y reparte los otros cuatro circuitos', () => {
+  it('el resto es determinista y reparte los cinco circuitos, GP Fernando Alonso incluido', () => {
     const seen = new Set<string>()
     for (let i = 0; i < 200; i++) {
       const id = circuitFor(`torneo${i}`, 'r0-0', false)
       expect(circuitFor(`torneo${i}`, 'r0-0', false)).toBe(id)
       seen.add(id)
     }
-    expect([...seen].sort()).toEqual(CIRCUIT_IDS.filter((c) => c !== 'alonso').sort())
+    expect([...seen].sort()).toEqual([...CIRCUIT_IDS].sort())
   })
 
   it('cada cruce del cuadro lleva su circuito', () => {
     const slots = drawBracket('t1', field(10))
     for (const s of slots) expect(s.circuit).toBe(circuitFor('t1', s.sid, s.sid === 'r3-0'))
-    expect(slots.filter((s) => s.circuit === 'alonso').map((s) => s.sid)).toEqual(['r3-0'])
+    expect(slots.find((s) => s.sid === 'r3-0')!.circuit).toBe('alonso')
   })
 })
 

@@ -1,7 +1,7 @@
 // Lógica pura del cuadro de eliminatorias: cabezas de serie, exenciones, ids de cruce y avance.
 // Sin Firebase: las lecturas y escrituras viven aparte.
 
-import type { CircuitId } from '../games/racing/tracks'
+import { CIRCUIT_IDS, type CircuitId } from '../games/racing/tracks'
 
 /** Un inscrito: ELO de carreras y momento de la inscripción (para desempatar). */
 export type Entrant = { uid: string; elo: number; at: number }
@@ -23,7 +23,6 @@ export type SlotSeed = {
 }
 
 const FINAL_CIRCUIT: CircuitId = 'alonso'
-const OTHER_CIRCUITS: CircuitId[] = ['indianapolis', 'monaco', 'amorebieta', 'rovaniemi']
 // Por distancia a la final.
 const ROUND_NAMES = ['Final', 'Semifinal', 'Cuartos', 'Octavos', 'Dieciseisavos']
 
@@ -77,14 +76,14 @@ function hash(s: string): number {
     h ^= s.charCodeAt(i)
     h = Math.imul(h, 0x01000193)
   }
-  // Mezcla los bits altos: los bajos de FNV reparten mal al hacer módulo 4.
+  // Mezcla los bits altos: los bajos de FNV reparten mal al hacer módulo.
   return (h ^ (h >>> 16)) >>> 0
 }
 
-/** La final siempre es el GP Fernando Alonso; el resto se sortea según torneo y cruce. */
+/** La final siempre es el GP Fernando Alonso; el resto se sortea entre todos (él incluido) según torneo y cruce. */
 export function circuitFor(tid: string, sid: string, isFinal: boolean): CircuitId {
   if (isFinal) return FINAL_CIRCUIT
-  return OTHER_CIRCUITS[hash(`${tid}/${sid}`) % OTHER_CIRCUITS.length]!
+  return CIRCUIT_IDS[hash(`${tid}/${sid}`) % CIRCUIT_IDS.length]!
 }
 
 /** Todos los cruces de todas las rondas, con las exenciones ya avanzadas a la segunda. */
