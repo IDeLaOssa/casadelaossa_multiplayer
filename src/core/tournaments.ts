@@ -11,9 +11,7 @@ import {
   doc,
   getDoc,
   getDocs,
-  limit,
   onSnapshot,
-  orderBy,
   query,
   runTransaction,
   serverTimestamp,
@@ -326,14 +324,20 @@ export async function listFinishedTournaments(fb: FirebaseHandles = getDefaultFi
   return list
 }
 
-/** Campeón del último torneo terminado, en vivo (usa el índice de firestore.indexes.json). */
+/**
+ * Campeón del último torneo terminado, en vivo. Sin orderBy para no necesitar
+ * índice compuesto: hay muy pocos torneos y el más reciente se elige aquí.
+ */
 export function watchLatestChampion(
   cb: (uid: string | null) => void,
   fb: FirebaseHandles = getDefaultFirebase(),
 ): () => void {
-  const q = query(collection(fb.db, 'tournaments'), where('status', '==', 'finished'), orderBy('finishedAt', 'desc'), limit(1))
+  const q = query(collection(fb.db, 'tournaments'), where('status', '==', 'finished'))
   return onSnapshot(q, (snap) => {
-    cb((snap.docs[0]?.data() as TournamentDoc | undefined)?.champion ?? null)
+    const list = snap.docs.map((d) => d.data() as TournamentDoc)
+    // finishedAt null = hora del servidor aún pendiente: es el recién terminado.
+    list.sort((x, y) => (y.finishedAt?.toMillis() ?? Infinity) - (x.finishedAt?.toMillis() ?? Infinity))
+    cb(list[0]?.champion ?? null)
   }, listenError('campeón'))
 }
 
