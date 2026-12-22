@@ -4,6 +4,7 @@ import { watchPresence, type PresenceState } from '../../core/presence'
 import type { UserDoc } from '../../core/types'
 import { rankings, watchUsers } from '../../core/users'
 import { GAME_CATALOG } from '../catalog'
+import { watchChampion, withTrophy } from '../champion'
 import { avatarThumb, statusDot } from '../components/avatar-thumb'
 import { gameIcon } from '../components/game-icon'
 import { startChallengeFlow } from '../components/outgoing-challenge'
@@ -57,6 +58,7 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
   let busy = false
   let streak = 0
   let disposed = false
+  let champion: string | null = null
   let closeFlow: (() => void) | null = null
 
   const hello = h('h1', { class: 'menu-hello' }, 'Hola')
@@ -167,7 +169,7 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
           h(
             'span',
             { class: 'mf-main' },
-            h('span', { class: 'mf-name' }, user.name),
+            h('span', { class: 'mf-name' }, withTrophy(user.name, user.uid, champion)),
             h('span', { class: `mf-state state-${state}` }, STATE_TEXT[state]),
           ),
           retar,
@@ -191,7 +193,7 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
         h(
           'span',
           { class: `mini-podium-col pos-${i + 1}`, 'data-pos': String(i + 1) },
-          h('span', { class: 'mini-podium-name' }, firstName(top[i].user)),
+          h('span', { class: 'mini-podium-name' }, withTrophy(firstName(top[i].user), top[i].user.uid, champion)),
           h('span', { class: 'mini-podium-bar' }, String(i + 1)),
         ),
       ),
@@ -201,7 +203,7 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
   const paintProfile = (): void => {
     const me = users.find((u) => u.uid === params.uid)
     if (me) {
-      hello.textContent = `Hola, ${firstName(me)}`
+      hello.textContent = `Hola, ${withTrophy(firstName(me), me.uid, champion)}`
       profilePic.replaceChildren(avatarThumb(me, 52))
       profileElo.textContent = String(globalRating(me.ratings ?? {}) ?? '—')
     }
@@ -243,6 +245,11 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
   )
   paintAll()
 
+  const unChampion = watchChampion((c) => {
+    if (c === champion) return
+    champion = c
+    paintAll()
+  })
   const unUsers = watchUsers((list) => {
     users = list
     gotUsers = true
@@ -282,6 +289,7 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
 
   return () => {
     disposed = true
+    unChampion()
     unUsers()
     unPresence()
     unActive()

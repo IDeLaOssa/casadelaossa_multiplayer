@@ -7,7 +7,12 @@ const h = vi.hoisted(() => ({
   users: null as null | ((l: unknown[]) => void),
   un: { tour: vi.fn(), slots: vi.fn(), entries: vi.fn(), users: vi.fn() },
 }))
+const champion = vi.hoisted(() => ({ emit: null as null | ((uid: string | null) => void) }))
 vi.mock('../../../src/core/tournaments', () => ({
+  watchLatestChampion: (cb: (uid: string | null) => void) => {
+    champion.emit = cb
+    return () => {}
+  },
   watchTournament: (_tid: string, cb: (t: unknown) => void) => {
     h.tour = cb
     return h.un.tour
@@ -28,6 +33,7 @@ vi.mock('../../../src/core/users', () => ({
   },
 }))
 
+import { resetChampion, startChampion } from '../../../src/ui/champion'
 import { mountTournament } from '../../../src/ui/screens/tournament'
 
 const DAY = 86_400_000
@@ -79,6 +85,25 @@ describe('pantalla del cuadro', () => {
     document.body.replaceChildren()
   })
   const text = () => c.textContent ?? ''
+
+  it('el campeón vigente lleva 🏆, sin repetirlo en la final que ya tiene la copa', () => {
+    resetChampion()
+    startChampion()
+    champion.emit!('u1')
+    h.tour!(tour('finished', { size: 2, champion: 'u1' }))
+    h.slots!([slot(0, 0, 'u1', 'u2', { winner: 'u1', how: 'race' })])
+    stop()
+    stop = mountTournament(c, { tid: 't1', uid: 'u4' })
+    h.users!(people)
+    h.tour!(tour('finished', { size: 2, champion: 'u1' }))
+    h.slots!([slot(0, 0, 'u1', 'u2', { winner: 'u1', how: 'race' })])
+    const winner = c.querySelector('.tb-player.is-winner')!
+    expect(winner.querySelector('.tb-name')!.textContent + winner.querySelector('.tb-cup')!.textContent).toBe('Ana 🏆')
+    h.tour!(tour('running', { size: 4 }))
+    h.slots!([slot(0, 0, 'u1', 'u2'), slot(0, 1, 'u3', 'u4'), slot(1, 0, null, null)])
+    expect(c.querySelector('.tb-name')!.textContent).toBe('Ana 🏆')
+    resetChampion()
+  })
 
   it('16 plazas: 4 columnas con sus nombres, exenciones, circuitos y mi cruce resaltado', () => {
     h.tour!(tour('running'))

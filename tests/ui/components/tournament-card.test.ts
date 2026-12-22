@@ -12,8 +12,13 @@ const h = vi.hoisted(() => ({
   race: vi.fn(async () => {}),
   deadline: vi.fn(async () => {}),
   flow: vi.fn(),
+  champion: null as null | ((uid: string | null) => void),
 }))
 vi.mock('../../../src/core/tournaments', () => ({
+  watchLatestChampion: (cb: (uid: string | null) => void) => {
+    h.champion = cb
+    return () => {}
+  },
   watchOpenTournament: (cb: (t: unknown) => void) => {
     h.open = cb
     return h.un.open
@@ -40,6 +45,7 @@ vi.mock('../../../src/core/matches', () => ({
 }))
 vi.mock('../../../src/ui/components/outgoing-challenge', () => ({ startChallengeFlow: h.flow }))
 
+import { resetChampion, startChampion } from '../../../src/ui/champion'
 import { deadlineText, mountTournamentCard } from '../../../src/ui/components/tournament-card'
 
 const DAY = 86_400_000
@@ -93,6 +99,18 @@ describe('tarjeta del torneo en el menú', () => {
   const text = () => el.textContent ?? ''
   const button = (label: string) => [...el.querySelectorAll('button')].find((b) => b.textContent === label)
   const viewLink = () => [...el.querySelectorAll('a')].find((a) => a.textContent === 'Ver cuadro')
+
+  it('el campeón vigente lleva 🏆 tras el nombre', () => {
+    resetChampion()
+    startChampion()
+    const other = mountTournamentCard(el, { uid: 'me', users })
+    h.open!(tour('signup'))
+    h.entries.get('t1')!([{ uid: 'ana', at: ts(1) }, { uid: 'bea', at: ts(2) }])
+    h.champion!('bea')
+    expect(el.querySelector('.tc-entries')!.textContent).toBe('Ana, Bea 🏆')
+    other.destroy()
+    resetChampion()
+  })
 
   it('sin torneo abierto no se muestra', () => {
     h.open!(null)

@@ -5,6 +5,7 @@ import type { UserDoc } from '../../core/types'
 import { ratingOf, watchUsers } from '../../core/users'
 import { getGame } from '../../games/registry'
 import { GAME_CATALOG } from '../catalog'
+import { watchChampion, withTrophy } from '../champion'
 import { avatarThumb, STATE_LABEL } from '../components/avatar-thumb'
 import { startChallengeFlow } from '../components/outgoing-challenge'
 import { h, type Cleanup } from '../dom'
@@ -35,6 +36,7 @@ export function render(container: HTMLElement, params: AmigosParams): Cleanup {
   let users: UserDoc[] = []
   let presence: Record<string, PresenceState> = {}
   let busy = false
+  let champion: string | null = null
   let closeFlow: (() => void) | null = null
   const cards = new Map<string, CardRef>()
   // Último dato de cada amigo, para que el clic use al usuario vigente sin rehacer el botón.
@@ -96,7 +98,7 @@ export function render(container: HTMLElement, params: AmigosParams): Cleanup {
       ref.pic.replaceChildren(avatarThumb(user, 70), h('span', { class: `am-dot dot-${state}`, 'aria-hidden': 'true' }))
     }
     ref.el.className = `am-card is-${state}${state === 'offline' ? ' is-off' : ''}${ref.fresh ? ' is-new' : ''}`
-    setText(ref.name, user.name)
+    setText(ref.name, withTrophy(user.name, user.uid, champion))
     setText(ref.state, state === 'online' ? `${STATE_LABEL.online} · libre` : STATE_LABEL[state])
     ref.state.dataset.state = state
     const r = ratingOf(user, game)
@@ -174,6 +176,10 @@ export function render(container: HTMLElement, params: AmigosParams): Cleanup {
   )
   paintAll()
 
+  const unChampion = watchChampion((c) => {
+    champion = c
+    paintAll()
+  })
   const unUsers = watchUsers((list) => {
     users = list
     paintAll()
@@ -188,6 +194,7 @@ export function render(container: HTMLElement, params: AmigosParams): Cleanup {
   })
 
   return () => {
+    unChampion()
     unUsers()
     unPresence()
     unActive()

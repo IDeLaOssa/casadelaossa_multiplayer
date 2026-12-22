@@ -17,6 +17,7 @@ import {
   type TournamentWithId,
 } from '../../core/tournaments'
 import type { EntryDoc, MatchDoc, UserDoc } from '../../core/types'
+import { watchChampion, withTrophy } from '../champion'
 import { h } from '../dom'
 import { routeHash } from '../router'
 import { abandonPendingBy, deadlineText, isReplayable, matchWinner } from '../tournament-view'
@@ -74,8 +75,12 @@ export function mountTournamentCard(el: HTMLElement, params: TournamentCardParam
   let closeFlow: (() => void) | null = null
   let working = false
   let status = ''
+  let champion: string | null = null
 
-  const nameOf = (u: string): string => users.find((x) => x.uid === u)?.name ?? '…'
+  const nameOf = (u: string): string => {
+    const name = users.find((x) => x.uid === u)?.name
+    return name === undefined ? '…' : withTrophy(name, u, champion)
+  }
 
   const stopMatch = (): void => {
     unMatch?.()
@@ -185,7 +190,7 @@ export function mountTournamentCard(el: HTMLElement, params: TournamentCardParam
         const retar = h('button', { class: 'btn btn-amber btn-small', type: 'button', disabled: busy, title: busy ? BUSY_TITLE : null }, 'Retar')
         retar.addEventListener('click', () => {
           closeFlow?.()
-          const opp = users.find((u) => u.uid === rival) ?? { uid: rival, name: nameOf(rival) }
+          const opp = users.find((u) => u.uid === rival) ?? { uid: rival, name: '…' }
           closeFlow = startChallengeFlow({ me: uid, opponent: opp, game: 'racing', options: tournamentChallengeOptions(t.id, s) })
         })
         actions.push(retar)
@@ -254,6 +259,11 @@ export function mountTournamentCard(el: HTMLElement, params: TournamentCardParam
 
   el.hidden = true
   const unOpen = watchOpenTournament(onTournament)
+  const unChampion = watchChampion((c) => {
+    if (c === champion) return
+    champion = c
+    paint()
+  })
   // Los textos del plazo cambian con el tiempo.
   const ticker = setInterval(paint, 60_000)
 
@@ -269,6 +279,7 @@ export function mountTournamentCard(el: HTMLElement, params: TournamentCardParam
       destroyed = true
       clearInterval(ticker)
       unOpen()
+      unChampion()
       unSub?.()
       unMatch?.()
       closeFlow?.()

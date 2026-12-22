@@ -4,6 +4,7 @@ import { startPresence } from '../core/presence'
 import type { UserDoc } from '../core/types'
 import { ensureUserDoc, saveAvatar, watchUsers } from '../core/users'
 import { globalRating } from '../core/elo'
+import { resetChampion, startChampion } from './champion'
 import { closeAllModals } from './components/modal'
 import { h, type Cleanup } from './dom'
 import { currentRoute, navigate, onRoute, routeHash, type Route } from './router'
@@ -131,6 +132,7 @@ export function startApp(root: HTMLElement): void {
     errorShowing = false
     // La escucha de la foto muere con la sesión (permission-denied): olvídala.
     resetMenuPhotoCache()
+    resetChampion()
     setUser(null)
   }
 
@@ -235,6 +237,7 @@ export function startApp(root: HTMLElement): void {
       }
 
       stopPresence = startPresence(s.uid)
+      startChampion()
       try {
         await concedePendingAbandons(s.uid)
       } catch (err) {

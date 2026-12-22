@@ -5,6 +5,7 @@ import { roundName, roundsOf } from '../../core/tournament-bracket'
 import { watchEntries, watchSlots, watchTournament, type SlotWithId, type TournamentWithId } from '../../core/tournaments'
 import type { EntryDoc, UserDoc } from '../../core/types'
 import { watchUsers } from '../../core/users'
+import { watchChampion, withTrophy } from '../champion'
 import { avatarThumb } from '../components/avatar-thumb'
 import { h, type Cleanup } from '../dom'
 import { routeHash } from '../router'
@@ -20,6 +21,7 @@ export function mountTournament(container: HTMLElement, params: TournamentParams
   let slots: SlotWithId[] = []
   let entries: EntryDoc[] = []
   const users = new Map<string, UserDoc>()
+  let champion: string | null = null
 
   const title = h('h1', { class: 'tb-title' }, 'Torneo')
   const status = h('p', { class: 'tb-status', role: 'status', 'aria-live': 'polite' }, 'Cargando…')
@@ -34,13 +36,15 @@ export function mountTournament(container: HTMLElement, params: TournamentParams
   const player = (p: string | null, s: SlotWithId): HTMLElement => {
     if (!p) return h('div', { class: 'tb-player is-empty' }, h('span', { class: 'thumb thumb-initial', style: '--s:28px', 'aria-hidden': 'true' }), h('span', { class: 'tb-name' }, '—'))
     const u = users.get(p)
+    // La copa marca al ganador de este torneo; sin ella, el 🏆 del campeón vigente.
+    const cup = tour?.champion === p && s.winner === p && s.round === roundsOf(tour.size ?? 2) - 1
     const cls = ['tb-player', s.winner === p ? 'is-winner' : '', s.winner && s.winner !== p ? 'is-loser' : '', p === uid ? 'is-me' : '']
     return h(
       'div',
       { class: cls.filter(Boolean).join(' ') },
       u ? avatarThumb(u, 28) : h('span', { class: 'thumb thumb-initial', style: '--s:28px', 'aria-hidden': 'true' }, '?'),
-      h('span', { class: 'tb-name' }, nameOf(p)),
-      tour?.champion === p && s.winner === p && s.round === roundsOf(tour.size ?? 2) - 1 ? h('span', { class: 'tb-cup' }, ' 🏆') : null,
+      h('span', { class: 'tb-name' }, cup ? nameOf(p) : withTrophy(nameOf(p), p, champion)),
+      cup ? h('span', { class: 'tb-cup' }, ' 🏆') : null,
     )
   }
 
@@ -89,7 +93,7 @@ export function mountTournament(container: HTMLElement, params: TournamentParams
           ? h('p', { class: 'fine' }, 'Aún no se ha apuntado nadie.')
           : h('ul', { class: 'tb-entry-list' }, ...entries.map((e) => {
             const u = users.get(e.uid)
-            return h('li', { class: 'tb-player' }, u ? avatarThumb(u, 28) : null, h('span', { class: 'tb-name' }, nameOf(e.uid)))
+            return h('li', { class: 'tb-player' }, u ? avatarThumb(u, 28) : null, h('span', { class: 'tb-name' }, withTrophy(nameOf(e.uid), e.uid, champion)))
           })),
       )
     }
@@ -126,6 +130,10 @@ export function mountTournament(container: HTMLElement, params: TournamentParams
     entries = list
     paint()
   })
+  const unChampion = watchChampion((c) => {
+    champion = c
+    paint()
+  })
   const unUsers = watchUsers((list) => {
     users.clear()
     for (const u of list) users.set(u.uid, u)
@@ -142,5 +150,6 @@ export function mountTournament(container: HTMLElement, params: TournamentParams
     unSlots()
     unEntries()
     unUsers()
+    unChampion()
   }
 }

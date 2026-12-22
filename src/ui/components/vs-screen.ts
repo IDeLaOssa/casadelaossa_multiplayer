@@ -2,6 +2,7 @@ import type { GameId } from '../../core/contracts'
 import type { MatchDoc, UserDoc } from '../../core/types'
 import { ratingOf } from '../../core/users'
 import { avatarCanvas } from '../avatar-canvas'
+import { watchChampion, withTrophy } from '../champion'
 import { gameIcon } from './game-icon'
 import { avatarThumb } from './avatar-thumb'
 import { gameName } from '../catalog'
@@ -66,6 +67,10 @@ export function showVs(host: HTMLElement, p: { me: UserDoc; opp: UserDoc; game: 
     reduced ? null : count,
   )
   host.append(overlay)
+  const names = overlay.querySelectorAll('.vs-name')
+  const unChampion = watchChampion((c) => {
+    ;[p.me, p.opp].forEach((u, i) => (names[i]!.textContent = withTrophy(u.name, u.uid, c)))
+  })
 
   let timer: ReturnType<typeof setTimeout> | null = null
   let finished = false
@@ -78,6 +83,7 @@ export function showVs(host: HTMLElement, p: { me: UserDoc; opp: UserDoc; game: 
     if (timer !== null) clearTimeout(timer)
     timer = null
     finished = true
+    unChampion()
     overlay.remove()
   }
 

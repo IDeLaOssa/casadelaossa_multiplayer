@@ -14,6 +14,7 @@ import {
   leaveTournament,
   listFinishedTournaments,
   tournamentChallengeOptions,
+  watchLatestChampion,
   watchOpenTournament,
   type SlotWithId,
   type TournamentWithId,
@@ -516,6 +517,20 @@ describe('admin', () => {
     await until(() => seen, (v) => v?.id === tid && v.status === 'signup');
     await cancelTournament(tid, mario.fb);
     await until(() => seen, (v) => v === null);
+    stop();
+  });
+});
+
+describe('campeón vigente', () => {
+  it('watchLatestChampion entrega el del torneo terminado más reciente (los cancelados no cuentan)', async () => {
+    const at = (iso: string) => Timestamp.fromDate(new Date(iso));
+    await seedDoc('tournaments/viejo', { name: 'Vieja', status: 'finished', champion: ana.uid, finishedAt: at('2026-10-01') });
+    await seedDoc('tournaments/cancelado', { name: 'Nula', status: 'cancelled', champion: null, finishedAt: at('2026-12-30') });
+    const seen: (string | null)[] = [];
+    const stop = watchLatestChampion((c) => seen.push(c), dani.fb);
+    await until(() => seen.at(-1), (c) => c === ana.uid);
+    await seedDoc('tournaments/nuevo', { name: 'Nueva', status: 'finished', champion: beto.uid, finishedAt: at('2026-12-20') });
+    await until(() => seen.at(-1), (c) => c === beto.uid);
     stop();
   });
 });

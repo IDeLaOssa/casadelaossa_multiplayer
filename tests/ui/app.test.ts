@@ -16,6 +16,8 @@ vi.mock('../../src/core/tournaments', () => ({
   watchTournament: () => () => {},
   watchSlots: () => () => {},
   watchEntries: () => () => {},
+  watchLatestChampion: () => () => {},
+  listFinishedTournaments: async () => [],
 }))
 vi.mock('../../src/core/auth', () => ({
   watchSession: (cb: (s: SessionState) => void) => {

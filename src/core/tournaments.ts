@@ -11,7 +11,9 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
@@ -322,6 +324,17 @@ export async function listFinishedTournaments(fb: FirebaseHandles = getDefaultFi
   const list = snap.docs.map((d) => ({ ...(d.data() as TournamentDoc), id: d.id }))
   list.sort((x, y) => (y.finishedAt?.toMillis() ?? 0) - (x.finishedAt?.toMillis() ?? 0))
   return list
+}
+
+/** Campeón del último torneo terminado, en vivo (usa el índice de firestore.indexes.json). */
+export function watchLatestChampion(
+  cb: (uid: string | null) => void,
+  fb: FirebaseHandles = getDefaultFirebase(),
+): () => void {
+  const q = query(collection(fb.db, 'tournaments'), where('status', '==', 'finished'), orderBy('finishedAt', 'desc'), limit(1))
+  return onSnapshot(q, (snap) => {
+    cb((snap.docs[0]?.data() as TournamentDoc | undefined)?.champion ?? null)
+  }, listenError('campeón'))
 }
 
 /** Opciones del reto de un cruce (las reglas exigen exactamente estas). */
