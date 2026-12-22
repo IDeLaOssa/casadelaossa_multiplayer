@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   save: vi.fn(async (_d: string) => {}),
   clear: vi.fn(async () => {}),
   photo: null as null | ((u: string | null) => void),
+  confirm: vi.fn(async (..._a: unknown[]) => true),
 }))
 vi.mock('../../src/ui/image', () => ({ compressImage: h.compress }))
 vi.mock('../../src/core/menu-photo', () => ({
@@ -42,7 +43,34 @@ vi.mock('../../src/core/users', () => ({
     return () => {}
   },
 }))
-vi.mock('../../src/ui/components/modal', () => ({ confirmDialog: vi.fn(async () => true) }))
+vi.mock('../../src/ui/components/modal', () => ({ confirmDialog: h.confirm }))
+const t = vi.hoisted(() => ({
+  open: null as null | ((x: unknown) => void),
+  entries: null as null | ((l: unknown[]) => void),
+  slots: null as null | ((l: unknown[]) => void),
+  create: vi.fn(async (_n: string, _s: number, _r: number) => 't1'),
+  draw: vi.fn(async (_t: string) => {}),
+  cancel: vi.fn(async (_t: string) => {}),
+  setWinner: vi.fn(async (_t: string, _s: string, _u: string) => {}),
+}))
+vi.mock('../../src/core/tournaments', () => ({
+  watchOpenTournament: (cb: (x: unknown) => void) => {
+    t.open = cb
+    return () => {}
+  },
+  watchEntries: (_tid: string, cb: (l: unknown[]) => void) => {
+    t.entries = cb
+    return () => {}
+  },
+  watchSlots: (_tid: string, cb: (l: unknown[]) => void) => {
+    t.slots = cb
+    return () => {}
+  },
+  createTournament: t.create,
+  closeAndDraw: t.draw,
+  cancelTournament: t.cancel,
+  adminSetWinner: t.setWinner,
+}))
 
 import { render } from '../../src/ui/screens/admin'
 
@@ -154,5 +182,82 @@ describe('admin: foto del menú', () => {
     expect(btn.disabled).toBe(false)
     btn.click()
     await vi.waitFor(() => expect(h.clear).toHaveBeenCalled())
+  })
+})
+
+describe('admin: torneo', () => {
+  let host: HTMLElement
+  let stop: () => void
+  const ts = (ms: number) => ({ toMillis: () => ms, toDate: () => new Date(ms) })
+  const tour = (status: string) => ({ id: 't1', name: 'Copa de Navidad', status, size: status === 'running' ? 2 : null, roundDays: 3, signupUntil: ts(Date.now() + 86_400_000) })
+  beforeEach(() => {
+    host = document.createElement('div')
+    document.body.replaceChildren(host)
+    for (const f of [t.create, t.draw, t.cancel, t.setWinner, h.confirm]) f.mockClear()
+    h.confirm.mockResolvedValue(true)
+    stop = render(host, { isAdmin: true })
+  })
+  afterEach(() => {
+    stop()
+    document.body.replaceChildren()
+  })
+  const panel = () => host.querySelector('#adm-tournament')!.parentElement!
+  const btn = (label: string) => [...panel().querySelectorAll('button')].find((b) => b.textContent === label)
+
+  it('sin torneo abierto: crear con nombre y días', async () => {
+    t.open!(null)
+    const name = panel().querySelector<HTMLInputElement>('input[name="name"]')!
+    expect(panel().querySelector<HTMLInputElement>('input[name="signupDays"]')!.value).toBe('2')
+    expect(panel().querySelector<HTMLInputElement>('input[name="roundDays"]')!.value).toBe('3')
+    name.value = 'Copa de Navidad'
+    panel().querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await vi.waitFor(() => expect(t.create).toHaveBeenCalledWith('Copa de Navidad', 2, 3))
+  })
+
+  it('crear con otro torneo abierto: avisa', async () => {
+    t.create.mockRejectedValueOnce(new Error('tournament-open'))
+    t.open!(null)
+    panel().querySelector<HTMLInputElement>('input[name="name"]')!.value = 'Copa'
+    panel().querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await vi.waitFor(() => expect(panel().textContent).toContain('Ya hay un torneo abierto.'))
+  })
+
+  it('en inscripción: inscritos y «Cerrar inscripción y sortear» (con 2 o más)', async () => {
+    t.open!(tour('signup'))
+    t.entries!([{ uid: 'a', at: ts(1) }])
+    expect(panel().textContent).toContain('Ana')
+    expect(btn('Cerrar inscripción y sortear')!.disabled).toBe(true)
+    t.entries!([{ uid: 'a', at: ts(1) }, { uid: 'b', at: ts(2) }])
+    btn('Cerrar inscripción y sortear')!.click()
+    await vi.waitFor(() => expect(t.draw).toHaveBeenCalledWith('t1'))
+    expect(h.confirm).toHaveBeenCalled()
+  })
+
+  it('en juego: «Fijar ganador» elige entre los dos y pide confirmación', async () => {
+    t.open!(tour('running'))
+    t.slots!([{ id: 'r0-0', round: 0, index: 0, a: 'a', b: 'b', winner: null, how: null, circuit: 'alonso' }])
+    expect(panel().textContent).toContain('Final · Ana contra Bea')
+    btn('Fijar ganador')!.click()
+    btn('Bea')!.click()
+    await vi.waitFor(() => expect(t.setWinner).toHaveBeenCalledWith('t1', 'r0-0', 'b'))
+    expect(String(h.confirm.mock.calls[0]![0])).toContain('Bea')
+  })
+
+  it('si no confirma, no fija el ganador', async () => {
+    h.confirm.mockResolvedValue(false)
+    t.open!(tour('running'))
+    t.slots!([{ id: 'r0-0', round: 0, index: 0, a: 'a', b: 'b', winner: null, how: null, circuit: 'alonso' }])
+    btn('Fijar ganador')!.click()
+    btn('Ana')!.click()
+    await vi.waitFor(() => expect(h.confirm).toHaveBeenCalled())
+    await Promise.resolve()
+    expect(t.setWinner).not.toHaveBeenCalled()
+  })
+
+  it('«Cancelar torneo» con confirmación', async () => {
+    t.open!(tour('running'))
+    t.slots!([])
+    btn('Cancelar torneo')!.click()
+    await vi.waitFor(() => expect(t.cancel).toHaveBeenCalledWith('t1'))
   })
 })

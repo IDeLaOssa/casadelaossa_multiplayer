@@ -11,6 +11,14 @@ const h = vi.hoisted(() => ({
   active: [] as Array<(list: Array<{ id: string }>) => void>,
 }))
 
+vi.mock('../../src/core/tournaments', () => ({
+  watchOpenTournament: () => () => {},
+  watchTournament: () => () => {},
+  watchSlots: () => () => {},
+  watchEntries: () => () => {},
+  watchLatestChampion: () => () => {},
+  listFinishedTournaments: async () => [],
+}))
 vi.mock('../../src/core/auth', () => ({
   watchSession: (cb: (s: SessionState) => void) => {
     h.listeners.push(cb)
@@ -178,6 +186,16 @@ describe('startApp', () => {
     expect(root.querySelector('.app-header .btn')!.textContent).toBe('Salir')
   })
 
+  it('con la tarjeta del torneo en móvil, los iconos de juegos van en una fila y separados de «¡A jugar!!»', async () => {
+    // @ts-expect-error node:fs no está en los tipos del proyecto
+    const { readFileSync } = (await import('node:fs')) as { readFileSync: (p: string, enc: string) => string }
+    const css = readFileSync('src/ui/styles.css', 'utf8')
+    const rule = /:has\(\.menu-tournament:not\(\[hidden\]\)\) \.play-icons\s*\{([^}]*)\}/.exec(css)
+    expect(rule, 'falta la regla de .play-icons con la tarjeta del torneo').not.toBeNull()
+    expect(rule![1]).toMatch(/flex-wrap:\s*nowrap/)
+    expect(Number(/padding-top:\s*(\d+)px/.exec(rule![1])?.[1])).toBeGreaterThanOrEqual(12)
+  })
+
   it('en #/menu la cabecera no tiene .btn-back', async () => {
     await enter()
     expect(root.querySelector('.app-header .btn-back')).toBeNull()
@@ -286,6 +304,13 @@ describe('startApp', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     await enter()
     expect(window.location.hash).toBe('#/analisis/m1')
+  })
+
+  it('al recargar en #/torneo/<id> se queda en el cuadro', async () => {
+    window.location.hash = '#/torneo/t1'
+    await enter()
+    expect(window.location.hash).toBe('#/torneo/t1')
+    expect(root.querySelector('.screen-tournament')).not.toBeNull()
   })
 
   it('si cerrar sesión falla, vuelve a arrancar la presencia', async () => {

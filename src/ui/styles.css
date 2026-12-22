@@ -1511,6 +1511,7 @@ body:has(.ticker:not([hidden])) .toasts { bottom: calc(44px + 1rem); }
 .pf-pic .thumb { border-radius: 50%; }
 .pf-name { margin: 0; max-width: 100%; overflow-wrap: anywhere; text-align: center; font-family: var(--font-display); font-weight: 400; font-size: 44px; line-height: 1; text-transform: uppercase; }
 .pf-elo { font-family: var(--font-display); font-size: 56px; line-height: 1; }
+.pf-titles { margin: 0; padding: 0; list-style: none; text-align: center; font-size: 13px; font-weight: 700; }
 .pf-elo-label { font-size: 12px; letter-spacing: 0.14em; font-weight: 700; }
 .pf-streak { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-weight: 700; }
 .pf-flame { animation: flame 1s ease-in-out infinite; }
@@ -1751,3 +1752,119 @@ body:has(.ticker:not([hidden])) .toasts { bottom: calc(44px + 1rem); }
   .match-vs .match-game, .match-vs .vs { flex-basis: 100%; text-align: center; }
   .match-vs .btn-leave { margin-top: 0; }
 }
+
+/* ---------- torneo: tarjeta del menú ---------- */
+.menu-tournament { margin: -0.25rem 0 1rem; }
+.tournament-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 12px 16px;
+  border: 2px solid var(--amber);
+  border-radius: 16px;
+  background: linear-gradient(100deg, #0a1f12f2 0%, #0a1f12d9 60%, #a1620799 100%);
+  box-shadow: 0 6px 0 #00000055;
+}
+.tc-kicker {
+  flex: 1 0 100%;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+.tc-title {
+  flex: 1 1 18rem;
+  margin: 0;
+  font-family: var(--font);
+  font-weight: 800;
+  font-size: 1.05rem;
+  letter-spacing: 0;
+  line-height: 1.3;
+  text-transform: none;
+  color: #fff;
+}
+.tc-sub, .tc-entries { flex: 1 0 100%; margin: 0; font-size: 0.9rem; color: var(--muted); order: 1; }
+.tc-entries { font-size: 0.85rem; }
+.tc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.tc-actions .btn-amber { min-height: 36px; padding: 0 1rem; }
+.tc-offline { font-size: 0.9rem; color: var(--off); }
+.tournament-card .form-status { flex: 1 0 100%; order: 2; }
+/* Con la tarjeta a la vista, las pestañas encogen para que «¡A jugar!!» siga cabiendo. */
+.screen-menu:has(.menu-tournament:not([hidden])) .menu-grid { height: clamp(440px, calc(100vh - 360px), 620px); }
+@media (max-width: 900px) {
+  /* En el móvil, saludo y «¡A jugar!!» más bajos para que el botón de jugar siga a la vista. */
+  .screen-menu:has(.menu-tournament:not([hidden])) .menu-hello { margin-bottom: 0.75rem; font-size: 2rem; }
+  .screen-menu:has(.menu-tournament:not([hidden])) .menu-grid { height: auto; }
+  .screen-menu:has(.menu-tournament:not([hidden])) .tile-play { min-height: 300px; padding: 20px 24px; }
+  .screen-menu:has(.menu-tournament:not([hidden])) .play-title { font-size: 56px; }
+  /* Sin hueco de sobra en la pestaña: iconos en una fila y separados del título (Anton baja de su caja). */
+  .screen-menu:has(.menu-tournament:not([hidden])) .play-icons { flex-wrap: nowrap; gap: 8px; padding-top: 16px; }
+  .screen-menu:has(.menu-tournament:not([hidden])) .play-icon { width: 40px; height: 40px; }
+  .menu-tournament { margin: 0 0 0.75rem; }
+  .tournament-card { gap: 6px 12px; padding: 10px 12px; }
+  .tc-kicker { display: none; }
+  .tc-title { font-size: 0.95rem; }
+  .tc-actions { margin-left: 0; }
+}
+
+/* ---------- torneo: pantalla del cuadro ---------- */
+.screen-tournament { max-width: 1200px; padding: 1rem clamp(0.75rem, 3vw, 2rem) 2rem; }
+.tb-head { margin-bottom: 1rem; }
+.tb-title { margin: 0; font-size: clamp(1.8rem, 5vw, 2.6rem); line-height: 1.05; color: #fff; }
+.tb-status { margin: 0.35rem 0 0; font-weight: 700; color: var(--amber); }
+.tb-entries h2 { font-size: 1.1rem; }
+.tb-entry-list { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0; padding: 0; list-style: none; }
+.tb-rounds {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(230px, 1fr);
+  gap: 14px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 0.75rem;
+}
+.tb-round { display: flex; flex-direction: column; min-width: 0; scroll-snap-align: start; }
+.tb-round h2 {
+  margin: 0 0 0.6rem;
+  font-size: 0.85rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+.tb-slots {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-around;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tb-slot {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--slate);
+}
+.tb-slot.is-mine { border: 2px solid var(--amber); box-shadow: 0 0 0 3px #ffd23f33; }
+.tb-player { display: flex; align-items: center; gap: 8px; min-height: 32px; font-weight: 600; }
+.tb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-player.is-empty .tb-name { color: var(--off); }
+.tb-player.is-winner .tb-name { color: var(--win); font-weight: 800; }
+.tb-player.is-loser { opacity: 0.55; }
+.tb-player.is-me .tb-name { text-decoration: underline; text-decoration-color: var(--amber); text-underline-offset: 3px; }
+.tb-meta { margin: 4px 0 0; font-size: 0.8rem; color: var(--muted); }
+.tb-state { font-weight: 700; }
+@media (max-width: 600px) {
+  /* En el iPhone: una ronda por pantalla (y un trozo de la siguiente), deslizando de lado. */
+  .tb-rounds { grid-auto-columns: 80%; }
+}
+
+/* ---------- torneo: admin ---------- */
+.admin-tournament .field-inline { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.admin-tournament .input-num { width: 5.5rem; }
+.admin-tournament .legend { display: flex; flex-direction: column; gap: 0.35rem; }

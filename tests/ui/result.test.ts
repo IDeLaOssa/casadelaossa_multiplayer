@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   confetti: vi.fn(),
   cancelConfetti: vi.fn(),
   streak: vi.fn(),
+  advance: vi.fn(async (_t: string, _s: string) => {}),
 }))
 vi.mock('../../src/core/matches', () => ({
   watchMatch: (_id: string, cb: (m: unknown) => void) => {
@@ -29,6 +30,7 @@ vi.mock('../../src/core/users', async () => {
     },
   }
 })
+vi.mock('../../src/core/tournaments', () => ({ advanceByRace: h.advance }))
 vi.mock('../../src/ui/components/outgoing-challenge', () => ({ startChallengeFlow: h.flow }))
 vi.mock('../../src/ui/components/confetti', () => ({ launchConfetti: h.confetti }))
 vi.mock('../../src/ui/stats', () => ({ currentStreak: h.streak }))
@@ -97,6 +99,76 @@ describe('pantalla de resultado', () => {
     const delta = c.querySelector('.is-me .result-delta')!
     expect(delta.textContent).toBe('+18')
     expect(delta.classList.contains('is-up')).toBe(true)
+  })
+
+  it('carrera del torneo terminada: avanza el cruce una vez y muestra «Ver cuadro»', () => {
+    h.advance.mockClear()
+    const opts = { circuit: 'monaco', tournament: 't1', slot: 'r0-0' }
+    mount(applied('me', { game: 'racing', options: opts }))
+    h.match!(applied('me', { game: 'racing', options: opts }))
+    expect(h.advance).toHaveBeenCalledTimes(1)
+    expect(h.advance).toHaveBeenCalledWith('t1', 'r0-0')
+    const link = [...c.querySelectorAll('a')].find((a) => a.textContent === 'Ver cuadro')!
+    expect(link.hidden).toBe(false)
+    expect(link.getAttribute('href')).toBe('#/torneo/t1')
+  })
+
+  it('si avanzar el cruce falla, la pantalla sigue entera', async () => {
+    h.advance.mockReset().mockRejectedValue(new Error('red'))
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mount(applied('me', { game: 'racing', options: { circuit: 'monaco', tournament: 't1', slot: 'r0-0' } }))
+    await vi.waitFor(() => expect(err).toHaveBeenCalled())
+    expect(text(c)).toContain('¡Has ganado!')
+    err.mockRestore()
+  })
+
+  it('carrera del torneo aún en juego o partida normal: ni avance ni «Ver cuadro»', () => {
+    h.advance.mockClear()
+    mount(applied('me', { game: 'racing', status: 'active', reports: {}, options: { circuit: 'monaco', tournament: 't1', slot: 'r0-0' } }))
+    mount(applied('me', { game: 'racing', options: { circuit: 'monaco' } }))
+    expect(h.advance).not.toHaveBeenCalled()
+    expect([...c.querySelectorAll('a')].find((a) => a.textContent === 'Ver cuadro')?.hidden ?? true).toBe(true)
+  })
+
+  it('revancha de una carrera del torneo ya decidida: carrera normal en el mismo circuito', () => {
+    mount(applied('me', { game: 'racing', options: { circuit: 'monaco', tournament: 't1', slot: 'r0-0' } }))
+    c.querySelector<HTMLButtonElement>('.btn-primary')!.click()
+    expect(h.flow).toHaveBeenCalledWith(expect.objectContaining({ options: { circuit: 'monaco' } }))
+  })
+
+  it('revancha tras un empate en el torneo: vuelve a ser la carrera del cruce', () => {
+    const opts = { circuit: 'monaco', tournament: 't1', slot: 'r0-0' }
+    mount(applied('draw', { game: 'racing', options: opts }))
+    c.querySelector<HTMLButtonElement>('.btn-primary')!.click()
+    expect(h.flow).toHaveBeenCalledWith(expect.objectContaining({ options: opts }))
+  })
+
+  it('torneo con la carrera aún sin cerrar: sin «Revancha»; si acaba en empate, es la carrera del cruce', () => {
+    const opts = { circuit: 'monaco', tournament: 't1', slot: 'r0-0' }
+    const mine = { me: { winner: 'me', reason: 'normal' as const } }
+    mount(applied('me', { game: 'racing', status: 'active', reports: mine, options: opts }))
+    const rematch = c.querySelector<HTMLButtonElement>('.btn-primary')!
+    expect(rematch.hidden).toBe(true)
+    h.match!(applied('draw', { game: 'racing', options: opts }))
+    expect(rematch.hidden).toBe(false)
+    rematch.click()
+    expect(h.flow).toHaveBeenCalledWith(expect.objectContaining({ options: opts }))
+  })
+
+  it('torneo en disputa: el cruce no está decidido, sin «Revancha»; anulada, vuelve a ser del cruce', () => {
+    const opts = { circuit: 'monaco', tournament: 't1', slot: 'r0-0' }
+    mount(applied('me', { game: 'racing', status: 'disputed', options: opts }))
+    const rematch = c.querySelector<HTMLButtonElement>('.btn-primary')!
+    expect(rematch.hidden).toBe(true)
+    h.match!(applied('me', { game: 'racing', status: 'annulled', options: opts }))
+    expect(rematch.hidden).toBe(false)
+    rematch.click()
+    expect(h.flow).toHaveBeenCalledWith(expect.objectContaining({ options: opts }))
+  })
+
+  it('carrera normal con mi reporte y sin el del rival: «Revancha» a la vista', () => {
+    mount(applied('me', { game: 'racing', status: 'active', reports: { me: { winner: 'me', reason: 'normal' } }, options: { circuit: 'monaco' } }))
+    expect(c.querySelector<HTMLButtonElement>('.btn-primary')!.hidden).toBe(false)
   })
 
   it('botón Analizar partida: solo en ajedrez no activo en el que juego', () => {

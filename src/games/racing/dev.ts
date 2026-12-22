@@ -1,7 +1,7 @@
 /**
  * Banco de pruebas local (dev/racing.html): los dos coches a la vez, sin red.
  * Anfitrión: WASD y Espacio (freno de mano). Invitado: flechas e Intro (freno de mano).
- * `?circuito=monaco` (indianapolis, monaco, amorebieta, rovaniemi, random) elige el circuito.
+ * `?circuito=monaco` (indianapolis, monaco, amorebieta, rovaniemi, alonso, random) elige el circuito.
  *
  * Con `?partida`, solo se ve el juego del anfitrión dentro de una copia de la cabecera de la
  * app y de la pantalla de partida (mismas clases y CSS que src/ui/app.ts y screens/match.ts),

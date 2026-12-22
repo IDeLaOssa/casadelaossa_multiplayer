@@ -24,6 +24,12 @@ describe('parseRoute', () => {
     expect(parseRoute('#/rankings/chess')).toEqual({ name: 'rankings', params: { game: 'chess' } })
   })
 
+  it('torneo con id (sin id → menú)', () => {
+    expect(parseRoute('#/torneo/t1')).toEqual({ name: 'torneo', params: { id: 't1' } })
+    expect(parseRoute('#/torneo')).toEqual({ name: 'menu', params: {} })
+    expect(routeHash('torneo', { id: 't1' })).toBe('#/torneo/t1')
+  })
+
   it('rankings con parámetro opcional ausente', () => {
     expect(parseRoute('#/rankings')).toEqual({ name: 'rankings', params: {} })
   })

@@ -25,7 +25,7 @@ export type TrackDef = {
   patches?: { from: number; to: number; surface: Surface }[]
   /** Polígonos de muro anti-atajo. */
   obstacles?: Vec[][]
-  theme: 'oval' | 'city' | 'dirt' | 'snow'
+  theme: 'oval' | 'city' | 'dirt' | 'snow' | 'gp'
   /** Cómo se dibuja el coche (solo aspecto: la colisión es la misma). */
   car: CarStyle
 }

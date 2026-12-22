@@ -7,8 +7,8 @@ import { pointAt } from './track'
 import { CIRCUIT_IDS, TRACKS, type CircuitId } from './tracks'
 
 const ASPECT = 0.68
-const ROAD: Record<string, string> = { oval: '#9aa3ad', city: '#8c939c', dirt: '#b98a56', snow: '#dfe9f2' }
-const BG: Record<string, string> = { oval: '#3b5a3c', city: '#4b5058', dirt: '#6b4a2b', snow: '#8aa3b8' }
+const ROAD: Record<string, string> = { oval: '#9aa3ad', city: '#8c939c', dirt: '#b98a56', snow: '#dfe9f2', gp: '#3a3d44' }
+const BG: Record<string, string> = { oval: '#3b5a3c', city: '#4b5058', dirt: '#6b4a2b', snow: '#8aa3b8', gp: '#2e6b45' }
 /** Ancho (px del lienzo, que va al doble) del icono del coche. */
 const ICON_PX = 64
 /** Vuelta de la miniatura, en segundos. */
@@ -63,6 +63,11 @@ export function trackPreview(id: CircuitId | 'random', opts: { animate?: boolean
     ctx.beginPath()
     track.pts.forEach((p, i) => (i ? ctx.lineTo(X(p.x), Y(p.y)) : ctx.moveTo(X(p.x), Y(p.y))))
     ctx.closePath()
+    if (track.theme === 'gp') {
+      ctx.strokeStyle = '#f4f1e8'
+      ctx.lineWidth = Math.max(5, track.width * k) + 3
+      ctx.stroke()
+    }
     ctx.strokeStyle = ROAD[track.theme] ?? '#999'
     ctx.lineWidth = Math.max(5, track.width * k)
     ctx.stroke()
@@ -114,7 +119,7 @@ const choice = (id: CircuitId) => ({
   preview: (o?: { animate?: boolean; px?: number }) => trackPreview(id, { animate: true, ...o }),
 })
 
-/** Opción «Circuito» del reto a carreras: cuatro circuitos y «Al azar». */
+/** Opción «Circuito» del reto a carreras: todos los circuitos y «Al azar». */
 export const circuitOption: GameOption = {
   key: 'circuit',
   label: 'Circuito',

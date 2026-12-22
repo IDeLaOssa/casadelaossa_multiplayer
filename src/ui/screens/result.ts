@@ -11,10 +11,24 @@ import { h, type Cleanup } from '../dom'
 import { prefersReducedMotion } from '../motion'
 import { routeHash } from '../router'
 import { currentStreak } from '../stats'
+import { advanceByRace } from '../../core/tournaments'
+import { matchWinner } from '../tournament-view'
 
 const COUNT_MS = 1500
 
 export type ResultParams = { id: string; uid: string }
+
+/**
+ * Opciones de la revancha. En un cruce del torneo sigue siendo la carrera del cruce mientras
+ * esta no lo haya decidido (empate, anulada o sin resultado); si ya lo decidió, es una carrera
+ * normal en el mismo circuito (el cruce ya no admite retos).
+ */
+function rematchOptions(m: MatchDoc): Record<string, string> {
+  const winner = matchWinner(m)
+  if (!m.options?.tournament || winner === null || winner === 'draw') return m.options
+  const { tournament: _t, slot: _s, ...rest } = m.options
+  return rest
+}
 
 export function render(container: HTMLElement, params: ResultParams): Cleanup {
   const { id, uid } = params
@@ -36,8 +50,11 @@ export function render(container: HTMLElement, params: ResultParams): Cleanup {
   const rematch = h('button', { class: 'btn btn-primary', type: 'button', hidden: true }, 'Revancha')
   const ranking = h('a', { class: 'btn btn-ghost', href: routeHash('rankings'), hidden: true }, 'Ver clasificación')
   const analyze = h('a', { class: 'btn btn-ghost result-analyze', href: routeHash('analisis', { id }), hidden: true }, '🔍 Analizar partida')
+  const bracket = h('a', { class: 'btn btn-ghost result-bracket', href: '#/menu', hidden: true }, 'Ver cuadro')
+  /** El avance del cruce del torneo se pide una sola vez por pantalla. */
+  let advanceAsked = false
   const statsBox = h('div', { class: 'result-stats-wrap' })
-  const card = h('section', { class: 'result-card' }, title, streakBadge, sub, players, statsBox, h('div', { class: 'row-actions' }, rematch, analyze, ranking))
+  const card = h('section', { class: 'result-card' }, title, streakBadge, sub, players, statsBox, h('div', { class: 'row-actions' }, rematch, bracket, analyze, ranking))
   container.replaceChildren(h('main', { class: 'screen screen-result' }, card))
 
   // Estadísticas guardadas por la sesión al terminar; sin ellas (historial, otra pestaña) no hay tabla.
@@ -155,7 +172,28 @@ export function render(container: HTMLElement, params: ResultParams): Cleanup {
     ranking.href = routeHash('rankings', { game: m.game })
     ranking.hidden = false
     analyze.hidden = !(m.game === 'chess' && m.status !== 'active' && m.players.includes(uid))
-    rematch.hidden = m.status === 'active' && !myReport
+    // Con la carrera de un cruce aún sin cerrar (en juego o en disputa) las reglas no admiten
+    // otro reto del cruce: la revancha espera a que se sepa el resultado.
+    const slotOpen = !!m.options?.tournament && (m.status === 'active' || m.status === 'disputed')
+    rematch.hidden = slotOpen || (m.status === 'active' && !myReport)
+    paintTournament(m)
+  }
+
+  /** Carrera de un cruce del torneo: al terminar, hace avanzar al ganador (idempotente) y enlaza el cuadro. */
+  const paintTournament = (m: MatchDoc): void => {
+    const tid = m.options?.tournament
+    const sid = m.options?.slot
+    const done = m.status === 'finished' || m.status === 'applied'
+    bracket.hidden = !(tid && sid && done)
+    if (!tid || !sid || !done) return
+    bracket.href = routeHash('torneo', { id: tid })
+    if (advanceAsked) return
+    advanceAsked = true
+    try {
+      advanceByRace(tid, sid).catch((err) => console.error('resultado: no se pudo avanzar el cruce del torneo', err))
+    } catch (err) {
+      console.error('resultado: no se pudo avanzar el cruce del torneo', err)
+    }
   }
 
   rematch.addEventListener('click', () => {
@@ -163,7 +201,7 @@ export function render(container: HTMLElement, params: ResultParams): Cleanup {
     if (!m) return
     const oppUid = m.players[0] === uid ? m.players[1] : m.players[0]
     closeFlow?.()
-    closeFlow = startChallengeFlow({ me: uid, opponent: { uid: oppUid, name: name(oppUid) }, game: m.game, options: m.options, rematch: true })
+    closeFlow = startChallengeFlow({ me: uid, opponent: { uid: oppUid, name: name(oppUid) }, game: m.game, options: rematchOptions(m), rematch: true })
   })
 
   const unMatch = watchMatch(id, (m) => {
