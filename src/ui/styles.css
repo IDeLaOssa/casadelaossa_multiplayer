@@ -1799,6 +1799,9 @@ body:has(.ticker:not([hidden])) .toasts { bottom: calc(44px + 1rem); }
   .screen-menu:has(.menu-tournament:not([hidden])) .menu-grid { height: auto; }
   .screen-menu:has(.menu-tournament:not([hidden])) .tile-play { min-height: 300px; padding: 20px 24px; }
   .screen-menu:has(.menu-tournament:not([hidden])) .play-title { font-size: 56px; }
+  /* Sin hueco de sobra en la pestaña: iconos en una fila y separados del título (Anton baja de su caja). */
+  .screen-menu:has(.menu-tournament:not([hidden])) .play-icons { flex-wrap: nowrap; gap: 8px; padding-top: 16px; }
+  .screen-menu:has(.menu-tournament:not([hidden])) .play-icon { width: 40px; height: 40px; }
   .menu-tournament { margin: 0 0 0.75rem; }
   .tournament-card { gap: 6px 12px; padding: 10px 12px; }
   .tc-kicker { display: none; }
