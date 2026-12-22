@@ -115,6 +115,13 @@ describe('classifyMove: genial', () => {
     expect(classifyMove({ ...base, before: [{ uci: ['e2e4'], cp: -10 }, { uci: ['d2d4'], cp: -220 }] }).mark).toBe('great')
     expect(classifyMove({ ...base, before: [{ uci: ['e2e4'], cp: -190 }, { uci: ['d2d4'], cp: -199 }] }).mark).toBeNull()
   })
+  it('cambio de resultado exige 50 cp de diferencia: −190/−201 no; +210/+150 y −190/−240 sí', () => {
+    const base = { after: [{ uci: ['e7e5'], cp: 0 }], fenBefore: INICIO, played: 'e2e4' }
+    const marca = (a: number, b: number) => classifyMove({ ...base, before: [{ uci: ['e2e4'], cp: a }, { uci: ['d2d4'], cp: b }] }).mark
+    expect(marca(-190, -201)).toBeNull() // cruza el borde con 11 cp
+    expect(marca(-190, -240)).toBe('great') // 50 cp cruzando el borde
+    expect(marca(210, 150)).toBe('great')
+  })
   it('no es genial con una sola jugada legal', () => {
     const r = classifyMove({
       before: [{ uci: ['h1g2'], cp: 0 }, { uci: ['h1g1'], cp: -500 }],

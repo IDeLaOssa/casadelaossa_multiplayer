@@ -88,7 +88,7 @@ export function classifyMove(i: {
     segunda &&
     i.played === best &&
     new Chess(i.fenBefore).moves().length >= 2 &&
-    ((segunda.cp <= bestCp - 150 && segunda.cp < 300) || categoria(segunda.cp) < categoria(bestCp))
+    ((segunda.cp <= bestCp - 150 && segunda.cp < 300) || (categoria(segunda.cp) < categoria(bestCp) && segunda.cp <= bestCp - 50))
   ) {
     return r('great')
   }
