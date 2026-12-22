@@ -68,6 +68,13 @@ const slot = (sid: string, a: string | null, b: string | null, extra: Record<str
 }
 
 describe('textos del plazo', () => {
+  it('una ronda de 3 días recién empezada dice 3 días (con 1 h de margen, como las reglas)', () => {
+    expect(deadlineText(NOW + 3 * DAY, NOW)).toBe('quedan 3 días')
+    expect(deadlineText(NOW + 3 * DAY - 5_000, NOW)).toBe('quedan 3 días')
+    expect(deadlineText(NOW + 2 * DAY + 23 * HOUR, NOW)).toBe('quedan 3 días')
+    expect(deadlineText(NOW + 2 * DAY + HOUR, NOW)).toBe('quedan 2 días')
+  })
+
   it('días, un día, horas y vencido', () => {
     expect(deadlineText(NOW + 2 * DAY + HOUR, NOW)).toBe('quedan 2 días')
     expect(deadlineText(NOW + DAY + HOUR, NOW)).toBe('queda 1 día')
@@ -139,8 +146,8 @@ describe('tarjeta del torneo en el menú', () => {
 
   it('mi cruce con tiempo: texto exacto, «Retar» con las opciones del cruce y «Ver cuadro»', () => {
     h.open!(tour('running'))
-    h.slots.get('t1')!([slot('r0-0', 'me', 'beto'), slot('r0-1', 'ana', 'bea'), slot('r1-0', null, null), slot('r2-0', null, null)])
-    expect(text()).toContain('Copa de Navidad · Cuartos: te toca contra Beto · quedan 2 días')
+    h.slots.get('t1')!([slot('r0-0', 'me', 'beto', { deadline: ts(NOW + 3 * DAY - 5_000) }), slot('r0-1', 'ana', 'bea'), slot('r1-0', null, null), slot('r2-0', null, null)])
+    expect(text()).toContain('Copa de Navidad · Cuartos: te toca contra Beto · quedan 3 días')
     expect(button('Pasar por plazo')).toBeUndefined()
     button('Retar')!.click()
     expect(h.flow).toHaveBeenCalledWith(expect.objectContaining({

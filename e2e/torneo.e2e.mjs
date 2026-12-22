@@ -317,8 +317,8 @@ async function run(browser) {
   })
 
   await step('los otros dos ven «Semifinal: te toca contra …» (capturas del menú)', async () => {
-    await expectText(bea.page, CARD, /Semifinal: te toca contra carla · quedan 2 días/)
-    await expectText(carla.page, CARD, /Semifinal: te toca contra bea · quedan 2 días/)
+    await expectText(bea.page, CARD, /Semifinal: te toca contra carla · quedan 3 días/)
+    await expectText(carla.page, CARD, /Semifinal: te toca contra bea · quedan 3 días/)
     await bea.page.locator(CARD).getByRole('button', { name: 'Retar' }).waitFor()
     await carla.page.locator(CARD).getByRole('button', { name: 'Retar' }).waitFor()
     // Móvil: los iconos no pisan «¡A jugar!!» y «Elegir juego» queda por encima del rótulo (44 px).
@@ -362,7 +362,7 @@ async function run(browser) {
 
   await step('la ganadora aparece en la final del cuadro sin intervención', async () => {
     // Beto sigue mirando el cuadro desde antes de la carrera.
-    await expectText(beto.page, slot('r1-0'), /betobeaGP Fernando Alonso · quedan 2 días/, 30_000)
+    await expectText(beto.page, slot('r1-0'), /betobeaGP Fernando Alonso · quedan 3 días/, 30_000)
     await expectText(beto.page, slot('r0-1'), /bea.*carla.*· carrera/)
     const s = await readDoc(`tournaments/${tid}/slots/r0-1`)
     if (s.how !== 'race') throw new Error('how del cruce: ' + s.how)

@@ -12,7 +12,9 @@ export function deadlineText(deadlineMs: number, now: number = Date.now()): stri
   const left = deadlineMs - now
   if (left <= 0) return 'plazo vencido'
   if (left >= DAY_MS) {
-    const days = Math.floor(left / DAY_MS)
+    // Con 1 h de margen de reloj, la misma que admiten las reglas: una ronda de 3 días
+    // recién empezada dice 3, no 2.
+    const days = Math.floor((left + HOUR_MS) / DAY_MS)
     return days === 1 ? 'queda 1 día' : `quedan ${days} días`
   }
   return `quedan ${Math.ceil(left / HOUR_MS)} h`

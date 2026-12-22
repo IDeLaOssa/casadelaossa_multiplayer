@@ -49,7 +49,7 @@ const tour = (status: string, extra: Record<string, unknown> = {}) => ({
 type S = { id: string; round: number; index: number; a: string | null; b: string | null; circuit: string; winner: string | null; how: string | null; deadline: unknown; matchId: null }
 const slot = (round: number, index: number, a: string | null, b: string | null, extra: Partial<S> = {}): S => ({
   id: `r${round}-${index}`, round, index, a, b, circuit: round === 3 ? 'alonso' : 'monaco', winner: null, how: null,
-  deadline: a && b ? ts(NOW + 2 * DAY + 1000) : null, matchId: null, ...extra,
+  deadline: a && b ? ts(NOW + 3 * DAY - 5_000) : null, matchId: null, ...extra,
 })
 
 /** 10 inscritos en 16 plazas: las 6 mejores cabezas, exentas. */
@@ -118,7 +118,7 @@ describe('pantalla del cuadro', () => {
     expect(first[0]!.textContent).toContain('exento')
     expect(first[1]!.textContent).toContain('Iker')
     expect(first[1]!.textContent).toContain('Nora')
-    expect(first[1]!.textContent).toContain('quedan 2 días')
+    expect(first[1]!.textContent).toContain('quedan 3 días')
     expect(first[1]!.textContent).toContain('Mónaco')
     expect(cols[3]!.textContent).toContain('GP Fernando Alonso')
     const mine = [...c.querySelectorAll('.tb-slot.is-mine')].map((e) => (e as HTMLElement).dataset.slot)
