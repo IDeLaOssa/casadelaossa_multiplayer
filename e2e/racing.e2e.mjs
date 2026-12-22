@@ -193,7 +193,7 @@ async function newPlayer(browser, opts, email) {
 
 /**
  * A (desde el menú) reta a B a las carreras con el circuito «Indianápolis»; B acepta. Comprueba las
- * 5 tarjetas y el nombre en el aviso de B. Devuelve el id de la partida.
+ * 6 tarjetas y el nombre en el aviso de B. Devuelve el id de la partida.
  */
 async function startMatch(a, b, { track = 'Indianápolis', vsShot = null } = {}) {
   await go(a, '#/menu')
@@ -205,7 +205,7 @@ async function startMatch(a, b, { track = 'Indianápolis', vsShot = null } = {})
   const cards = form.locator('.option-cards .option-card')
   await cards.first().waitFor()
   const n = await cards.count()
-  if (n !== 5) throw new Error(`se esperaban 5 tarjetas de circuito y hay ${n}`)
+  if (n !== 6) throw new Error(`se esperaban 6 tarjetas de circuito y hay ${n}`)
   await cards.filter({ hasText: track }).click()
   await form.getByRole('button', { name: 'Enviar reto' }).click()
   await a.locator('.challenge-modal .waiting').waitFor()
@@ -466,7 +466,7 @@ async function run(browser) {
     for (const p of [a, b]) await setFlags(p, { 'rc-laps': '1', 'net-force-relay': null })
   })
 
-  await step('Por WebRTC: 5 tarjetas, aviso «Indianápolis», p2p, cuenta atrás, A conduce y gana; ELO y partida finished', async () => {
+  await step('Por WebRTC: 6 tarjetas, aviso «Indianápolis», p2p, cuenta atrás, A conduce y gana; ELO y partida finished', async () => {
     const r = await playRace(a, b, 'p2p', true)
     console.log(`     partida ${r.id}: ${r.status}, tiempo de A ${r.raceMs} ms, bot ${(r.driveMs / 1000).toFixed(0)} s`)
   })
