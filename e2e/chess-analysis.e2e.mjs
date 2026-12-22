@@ -224,10 +224,12 @@ async function run(browser) {
   await step('Ana reta a Beto al ajedrez eligiendo «Bala 1+1»; el aviso lo muestra', async () => {
     await signIn(b, BEA)
     await signIn(a, ANA)
-    // El ritmo solo se elige en el flujo genérico de reto (Retar del menú); Juegos y Amigos retan con el ritmo por defecto.
-    await a.locator('.mf-retar').first().waitFor()
+    // Desde Juegos → Ajedrez → JUGAR → Retar a beto: el formulario trae el juego fijo y el ritmo.
+    await go(a, '#/juegos/chess')
+    await a.locator('.jc-card .jc-name', { hasText: 'Ajedrez' }).waitFor()
+    await a.locator('.jc-play:not([disabled])').click()
     await a.getByRole('button', { name: 'Retar a beto' }).click()
-    await a.locator('.game-choice', { hasText: 'Ajedrez' }).click()
+    if ((await a.locator('input[name=challenge-game]').count()) !== 0) throw new Error('el formulario no debería listar juegos')
     const select = a.locator('select[name=time]')
     await select.waitFor()
     const labels = await select.locator('option').allInnerTexts()
@@ -314,7 +316,6 @@ async function run(browser) {
   })
 
   await ctxA.close()
-  await ctxB.close()
 
   const mA = await browser.newContext(IPHONE)
   const pa = await mA.newPage()
@@ -327,10 +328,30 @@ async function run(browser) {
     await nf6.click()
     await pa.locator('.an-best-arrow').waitFor({ state: 'attached' })
     await shot(pa, 'movil-analisis-nf6', { mobile: true, settle: 800 })
+    const cap = await text(pa, '.an-caption')
+    if (!/^3… Nf6 \?\? · Mejor: g6$/.test(cap)) throw new Error('pie de jugada: ' + cap)
+    // Lista emparejada: cada fila tiene número, blancas y negras (la última puede tener solo blancas).
+    const filas = await pa.locator('li.an-row').evaluateAll((rows) => rows.map((r) => r.querySelectorAll('.an-move').length))
+    if (!filas.length || filas.slice(0, -1).some((n) => n !== 2)) throw new Error('filas no emparejadas: ' + filas.join(','))
+    await shot(pa, 'analisis-final', { mobile: true, settle: 300 })
     await pa.locator('.an-moves').scrollIntoViewIfNeeded()
     await shot(pa, 'movil-analisis-lista', { mobile: true, settle: 300 })
     if (overflows.length) throw new Error('desbordes:\n  ' + overflows.join('\n  '))
+    // Recargar en #/analisis/<id> no devuelve al menú.
+    await pa.reload()
+    await pa.locator('.an-move').first().waitFor({ timeout: 90_000 })
   })
+
+  await step('iPhone 13: reto desde Juegos → Ajedrez con el ritmo (juego fijo)', async () => {
+    await go(pa, '#/juegos/chess')
+    await pa.locator('.jc-card .jc-name', { hasText: 'Ajedrez' }).waitFor()
+    await pa.locator('.jc-play:not([disabled])').click()
+    await pa.getByRole('button', { name: 'Retar a beto' }).click()
+    await pa.locator('select[name=time]').waitFor()
+    await shot(pa, 'reto-desde-juegos', { mobile: true, settle: 400 })
+    await pa.getByRole('button', { name: 'Cancelar' }).click()
+  })
+  await ctxB.close()
   await mA.close()
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createEngine } from '../../../../src/games/chess/analysis/engine'
+import { createEngine, movetimeFor } from '../../../../src/games/chess/analysis/engine'
 
 /** Worker falso: contesta solo a `uci` e `isready`; el resto lo emite el test. */
 class FakeWorker {
@@ -114,5 +114,43 @@ describe('createEngine', () => {
     w.onerror?.({ message: 'no se pudo cargar' } as ErrorEvent)
     await expect(p).rejects.toThrow()
     expect(w.terminated).toBe(true)
+  })
+
+  it('si la búsqueda se corta a medias, usa solo las líneas de la mayor profundidad que tiene las dos', async () => {
+    const { w, engine } = nuevo()
+    const p = engine.analyse(FEN)
+    await vi.waitFor(() => expect(w.gos()).toBe(1))
+    w.emit(
+      'info depth 8 multipv 1 score cp 30 pv e2e4',
+      'info depth 8 multipv 2 score cp 20 pv d2d4',
+      'info depth 9 multipv 1 score cp 80 pv g1f3',
+    )
+    w.emit('bestmove g1f3')
+    expect(await p).toEqual([
+      { uci: ['e2e4'], cp: 30 },
+      { uci: ['d2d4'], cp: 20 },
+    ])
+  })
+
+  it('si ninguna profundidad tiene las dos líneas, usa lo más profundo de cada una', async () => {
+    const { w, engine } = nuevo()
+    const p = engine.analyse(FEN)
+    await vi.waitFor(() => expect(w.gos()).toBe(1))
+    w.emit('info depth 5 multipv 1 score cp 30 pv e2e4', 'info depth 4 multipv 2 score cp 20 pv d2d4', 'bestmove e2e4')
+    expect(await p).toEqual([
+      { uci: ['e2e4'], cp: 30 },
+      { uci: ['d2d4'], cp: 20 },
+    ])
+  })
+
+  it('movetime se reduce en partidas largas, con suelo de 100 ms', async () => {
+    expect(movetimeFor(41)).toBe(300)
+    expect(movetimeFor(80)).toBe(300)
+    expect(movetimeFor(121)).toBe(198)
+    expect(movetimeFor(400)).toBe(100)
+    const { w, engine } = nuevo()
+    void engine.analyse(FEN, 121)
+    await vi.waitFor(() => expect(w.gos()).toBe(1))
+    expect(w.sent).toContain('go movetime 198')
   })
 })

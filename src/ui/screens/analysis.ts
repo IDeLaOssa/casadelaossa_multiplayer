@@ -56,12 +56,14 @@ export function mountAnalysis(container: HTMLElement, p: AnalysisParams): { dest
   const prev = h('button', { class: 'btn btn-small', type: 'button', 'aria-label': 'Jugada anterior' }, '◀')
   const next = h('button', { class: 'btn btn-small', type: 'button', 'aria-label': 'Jugada siguiente' }, '▶')
   const nav = h('div', { class: 'an-nav', hidden: true }, prev, next)
+  // Una línea con la jugada actual, para verla sin bajar a la lista (móvil).
+  const caption = h('p', { class: 'an-caption', 'aria-live': 'polite' })
   const root = h(
     'main',
     { class: 'screen screen-analysis chess-root' },
     head,
     status,
-    h('div', { class: 'an-layout' }, h('div', { class: 'an-board-wrap' }, evalBar, boardSlot), h('div', { class: 'an-side' }, nav, list)),
+    h('div', { class: 'an-layout' }, h('div', { class: 'an-board-wrap' }, evalBar, boardSlot), h('div', { class: 'an-side' }, nav, caption, list)),
   )
   container.replaceChildren(root)
 
@@ -102,11 +104,26 @@ export function mountAnalysis(container: HTMLElement, p: AnalysisParams): { dest
     arrow!.set(mostrar ? [{ kind: 'arrow', from: m!.best.slice(0, 2) as Square, to: m!.best.slice(2, 4) as Square }] : [])
     // Barra de ventaja: altura = % de victoria de las blancas (50 % en la posición inicial).
     evalFill.style.height = `${m ? winPct(m.evalAfter) : 50}%`
-    ;[...list.children].forEach((li, i) => {
-      li.querySelector('.an-move')?.classList.toggle('is-current', i === pos - 1)
-    })
+    for (const b of list.querySelectorAll<HTMLElement>('.an-move')) b.classList.toggle('is-current', Number(b.dataset.i) === pos - 1)
+    caption.textContent = m ? captionOf(m, pos - 1) : ''
     prev.disabled = pos === 0
     next.disabled = pos >= moves.length
+  }
+
+  /** «3… Nf6 ?? · Mejor: g6»: la mejor solo si no fue la jugada. */
+  const captionOf = (m: AnalyzedMove, i: number): string => {
+    const n = Math.floor(i / 2) + 1
+    const sym = m.mark ? ` ${SIMBOLO[m.mark][0]}` : ''
+    let txt = `${n}${m.color === 'white' ? '.' : '…'} ${m.san}${sym}`
+    if (m.best.length >= 4 && m.best !== m.uci) {
+      try {
+        const mejor = new Chess(m.fenBefore).move({ from: m.best.slice(0, 2), to: m.best.slice(2, 4), promotion: m.best[4] })
+        txt += ` · Mejor: ${mejor.san}`
+      } catch {
+        // la mejor no es legal en esta posición: no se muestra
+      }
+    }
+    return txt
   }
 
   let winPct: (cp: number) => number = () => 50
@@ -183,28 +200,37 @@ export function mountAnalysis(container: HTMLElement, p: AnalysisParams): { dest
       if (destroyed) return
       winPct = winPercent
       engine = createEngine()
-      const r = await analyzeGame(
-        state.sans,
-        engine,
-        (done, total) => {
-          if (!destroyed) status.textContent = `Analizando… ${done}/${total}`
-        },
-        abort.signal,
-      )
-      engine.destroy() // ya no hace falta; destroy() de la pantalla vuelve a llamarlo sin efecto
+      let r: Awaited<ReturnType<typeof analyzeGame>>
+      try {
+        r = await analyzeGame(
+          state.sans,
+          engine,
+          (done, total) => {
+            if (!destroyed) status.textContent = `Analizando… ${done}/${total}`
+          },
+          abort.signal,
+        )
+      } finally {
+        engine.destroy() // ya no hace falta (ni tras un fallo); destroy() es idempotente
+      }
       if (destroyed) return
       moves = r.moves
       for (const c of ['white', 'black'] as const) {
         resumen[c] = summaryText(moves.filter((x) => x.color === c).map((x) => x.mark), r.accuracy[c])
       }
-      list.replaceChildren(
-        ...moves.map((mv, i) => {
-          const sym = mv.mark ? SIMBOLO[mv.mark] : null
-          const b = h('button', { class: 'an-move', type: 'button' }, mv.san, sym ? h('span', { class: 'an-mark', style: `color:${sym[1]}` }, sym[0]) : null)
-          b.addEventListener('click', () => go(i + 1))
-          return h('li', { class: 'an-item' }, h('span', { class: 'an-num' }, mv.color === 'white' ? `${Math.floor(i / 2) + 1}.` : ''), b)
-        }),
-      )
+      const celda = (mv: AnalyzedMove | undefined, i: number): HTMLElement => {
+        if (!mv) return h('span', { class: 'an-empty' })
+        const sym = mv.mark ? SIMBOLO[mv.mark] : null
+        const b = h('button', { class: 'an-move', type: 'button', 'data-i': String(i) }, mv.san, sym ? h('span', { class: 'an-mark', style: `color:${sym[1]}` }, sym[0]) : null)
+        b.addEventListener('click', () => go(i + 1))
+        return b
+      }
+      // Una fila por número de jugada: número | blancas | negras.
+      const filas: HTMLElement[] = []
+      for (let i = 0; i < moves.length; i += 2) {
+        filas.push(h('li', { class: 'an-row' }, h('span', { class: 'an-num' }, `${i / 2 + 1}.`), celda(moves[i], i), celda(moves[i + 1], i + 1)))
+      }
+      list.replaceChildren(...filas)
       status.textContent = ''
       status.hidden = true
       nav.hidden = false

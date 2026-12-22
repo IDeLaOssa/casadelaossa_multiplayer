@@ -406,6 +406,7 @@ export const chessModule: GameModule = {
     key: 'time',
     label: 'Ritmo',
     display: 'select',
+    summary: true,
     choices: TIME_CONTROLS.map((t) => ({ value: t.id, label: t.label })),
   }],
   mount: mountChess,

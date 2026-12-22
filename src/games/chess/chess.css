@@ -277,12 +277,12 @@
 .an-eval { position: relative; background: #2b2b2b; border-radius: 4px; overflow: hidden; }
 .an-eval-fill { position: absolute; left: 0; right: 0; bottom: 0; background: #f3f0e8; transition: height 0.25s ease; }
 .an-nav { display: flex; gap: 8px; justify-content: center; margin-bottom: 8px; }
-.an-moves { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 4px; padding: 3px; max-height: 40vh; overflow-y: auto; }
+.an-moves { list-style: none; margin: 0; padding: 3px; display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; }
+.an-row { display: grid; grid-template-columns: 3ch minmax(0, 1fr) minmax(0, 1fr); gap: 4px; align-items: center; }
+.an-caption { margin: 0 0 8px; min-height: 1.3em; text-align: center; font-weight: 700; font-size: 0.95rem; }
 .an-move { width: 100%; min-height: 40px; display: flex; justify-content: space-between; align-items: center; gap: 4px; padding: 6px 8px; border: 0; border-radius: 6px; background: #ffffff10; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
 .an-move.is-current { background: #ffffff30; outline: 2px solid #fff; }
 .an-mark { font-weight: 900; }
 
 .an-eval.is-flipped .an-eval-fill { top: 0; bottom: auto; }
-.an-item { display: flex; align-items: center; gap: 4px; }
-.an-num { flex: none; width: 2.2ch; text-align: right; font-size: 0.8rem; opacity: 0.7; }
-.an-item .an-move { flex: 1; }
+.an-num { text-align: right; font-size: 0.8rem; opacity: 0.7; }

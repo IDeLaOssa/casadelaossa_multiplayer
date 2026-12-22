@@ -77,7 +77,7 @@ export async function analyzeGame(
   const total = fens.length
   const lineas: PvLine[][] = []
   for (let i = 0; i < total; i++) {
-    lineas.push(finales[i] ?? (await conAbort(engine.analyse(fens[i]!), signal)))
+    lineas.push(finales[i] ?? (await conAbort(engine.analyse(fens[i]!, total), signal)))
     if (signal?.aborted) throw abortError()
     onProgress?.(i + 1, total)
   }

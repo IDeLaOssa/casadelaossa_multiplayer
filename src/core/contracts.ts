@@ -39,6 +39,8 @@ export type GameOption = {
   choices: GameOptionChoice[]
   /** `cards`: fila de tarjetas con miniatura en vez de desplegable. */
   display?: 'select' | 'cards'
+  /** Se resume en avisos y VS (p. ej. el ritmo del ajedrez); las de tarjetas ya se enseñan. */
+  summary?: boolean
 }
 
 /** Estadísticas de la partida desde mi perspectiva (valores ya formateados). Solo locales. */

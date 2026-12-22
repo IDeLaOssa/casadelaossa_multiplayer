@@ -201,6 +201,8 @@ async function challengeFromGames(page, rival) {
   await page.locator('.jc-card .jc-name', { hasText: 'Ajedrez' }).waitFor()
   await page.locator('.jc-play:not([disabled])').click()
   await page.getByRole('button', { name: `Retar a ${rival}` }).click()
+  // El ajedrez pregunta el ritmo: se deja el de siempre (5+3).
+  await page.getByRole('button', { name: 'Enviar reto' }).click()
   await page.locator('.challenge-modal .waiting').waitFor()
 }
 

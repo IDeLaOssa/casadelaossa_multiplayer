@@ -52,6 +52,9 @@ function esSacrificio(fenBefore: string, played: string, linea: string[]): boole
   return balance(chess.fen(), lado) <= antes - 2
 }
 
+/** Resultado esperado según los cp del que mueve: 1 gana (≥ +200), 0 tablas, −1 pierde (≤ −200). */
+const categoria = (cp: number): number => (cp >= 200 ? 1 : cp <= -200 ? -1 : 0)
+
 export function classifyMove(i: {
   before: PvLine[]
   after: PvLine[]
@@ -79,12 +82,13 @@ export function classifyMove(i: {
   if (playedCp >= -50 && bestCp < 500 && esSacrificio(i.fenBefore, i.played, i.after[0]?.uci ?? [])) {
     return r('brilliant')
   }
+  // Genial: solo si se jugó la mejor y la segunda es claramente peor o cambia el resultado esperado.
   const segunda = i.before[1]
   if (
     segunda &&
+    i.played === best &&
     new Chess(i.fenBefore).moves().length >= 2 &&
-    segunda.cp <= bestCp - 150 &&
-    segunda.cp < 300
+    ((segunda.cp <= bestCp - 150 && segunda.cp < 300) || categoria(segunda.cp) < categoria(bestCp))
   ) {
     return r('great')
   }

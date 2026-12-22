@@ -45,6 +45,10 @@ describe('opción del módulo', () => {
     expect(shownChoice('chess', { time: '1+1' })?.label).toBe('Bala 1+1')
     expect(shownChoice('chess', undefined)?.label).toBe('5+3 · el de siempre')
   })
+  it('solo la opción con summary se resume: el portero del fútbol sala no sale suelto', () => {
+    expect(chessModule.options![0]!.summary).toBe(true)
+    expect(shownChoice('futsal', { keeper: 'easy' })).toBeNull()
+  })
 })
 
 describe('montaje', () => {

@@ -49,7 +49,7 @@ function mountAnalysisLazy(c: HTMLElement, p: { matchId: string; uid: string }):
 type Ready = Extract<SessionState, { status: 'ready' }>
 
 /** Rutas que se conservan al recargar (si no hay partida activa a la que volver). */
-const KEEP_ON_BOOT: ReadonlySet<Route['name']> = new Set(['menu', 'juegos', 'amigos', 'result', 'rankings', 'profile', 'admin'])
+const KEEP_ON_BOOT: ReadonlySet<Route['name']> = new Set(['menu', 'juegos', 'amigos', 'result', 'rankings', 'profile', 'admin', 'analisis'])
 
 /**
  * Arranca la web: escucha la sesión, monta el marco (cabecera con el usuario)

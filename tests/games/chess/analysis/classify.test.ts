@@ -83,6 +83,38 @@ describe('classifyMove: genial', () => {
     })
     expect(r.mark).toBeNull()
   })
+  it('no es genial si se jugó otra jugada casi tan buena que no era la mejor', () => {
+    const r = classifyMove({
+      before: [{ uci: ['d2d4'], cp: 100 }, { uci: ['b1c3'], cp: 95 }, { uci: ['e2e4'], cp: -300 }],
+      after: [{ uci: ['e7e5'], cp: -95 }],
+      fenBefore: INICIO,
+      played: 'b1c3',
+    })
+    expect(r.mark).toBeNull()
+  })
+  it('cambia el resultado esperado: la mejor gana (+210) y la segunda solo tablas (+150)', () => {
+    const r = classifyMove({
+      before: [{ uci: ['e2e4'], cp: 210 }, { uci: ['d2d4'], cp: 150 }],
+      after: [{ uci: ['e7e5'], cp: -210 }],
+      fenBefore: INICIO,
+      played: 'e2e4',
+    })
+    expect(r.mark).toBe('great')
+  })
+  it('mismo resultado esperado y poca diferencia → sin marca (tablas +50 / −90)', () => {
+    const r = classifyMove({
+      before: [{ uci: ['e2e4'], cp: 50 }, { uci: ['d2d4'], cp: -90 }],
+      after: [{ uci: ['e7e5'], cp: -50 }],
+      fenBefore: INICIO,
+      played: 'e2e4',
+    })
+    expect(r.mark).toBeNull()
+  })
+  it('tablas → pierde es genial (−10 / −220); sin cambio de resultado ni diferencia no (−190 / −199)', () => {
+    const base = { after: [{ uci: ['e7e5'], cp: 10 }], fenBefore: INICIO, played: 'e2e4' }
+    expect(classifyMove({ ...base, before: [{ uci: ['e2e4'], cp: -10 }, { uci: ['d2d4'], cp: -220 }] }).mark).toBe('great')
+    expect(classifyMove({ ...base, before: [{ uci: ['e2e4'], cp: -190 }, { uci: ['d2d4'], cp: -199 }] }).mark).toBeNull()
+  })
   it('no es genial con una sola jugada legal', () => {
     const r = classifyMove({
       before: [{ uci: ['h1g2'], cp: 0 }, { uci: ['h1g1'], cp: -500 }],
