@@ -270,7 +270,8 @@ service cloud.firestore {
 
     // Reto de un cruce del torneo: opciones exactas { circuit, tournament,
     // slot }, de carreras, con el torneo en marcha, el cruce pendiente y con
-    // sus dos jugadores, el circuito del cruce y retador y retado = {a, b}.
+    // sus dos jugadores, sin partida anotada en curso o ya ganada, el circuito
+    // del cruce y retador y retado = {a, b}.
     function validTournamentChallenge(d) {
       let o = d.options;
       let s = get(slotPath(o.tournament, o.slot)).data;
@@ -282,6 +283,7 @@ service cloud.firestore {
         && s.winner == null
         && s.a != null
         && s.b != null
+        && (s.matchId == null || replayable(get(matchPath(s.matchId)).data))
         && o.circuit == s.circuit
         && [d.from, d.to].toSet() == [s.a, s.b].toSet();
     }

@@ -272,9 +272,14 @@ describe('retos del cruce', () => {
 
   it('con la partida anotada ya ganada no se puede anotar otra', async () => {
     const tid = await drawn([ana, beto, bea, dani]);
-    await race(tid, 'r0-0', dani, ana, dani.uid);
-    const cid = await sendChallenge(ana.uid, 'racing', tournamentChallengeOptions(tid, await slotOf(tid, 'r0-0')), dani.fb);
-    await expect(acceptChallenge(cid, ana.fb)).rejects.toThrow();
+    // Mientras la anotada está en curso, el reto ni se envía.
+    const opts = tournamentChallengeOptions(tid, await slotOf(tid, 'r0-0'));
+    const m1 = await tourMatch(tid, 'r0-0', dani, ana);
+    await expect(sendChallenge(ana.uid, 'racing', opts, dani.fb)).rejects.toMatchObject(denied);
+    await reportResult(m1, { winner: dani.uid, reason: 'normal' }, dani.fb);
+    await reportResult(m1, { winner: dani.uid, reason: 'normal' }, ana.fb);
+    // Ya ganada (sin avanzar todavía): tampoco.
+    await expect(sendChallenge(ana.uid, 'racing', opts, dani.fb)).rejects.toMatchObject(denied);
     expect((await slotOf(tid, 'r0-0')).winner).toBeNull();
   });
 });
@@ -335,6 +340,20 @@ describe('avance por carrera', () => {
     const started = f.startedAt!.toMillis();
     await advanceByRace(tid, 'r0-1', bea.fb);
     expect((await slotOf(tid, 'r1-0')).startedAt!.toMillis()).toBe(started);
+  });
+
+  it('dos cruces hermanos avanzados a la vez: los dos quedan decididos y el siguiente completo', async () => {
+    const tid = await drawn([ana, beto, bea, dani]);
+    await race(tid, 'r0-0', dani, ana, ana.uid);
+    await race(tid, 'r0-1', beto, bea, bea.uid);
+    const results = await Promise.allSettled([advanceByRace(tid, 'r0-0', ana.fb), advanceByRace(tid, 'r0-1', beto.fb)]);
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+    expect((await slotOf(tid, 'r0-0')).winner).toBe(ana.uid);
+    expect((await slotOf(tid, 'r0-1')).winner).toBe(bea.uid);
+    const f = await slotOf(tid, 'r1-0');
+    expect([f.a, f.b]).toEqual([ana.uid, bea.uid]);
+    expect(f.startedAt).not.toBeNull();
+    expect(f.deadline).not.toBeNull();
   });
 
   it('partida anotada de otro cruce, de otro circuito, fuera del torneo o en disputa → rechazado', async () => {

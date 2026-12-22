@@ -178,26 +178,39 @@ type Decide = (s: SlotDoc, t: TournamentDoc, tx: Transaction) => Promise<{ winne
  * transacción. Idempotente: si el cruce ya tiene ganador no hace nada. Si
  * otro cliente lo decidió a la vez, el commit perdedor llega con datos viejos
  * y las reglas lo rechazan antes de que el SDK reintente: si al releer ya hay
- * ganador, es éxito.
+ * ganador, es éxito. Si el rechazo vino de un cruce hermano que colocó a su
+ * ganador en el mismo cruce siguiente, se reintenta con datos frescos.
  */
 async function decide(tid: string, sid: string, fb: FirebaseHandles, pick: Decide): Promise<void> {
   const sref = slotRef(fb, tid, sid)
-  try {
-    await runTransaction(fb.db, async (tx) => {
-      const s = (await tx.get(sref)).data() as SlotDoc | undefined
-      if (!s) throw new Error('slot-not-found')
-      if (s.winner !== null) return
-      const t = (await tx.get(tournamentRef(fb, tid))).data() as TournamentDoc | undefined
-      if (!t) throw new Error('tournament-not-found')
-      if (t.status !== 'running') throw new Error('tournament-not-running')
-      const choice = await pick(s, t, tx)
-      if (!choice) return
-      await writeDecision(tx, fb, tid, t, sid, choice.winner, choice.how, s)
-    })
-  } catch (err) {
-    if (isDenied(err) && ((await getDoc(sref)).data() as SlotDoc | undefined)?.winner) return
-    throw err
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await decideOnce(tid, sid, fb, pick)
+      return
+    } catch (err) {
+      if (!isDenied(err)) throw err
+      // Ya lo decidió otro: éxito (idempotente).
+      if (((await getDoc(sref)).data() as SlotDoc | undefined)?.winner) return
+      // Un cruce hermano escribió a la vez en el mismo cruce siguiente: se
+      // reintenta con datos frescos (hasta 3 intentos en total).
+      if (attempt >= 3) throw err
+    }
   }
+}
+
+async function decideOnce(tid: string, sid: string, fb: FirebaseHandles, pick: Decide): Promise<void> {
+  const sref = slotRef(fb, tid, sid)
+  await runTransaction(fb.db, async (tx) => {
+    const s = (await tx.get(sref)).data() as SlotDoc | undefined
+    if (!s) throw new Error('slot-not-found')
+    if (s.winner !== null) return
+    const t = (await tx.get(tournamentRef(fb, tid))).data() as TournamentDoc | undefined
+    if (!t) throw new Error('tournament-not-found')
+    if (t.status !== 'running') throw new Error('tournament-not-running')
+    const choice = await pick(s, t, tx)
+    if (!choice) return
+    await writeDecision(tx, fb, tid, t, sid, choice.winner, choice.how, s)
+  })
 }
 
 /** Ganador de una partida terminada: el de los reportes o la resolución del admin ('draw' si empate). */
