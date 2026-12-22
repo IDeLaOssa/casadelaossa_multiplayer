@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { newCar, stepCar } from '../../../src/games/racing/car'
 import { MAX_SPEED, OFF_MAX_SPEED } from '../../../src/games/racing/config'
 import { type Track, type Vec, gridSlot, pointAt, project, surfaceAt } from '../../../src/games/racing/track'
 import { CIRCUIT_IDS, TRACKS, resolveCircuit, trackById } from '../../../src/games/racing/tracks'
@@ -32,14 +33,18 @@ for (const id of CIRCUIT_IDS) {
   describe(`circuito ${id}`, () => {
     it('la línea central es cerrada y sin autointersecciones', () => {
       expect(t.length).toBeGreaterThan(3000)
-      expect(t.length).toBeLessThan(9000)
+      // El GP Fernando Alonso es el circuito largo.
+      expect(t.length).toBeLessThan(id === 'alonso' ? 16000 : 9000)
       const n = t.pts.length
+      // Un solo expect al final: en el circuito largo son más de un millón de pares.
+      const hits: [number, number][] = []
       for (let i = 0; i < n; i++) {
         for (let j = i + 2; j < n; j++) {
           if (i === 0 && j === n - 1) continue
-          expect(segHit(t.pts[i]!, t.pts[(i + 1) % n]!, t.pts[j]!, t.pts[(j + 1) % n]!)).toBe(false)
+          if (segHit(t.pts[i]!, t.pts[(i + 1) % n]!, t.pts[j]!, t.pts[(j + 1) % n]!)) hits.push([i, j])
         }
       }
+      expect(hits).toEqual([])
       // Cabe en unos pocos miles de unidades.
       expect(t.bounds.x1 - t.bounds.x0).toBeLessThan(5000)
       expect(t.bounds.y1 - t.bounds.y0).toBeLessThan(5000)
@@ -93,8 +98,9 @@ for (const id of CIRCUIT_IDS) {
 
     it('project da d≈0 en la línea central y |d|≈width/2 en el borde', () => {
       let hint: number | undefined
-      for (let k = 0; k < 100; k++) {
-        const sIn = (t.length * k) / 100 + 3
+      // Pasos de menos de 90 u: project() con pista previa solo busca cerca.
+      for (let k = 0; k < 200; k++) {
+        const sIn = (t.length * k) / 200 + 3
         const p = pointAt(t, sIn)
         const r = project(t, p, hint)
         hint = r.i
@@ -129,6 +135,69 @@ describe('rovaniemi: hielo', () => {
   })
 })
 
+describe('GP Fernando Alonso', () => {
+  it('datos: nombre, coche, tema, anchura y escape', () => {
+    const t = trackById('alonso')
+    expect(t.name).toBe('GP Fernando Alonso')
+    expect(t.tagline).toBe('Asfalto · largo y técnico')
+    expect(t.base).toBe('asphalt')
+    expect(t.car).toBe('f1')
+    expect(t.theme).toBe('gp')
+    expect(t.width).toBeGreaterThanOrEqual(160)
+    expect(t.width).toBeLessThanOrEqual(180)
+    expect(t.runoff).toBeLessThanOrEqual(50)
+    expect(CIRCUIT_IDS.at(-1)).toBe('alonso')
+    expect(resolveCircuit('alonso', 'm1')).toBe('alonso')
+  })
+
+  it('es al menos 1,8 veces Mónaco y el más largo', () => {
+    const t = trackById('alonso')
+    expect(t.length).toBeGreaterThanOrEqual(1.8 * TRACKS.monaco.length)
+    for (const id of CIRCUIT_IDS) if (id !== 'alonso') expect(t.length).toBeGreaterThan(TRACKS[id].length)
+  })
+
+  it('los muros y el escape no invaden otra parte del circuito', () => {
+    const t = trackById('alonso')
+    let min = Infinity
+    for (let i = 0; i < t.pts.length; i++) {
+      for (let j = i + 1; j < t.pts.length; j++) {
+        const arc = t.cum[j]! - t.cum[i]!
+        // Más de media vuelta de horquilla de recorrido entre los dos puntos: son tramos distintos.
+        if (Math.min(arc, t.length - arc) < 520) continue
+        min = Math.min(min, Math.hypot(t.pts[i]!.x - t.pts[j]!.x, t.pts[i]!.y - t.pts[j]!.y))
+      }
+    }
+    expect(min).toBeGreaterThanOrEqual(t.width + 2 * t.runoff)
+  })
+
+  it('un piloto automático completa la vuelta sin pisar la hierba', () => {
+    const t = trackById('alonso')
+    const turn = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+    let car = newCar(t, 0)
+    let hint = project(t, car).i
+    let travelled = 0
+    let s = project(t, car).s
+    for (let k = 0; k < 60 * 120 && travelled < t.length; k++) {
+      const v = Math.hypot(car.vx, car.vy)
+      const aim = pointAt(t, s + 60 + v * 0.15)
+      const steer = Math.max(-1, Math.min(1, turn(Math.atan2(aim.y - car.y, aim.x - car.x) - car.angle) * 4))
+      // Frena si en la distancia de frenado hay una curva cerrada.
+      let bend = 0
+      for (let d = 0; d <= (v * v) / 1400 + 60; d += 40) bend = Math.max(bend, Math.abs(turn(pointAt(t, s + d + 80).angle - pointAt(t, s + d).angle)))
+      const limit = bend > 0.45 ? 230 : bend > 0.2 ? 320 : 600
+      car = stepCar(car, { throttle: v > limit ? -1 : 1, steer, handbrake: false }, t, 1 / 60, hint)
+      expect(surfaceAt(t, car)).toBe('asphalt')
+      const r = project(t, car, hint)
+      let ds = r.s - s
+      if (ds < -t.length / 2) ds += t.length
+      travelled += ds
+      s = r.s
+      hint = r.i
+    }
+    expect(travelled).toBeGreaterThanOrEqual(t.length)
+  })
+})
+
 describe('anchuras y otros datos', () => {
   it('Mónaco es más estrecho que Indianápolis', () => {
     expect(TRACKS.monaco.width).toBeLessThan(TRACKS.indianapolis.width)
@@ -140,11 +209,12 @@ describe('anchuras y otros datos', () => {
 })
 
 describe('resolveCircuit', () => {
-  it('es estable para el mismo matchId y cubre los 4 circuitos', () => {
+  it('es estable para el mismo matchId y cubre los 5 circuitos', () => {
     expect(resolveCircuit('random', 'm1')).toBe(resolveCircuit('random', 'm1'))
     const seen = new Set<string>()
     for (let i = 0; i < 200; i++) seen.add(resolveCircuit('random', `partida-${i}`))
-    expect(seen.size).toBe(4)
+    expect(seen.size).toBe(5)
+    expect(seen).toContain('alonso')
   })
   it('respeta un circuito concreto y resuelve lo desconocido', () => {
     expect(resolveCircuit('monaco', 'x')).toBe('monaco')

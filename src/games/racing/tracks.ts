@@ -1,10 +1,10 @@
-// Los cuatro circuitos como datos. Trazados propios que recuerdan al lugar real.
+// Los circuitos como datos. Trazados propios que recuerdan al lugar real.
 
 import { fillet, spline } from './curves'
 import { type Track, type TrackDef, buildTrack } from './track'
 
-export type CircuitId = 'indianapolis' | 'monaco' | 'amorebieta' | 'rovaniemi'
-export const CIRCUIT_IDS: CircuitId[] = ['indianapolis', 'monaco', 'amorebieta', 'rovaniemi']
+export type CircuitId = 'indianapolis' | 'monaco' | 'amorebieta' | 'rovaniemi' | 'alonso'
+export const CIRCUIT_IDS: CircuitId[] = ['indianapolis', 'monaco', 'amorebieta', 'rovaniemi', 'alonso']
 
 const c = (x: number, y: number, r: number) => ({ x, y, r })
 
@@ -106,11 +106,58 @@ const rovaniemi: TrackDef = {
   car: 'rally-snow',
 }
 
+// GP Fernando Alonso: trazado propio, el más largo y exigente. En sentido de carrera: recta
+// de salida y frenada fuerte, subida y curva amplia, eses rápidas, horquilla muy cerrada,
+// bajada y chicane, y zona lenta encadenada antes de volver a la recta. Entre tramos quedan
+// al menos width + 2·runoff para que ni muros ni escape se pisen, y ningún radio baja de
+// width/2 + runoff (el muro interior no se dobla sobre sí mismo).
+const alonso: TrackDef = {
+  id: 'alonso',
+  name: 'GP Fernando Alonso',
+  tagline: 'Asfalto · largo y técnico',
+  center: fillet([
+    c(-600, 850, 0), // meta, en la recta
+    c(1400, 850, 150), // frenada fuerte
+    c(1400, -950, 300),
+    c(900, -950, 200), // eses rápidas
+    c(650, -710, 200),
+    c(350, -980, 200),
+    c(50, -710, 200),
+    c(-250, -980, 200),
+    c(-1200, -980, 135), // horquilla
+    c(-1200, -710, 135),
+    c(-750, -710, 130),
+    c(-570, -420, 130),
+    c(-100, -420, 130), // chicane
+    c(50, -270, 130),
+    c(300, -270, 130),
+    c(450, -420, 130),
+    c(1050, -420, 150),
+    c(1050, 500, 150), // zona lenta encadenada
+    c(650, 500, 140),
+    c(650, 10, 140),
+    c(250, 10, 140),
+    c(250, 500, 140),
+    c(-150, 500, 140),
+    c(-150, 10, 140),
+    c(-550, 10, 140),
+    c(-550, 400, 140),
+    c(-1350, 400, 140),
+    c(-1350, 850, 150),
+  ]),
+  width: 170,
+  runoff: 40,
+  base: 'asphalt',
+  theme: 'gp',
+  car: 'f1',
+}
+
 export const TRACKS: Record<CircuitId, Track> = {
   indianapolis: buildTrack(indianapolis),
   monaco: buildTrack(monaco),
   amorebieta: buildTrack(amorebieta),
   rovaniemi: buildTrack(rovaniemi),
+  alonso: buildTrack(alonso),
 }
 
 export function trackById(id: CircuitId): Track {
