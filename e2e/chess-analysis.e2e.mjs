@@ -170,7 +170,7 @@ async function signIn(page, email) {
 }
 
 /** uid de quien ha entrado en la página (sale del enlace de su Perfil en el menú). */
-const uidOf = async (page) => decodeURIComponent((await page.locator('.tile-profile').getAttribute('href')).split('/').pop())
+const uidOf = async (page) => decodeURIComponent((await page.locator('.sticker-me').getAttribute('href')).split('/').pop())
 
 const go = (page, hash) => page.evaluate((h) => (location.hash = h), hash)
 

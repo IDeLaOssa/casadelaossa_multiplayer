@@ -1,0 +1,232 @@
+/*
+ * Álbum de cromos: barra de secciones y pantalla Grupo.
+ * Cada sección tiene su color; el papel es blanco y lo vivo lo ponen los cromos.
+ */
+:root {
+  --al-grupo: #2f6fd0;
+  --al-jugar: #d3202f;
+  --al-clasificacion: #0d7f57;
+  --al-cromo: #6a3fb5;
+  --al-paper: #f8fafc;
+  --al-ink: #13203f;
+  --al-soft: #4c6085;
+  --al-red: #c81e2b;
+  --al-yellow: #ffcc1d;
+  --al-foil: repeating-linear-gradient(115deg, #ffd84a 0 14px, #fff3b0 14px 22px, #f7a823 22px 36px, #ffe88a 36px 46px);
+  --al-display: 'Bowlby One', 'Arial Black', sans-serif;
+  --al-text: 'Archivo Narrow', 'Arial Narrow', system-ui, sans-serif;
+  --nav-h: 64px;
+}
+
+/* ---------- barra de secciones ---------- */
+.section-nav { display: flex; font-family: var(--al-text); font-weight: 700; }
+.section-nav a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  color: #c3cee4;
+  text-decoration: none;
+}
+.section-nav a:hover { color: #fff; }
+.section-nav a:focus-visible { outline: 3px solid var(--al-yellow); outline-offset: -3px; }
+.section-nav a[aria-current] { color: #fff; background: var(--on); }
+.section-nav [data-section='grupo'] { --on: var(--al-grupo); }
+.section-nav [data-section='jugar'] { --on: var(--al-jugar); }
+.section-nav [data-section='clasificacion'] { --on: var(--al-clasificacion); }
+.section-nav [data-section='cromo'] { --on: var(--al-cromo); }
+
+@media (max-width: 900px) {
+  .section-nav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 45;
+    height: var(--nav-h);
+    background: var(--al-ink);
+  }
+  .section-nav a { flex: 1; min-width: 0; flex-direction: column; gap: 2px; padding: 0 2px; font-size: 14px; line-height: 1.2; }
+  /* Nada queda tapado por la barra: ni el final de la página ni los avisos de reto. */
+  body:has(.section-nav) .app-outlet { padding-bottom: calc(var(--nav-h) + 1rem); }
+  body:has(.section-nav) .toasts { bottom: calc(var(--nav-h) + 0.75rem); }
+}
+
+/* ---------- Grupo: marco ---------- */
+html:has(#app[data-section='grupo']), body:has(#app[data-section='grupo']) { background: var(--al-grupo); }
+#app[data-section='grupo'] .app-header { background: transparent; border: 0; }
+#app[data-section='grupo'] .brand { font-family: var(--al-display); font-size: 1.35rem; letter-spacing: 0; text-transform: none; }
+#app[data-section='grupo'] .brand-accent { color: inherit; }
+#app[data-section='grupo'] .elo-chip { border-color: #ffffff80; color: #fff; font-family: var(--al-text); font-weight: 700; letter-spacing: 0; }
+#app[data-section='grupo'] .app-header :is(.nav-link, .btn) { color: #fff; border-color: #ffffff80; font-family: var(--al-text); font-size: 1rem; }
+#app[data-section='grupo'] .app-header :is(.nav-link, .btn):hover { background: #ffffff26; }
+#app[data-section='grupo'] .app-outlet { padding-top: 0.25rem; }
+#app[data-section='grupo'] :focus-visible { outline-color: var(--al-ink); box-shadow: 0 0 0 6px #fff; }
+#app[data-section='grupo'] .app-header :focus-visible { outline-color: var(--al-yellow); box-shadow: none; }
+
+.screen-menu {
+  display: grid;
+  gap: 10px;
+  max-width: 1160px;
+  font-family: var(--al-text);
+  color: var(--al-ink);
+}
+.screen-menu > * { min-width: 0; }
+
+/* ---------- Grupo: página de cromos ---------- */
+.album-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; color: #fff; font-weight: 700; }
+.album-hint { margin: 0; }
+.album-count { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-underline-offset: 3px; white-space: nowrap; }
+.album-page {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 122px;
+  gap: 8px;
+  margin: 0;
+  padding: 10px;
+  list-style: none;
+  background: var(--al-paper);
+}
+.album-empty { grid-column: 1 / -1; align-self: center; text-align: center; color: var(--al-soft); }
+.album-cell { position: relative; min-width: 0; }
+.album-cell.is-me { grid-area: span 2 / span 2; }
+
+.sticker {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 5px;
+  border: 0;
+  border-radius: 0;
+  background: #fff;
+  box-shadow: 0 1px 3px #13203f66;
+  color: var(--al-ink);
+  font: 700 15px/1.2 var(--al-text);
+  text-align: left;
+  text-decoration: none;
+  transition: transform 0.15s;
+}
+/* Pegados a mano: cada uno un poco torcido. */
+.album-cell:nth-child(3n + 2) .sticker { transform: rotate(1.2deg); }
+.album-cell:nth-child(3n) .sticker { transform: rotate(-1.2deg); }
+button.sticker { cursor: pointer; }
+.album-cell .sticker:focus-visible { transform: rotate(0) scale(1.03); z-index: 2; }
+.album-cell button.sticker:active { transform: scale(0.97); }
+.sticker:disabled { cursor: default; color: var(--al-ink); }
+.sticker-pic { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: flex-end; overflow: hidden; background: var(--tint); }
+.is-foil .sticker-pic { background: var(--al-foil); }
+.sticker-pic .avatar-canvas { width: auto !important; height: 100% !important; aspect-ratio: 1; }
+.sticker-number { position: absolute; top: 5px; left: 5px; padding: 0 5px 1px 1px; background: #fff; font-size: 13px; line-height: 16px; }
+.sticker-cup { position: absolute; top: 5px; right: 5px; padding: 2px; background: #fff; }
+.sticker-cup svg { display: block; }
+.sticker-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; padding-top: 3px; }
+.sticker-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sticker-elo { color: var(--al-red); font-size: 14px; }
+.sticker-band { position: absolute; top: 38px; left: -3px; right: -3px; background: var(--al-red); color: #fff; font-size: 14px; line-height: 22px; text-align: center; transform: rotate(-8deg); }
+
+.sticker-me { padding: 8px; }
+.sticker-me .sticker-foot { padding-top: 5px; font: 400 21px/1.15 var(--al-display); }
+.sticker-me .sticker-elo { font-size: inherit; }
+.sticker-me .sticker-number { top: 8px; left: 8px; padding: 0 8px 3px 2px; font: 400 16px/23px var(--al-display); }
+.sticker-me .sticker-cup { top: 8px; right: 8px; }
+.sticker-streak { position: absolute; right: 8px; bottom: 44px; z-index: 1; padding: 2px 8px; background: var(--al-ink); color: #fff; font-size: 14px; font-weight: 700; pointer-events: none; }
+
+.sticker.is-offline { align-items: center; justify-content: center; gap: 1px; background: #e6edf7; border: 1.5px solid #a9bbd6; box-shadow: none; color: var(--al-soft); }
+.album-cell .sticker.is-offline { transform: none; }
+.sticker-slot { font: 400 26px/1.1 var(--al-display); color: #a3b7d6; }
+.sticker-pic .sticker-slot { align-self: center; color: #13203f80; }
+.sticker.is-offline .sticker-name { max-width: 100%; }
+.sticker-state { font-size: 13px; font-weight: 400; }
+
+/* ---------- Grupo: juegos, foto y noticias ---------- */
+.album-games { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.album-games a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  min-height: 80px;
+  padding: 6px 0 5px;
+  background: #fff;
+  color: var(--al-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+}
+/* Solo con ratón: en táctil el :hover se queda pegado tras tocar. */
+@media (hover: hover) {
+  .album-games a:hover { background: var(--al-yellow); }
+  .album-cell .sticker:hover:not(:disabled) { transform: rotate(0) scale(1.03); z-index: 2; }
+}
+.game-icon, .trophy-icon { overflow: visible; }
+
+.album-photo { margin: 0; padding: 8px; background: #fff; }
+.album-photo img { display: block; width: 100%; height: auto; max-height: 420px; object-fit: cover; object-position: center 62%; }
+
+.ticker { display: flex; align-items: center; height: 40px; overflow: hidden; background: var(--al-ink); }
+.ticker-track { display: flex; flex: none; white-space: nowrap; animation: ticker var(--ticker-dur, 18s) linear infinite; }
+.ticker-group { display: flex; flex: none; gap: 40px; padding-left: 40px; }
+.ticker-item { font-size: 16px; font-weight: 700; color: #fff; }
+.ticker.is-static .ticker-track { flex: 1; min-width: 0; animation: none; }
+.ticker.is-static .ticker-group { min-width: 0; padding: 0 12px; }
+.ticker.is-static .ticker-item { overflow: hidden; text-overflow: ellipsis; }
+@keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+
+.screen-menu .install-hint { margin: 0; color: #fff; font-size: 14px; }
+.screen-menu .install-hint-close { min-width: 44px; min-height: 44px; }
+
+/* ---------- Grupo: torneo ---------- */
+.tournament-card { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; background: var(--al-yellow); }
+.tc-cup { flex: none; padding: 3px; background: #fff; }
+.tc-cup svg { display: block; }
+.tc-body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.tc-title { flex: 1 1 11rem; margin: 0; font: 700 16px/1.2 var(--al-text); letter-spacing: 0; text-transform: none; }
+.tc-sub, .tc-entries { flex: 1 0 100%; order: 1; margin: 0; font-size: 15px; line-height: 1.25; }
+.tc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tournament-card .btn, .tournament-card .btn:hover {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 0;
+  background: var(--al-ink);
+  color: #fff;
+  font: 700 16px/1 var(--al-text);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.tournament-card .tc-view, .tournament-card .tc-view:hover { padding: 0 6px; background: none; color: var(--al-ink); text-decoration: underline; text-underline-offset: 3px; }
+.tc-offline { font-size: 15px; }
+.tournament-card .form-status { flex: 1 0 100%; margin: 0; color: var(--al-ink); }
+
+@media (max-width: 900px) {
+  /* Mi ELO ya está en mi cromo. */
+  #app[data-section='grupo'] .elo-chip { display: none; }
+}
+@media (min-width: 901px) {
+  /* La cabecera ya es azul: la sección activa se marca en blanco. */
+  #app[data-section='grupo'] .section-nav a { color: #fff; }
+  #app[data-section='grupo'] .section-nav a[aria-current] { background: #fff; color: var(--al-ink); }
+
+  /* Primera fila: el hueco del rótulo del álbum, para que las dos columnas empiecen a la vez. */
+  .screen-menu { grid-template-columns: minmax(0, 1fr) 380px; grid-template-rows: 30px repeat(5, auto) 1fr; gap: 14px; align-items: start; }
+  .screen-menu:has(.menu-tournament[hidden]) { grid-template-rows: 16px repeat(5, auto) 1fr; }
+  .album { grid-column: 1; grid-row: 1 / span 7; }
+  .screen-menu > :not(.album, .sr-only) { grid-column: 2; }
+  .menu-tournament { grid-row: 2; }
+  .album-games { grid-row: 3; }
+  .album-photo { grid-row: 4; transform: rotate(-0.8deg); }
+  .menu-ticker { grid-row: 5; }
+  .screen-menu > .install-hint { grid-row: 6; }
+  .album-page { grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 166px; gap: 12px; padding: 16px; }
+  .sticker { font-size: 17px; }
+  .sticker-elo { font-size: 16px; }
+  .sticker-band { top: 58px; }
+  .sticker-me .sticker-foot { font-size: 26px; }
+  .sticker-streak { bottom: 52px; }
+}

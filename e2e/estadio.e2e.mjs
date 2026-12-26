@@ -173,7 +173,7 @@ async function signIn(page, email) {
 }
 
 /** uid de quien ha entrado en la página (sale del enlace de su Perfil en el menú). */
-const uidOf = async (page) => decodeURIComponent((await page.locator('.tile-profile').getAttribute('href')).split('/').pop())
+const uidOf = async (page) => decodeURIComponent((await page.locator('.sticker-me').getAttribute('href')).split('/').pop())
 
 const go = (page, hash) => page.evaluate((h) => (location.hash = h), hash)
 
@@ -231,7 +231,7 @@ async function run(browser) {
     await page.locator('#menu-photo-file').setInputFiles({ name: 'grupo.jpg', mimeType: 'image/jpeg', buffer: await makeJpeg(page) })
     await page.locator('.form-status', { hasText: 'Foto guardada.' }).waitFor()
     await go(page, '#/menu')
-    await page.locator('.tile-play:not(.no-photo)').waitFor()
+    await page.locator('.album-photo:not([hidden]) img').waitFor()
     await ctx.close()
   })
 
@@ -241,13 +241,13 @@ async function run(browser) {
   const b = await ctxB.newPage()
 
   // 2. A reta a B desde Juegos.
-  await step('A: menú → ELEGIR JUEGO → Ajedrez → JUGAR → reta a B', async () => {
+  await step('A: Grupo → Jugar → Ajedrez → JUGAR → reta a B', async () => {
     await signIn(b, BEA)
     await signIn(a, ANA)
     await seedPreviousGames(await uidOf(a))
     await seedPreviousGames(await uidOf(b))
-    await a.locator('.tile-play:not(.no-photo)').waitFor()
-    await a.locator('.tile-play').click()
+    await a.locator('.album-photo:not([hidden]) img').waitFor()
+    await a.locator('.section-nav [data-section=jugar]').click()
     await a.locator('.screen-games').waitFor()
     await a.getByRole('button', { name: 'Ajedrez', exact: true }).click()
     await a.locator('.jc-card .jc-name', { hasText: 'Ajedrez' }).waitFor()
@@ -290,11 +290,11 @@ async function run(browser) {
   })
 
   // 5. Rótulo y clasificación del menú.
-  await step('Menú: el rótulo dice «GANA A» y la Clasificación pone a A primero', async () => {
+  await step('Menú: el rótulo dice «GANA A» y el cromo de A brilla por ser n.º 1', async () => {
     await go(b, '#/menu')
     await go(a, '#/menu')
     await a.locator('.ticker:not([hidden]) .ticker-item', { hasText: 'GANA A' }).first().waitFor()
-    await a.locator('.mini-podium-col.pos-1 .mini-podium-name', { hasText: /^ana$/i }).waitFor()
+    await a.locator('.sticker-me.is-foil .sticker-elo', { hasText: '1220' }).waitFor()
     await a.locator('.elo-chip', { hasText: 'ANA · 1220' }).waitFor()
     await shot(a, 'escritorio-menu')
   })
@@ -309,7 +309,7 @@ async function run(browser) {
     await a.waitForTimeout(600) // subida del podio (más los 700 ms de la captura)
     await shot(a, 'escritorio-clasificacion')
     await go(a, '#/menu')
-    await a.locator('.tile-profile').click()
+    await a.locator('.section-nav [data-section=cromo]').click()
     await a.locator('.pf-history-body', { hasText: 'bea' }).waitFor()
     await shot(a, 'escritorio-perfil', { settle: 1600 })
   })
@@ -342,7 +342,7 @@ async function run(browser) {
     await pa.waitForTimeout(600)
     await shot(pa, 'movil-clasificacion', { mobile: true })
     await go(pa, '#/menu')
-    await pa.locator('.tile-profile').click()
+    await pa.locator('.section-nav [data-section=cromo]').click()
     await pa.locator('.pf-history-body', { hasText: 'bea' }).waitFor()
     await shot(pa, 'movil-perfil', { mobile: true, settle: 1600 })
     await go(pa, resultHash)

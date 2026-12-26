@@ -321,19 +321,13 @@ async function run(browser) {
     await expectText(carla.page, CARD, /Semifinal: te toca contra bea · quedan 3 días/)
     await bea.page.locator(CARD).getByRole('button', { name: 'Retar' }).waitFor()
     await carla.page.locator(CARD).getByRole('button', { name: 'Retar' }).waitFor()
-    // Móvil: los iconos no pisan «¡A jugar!!» y «Elegir juego» queda por encima del rótulo (44 px).
+    // Móvil: «Retar» del torneo se ve sin bajar, por encima de la barra de secciones.
     await carla.page.evaluate(() => document.fonts.ready)
-    const m = await carla.page.evaluate(() => {
-      const title = document.querySelector('.play-title')
-      const icons = [...document.querySelectorAll('.play-icon')]
-      return {
-        gap: Math.min(...icons.map((i) => i.offsetTop)) - (title.offsetTop + title.offsetHeight),
-        rows: new Set(icons.map((i) => i.offsetTop)).size,
-        ctaBottom: document.querySelector('.play-cta').getBoundingClientRect().bottom,
-        limit: window.innerHeight - 44,
-      }
-    })
-    if (m.gap < 12 || m.rows !== 1 || m.ctaBottom > m.limit) throw new Error('mosaico «¡A jugar!!» en móvil: ' + JSON.stringify(m))
+    const m = await carla.page.evaluate(() => ({
+      retarBottom: [...document.querySelectorAll('.tournament-card button')].find((b) => b.textContent === 'Retar').getBoundingClientRect().bottom,
+      navTop: document.querySelector('.section-nav').getBoundingClientRect().top,
+    }))
+    if (m.retarBottom > m.navTop) throw new Error('la tarjeta del torneo no cabe en móvil: ' + JSON.stringify(m))
     await shot(bea.page, 'menu-escritorio')
     await shot(carla.page, 'menu-iphone')
   })
@@ -386,13 +380,11 @@ async function run(browser) {
     const t = await readDoc(`tournaments/${tid}`)
     if (t.status !== 'finished' || !t.champion) throw new Error('torneo: ' + JSON.stringify(t))
     for (const p of [beto, bea, carla]) await go(p.page, '#/menu')
-    // La campeona, en su saludo; los demás, en su lista de amigos. La tarjeta desaparece.
-    await expectText(bea.page, '.screen-menu', /Hola, bea 🏆/i)
-    await expectText(beto.page, '.mf-list', /bea 🏆/)
-    await expectText(carla.page, '.mf-list', /bea 🏆/)
+    // La copa, en el cromo de la campeona. La tarjeta desaparece.
+    for (const p of [bea, beto, carla]) await p.page.locator('.album-cell', { hasText: 'bea' }).locator('.sticker-cup').waitFor()
     for (const p of [beto, bea, carla]) await p.page.locator('.menu-tournament').waitFor({ state: 'hidden' })
     await shot(bea.page, 'campeona-menu-escritorio')
-    await carla.page.locator('.mf-list').scrollIntoViewIfNeeded()
+    await carla.page.locator('.album-page').scrollIntoViewIfNeeded()
     await shot(carla.page, 'campeona-menu-iphone')
     await go(beto.page, `#/torneo/${tid}`)
     await expectText(beto.page, '.tb-status', /Campeón: bea 🏆/)

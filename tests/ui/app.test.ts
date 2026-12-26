@@ -186,33 +186,37 @@ describe('startApp', () => {
     expect(root.querySelector('.app-header .btn')!.textContent).toBe('Salir')
   })
 
-  it('con la tarjeta del torneo en móvil, los iconos de juegos van en una fila y separados de «¡A jugar!!»', async () => {
-    // @ts-expect-error node:fs no está en los tipos del proyecto
-    const { readFileSync } = (await import('node:fs')) as { readFileSync: (p: string, enc: string) => string }
-    const css = readFileSync('src/ui/styles.css', 'utf8')
-    const rule = /:has\(\.menu-tournament:not\(\[hidden\]\)\) \.play-icons\s*\{([^}]*)\}/.exec(css)
-    expect(rule, 'falta la regla de .play-icons con la tarjeta del torneo').not.toBeNull()
-    expect(rule![1]).toMatch(/flex-wrap:\s*nowrap/)
-    expect(Number(/padding-top:\s*(\d+)px/.exec(rule![1])?.[1])).toBeGreaterThanOrEqual(12)
-  })
-
   it('en #/menu la cabecera no tiene .btn-back', async () => {
     await enter()
     expect(root.querySelector('.app-header .btn-back')).toBeNull()
   })
 
-  it('en #/rankings la cabecera tiene un .btn-back con href "#/menu"', async () => {
+  it('la barra marca la sección, da su color a la página y sustituye al botón de volver', async () => {
     await enter()
-    await go('#/rankings')
-    const back = root.querySelector('.app-header .btn-back')!
-    expect(back.getAttribute('href')).toBe('#/menu')
-    expect(back.textContent).toBe('‹ MENÚ')
+    for (const [hash, section] of [['#/menu', 'grupo'], ['#/juegos', 'jugar'], ['#/rankings', 'clasificacion'], ['#/profile/u1', 'cromo']]) {
+      await go(hash)
+      const on = [...root.querySelectorAll('.section-nav [aria-current="page"]')]
+      expect(on.map((a) => a.getAttribute('data-section'))).toEqual([section])
+      expect(root.dataset.section).toBe(section)
+      expect(root.querySelector('.btn-back')).toBeNull()
+    }
   })
 
-  it('en #/match/x no hay .btn-back', async () => {
+  it('fuera de las secciones (p. ej. el perfil de otra persona) hay un .btn-back al grupo', async () => {
+    await enter()
+    await go('#/profile/otra')
+    const back = root.querySelector('.app-header .btn-back')!
+    expect(back.getAttribute('href')).toBe('#/menu')
+    expect(back.textContent).toBe('‹ GRUPO')
+    expect(root.querySelector('.section-nav [aria-current]')).toBeNull()
+    expect(root.dataset.section).toBeUndefined()
+  })
+
+  it('en #/match/x no hay .btn-back ni barra de secciones', async () => {
     await enter()
     await go('#/match/x')
     expect(root.querySelector('.btn-back')).toBeNull()
+    expect(root.querySelector('.section-nav')).toBeNull()
   })
 
   it('.elo-chip muestra "NOMBRE · 1284" con rating global', async () => {
