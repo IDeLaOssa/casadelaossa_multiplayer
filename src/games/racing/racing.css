@@ -219,6 +219,44 @@
   will-change: transform;
 }
 .rc-root .rc-wheel-svg { width: 100%; height: 100%; display: block; pointer-events: none; }
+/* Joystick: zona amplia; la base espera a la izquierda y, al apoyar el pulgar, aparece debajo de él. */
+.rc-root .rc-stick {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 14px;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.rc-root .rc-stick-base {
+  position: absolute;
+  left: 72px;
+  top: 50%;
+  width: 104px;
+  height: 104px;
+  margin: -52px 0 0 -52px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 3px solid rgba(229, 231, 235, 0.75);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.rc-root .rc-stick-knob { width: 50px; height: 50px; border-radius: 999px; background: #facc15; border: 2px solid rgba(0, 0, 0, 0.45); box-sizing: border-box; }
+.rc-root .rc-stick-hint {
+  position: absolute;
+  left: 134px;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: 92px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.2;
+  pointer-events: none;
+}
+.rc-root .rc-stick-used .rc-stick-hint { display: none; }
 /* Inclinar: una barra con un punto que se mueve con el giro. */
 .rc-root .rc-tilt {
   position: relative;
@@ -285,7 +323,9 @@
 
 @media (pointer: coarse) {
   /* Vertical: el juego a todo lo ancho, con el alto que dejan cabecera, partida, ayuda y pad. */
-  .rc-root { --rc-reserve: 226px; --rc-pad-h: 96px; gap: 0.3rem; }
+  .rc-root { --rc-reserve: 88px; --rc-pad-h: 96px; gap: 0.3rem; }
+  /* Con el joystick el pulgar necesita sitio, y Frenar y Derrapar van uno sobre otro, más grandes. */
+  .rc-root:has(.rc-pad[data-steer='stick']) { --rc-pad-h: 184px; }
   .rc-root .rc-box {
     width: 100%;
     aspect-ratio: auto;
@@ -295,20 +335,31 @@
   .rc-root .rc-help-keys { display: none; }
   .rc-root .rc-help-touch { display: inline; }
   .rc-root .rc-pad { display: flex; height: var(--rc-pad-h); position: relative; }
+  .rc-root .rc-pad[data-steer='stick'] .rc-pad-steer { flex: 1; align-self: stretch; }
+  .rc-root .rc-pad[data-steer='stick'] .rc-pad-pedals { flex-direction: column; gap: 8px; }
+  .rc-root .rc-pad[data-steer='stick'] .rc-pad-pedals .rc-btn { width: 116px; height: 86px; border-radius: 26px; font-size: 1rem; }
+  /* El selector, en la esquina del juego: en la zona del pulgar se pulsaría sin querer. */
+  .rc-root .rc-pad[data-steer='stick'] .rc-pad-mode { position: absolute; right: 6px; bottom: calc(100% + 30px); }
   /* Esto toca clases de la pantalla de partida (src/ui/screens/match.ts y styles.css) desde el
      CSS del juego, como el baloncesto: va contra la regla de que un juego no toca nada fuera de
      su carpeta (spec §11), y se deja así a sabiendas. Solo con las carreras montadas en una
      pantalla táctil: quita el relleno de la página para que el juego y el pad quepan sin
      desplazar. Si cambian esas clases, hay que revisarlo. */
   .app-outlet:has(.rc-root) { padding: 0.25rem 0.5rem 0; }
-  .screen-match:has(.rc-root) .match-head { margin-bottom: 0.3rem; }
+  /* Durante la carrera cada píxel es pista: fuera la barra de la app y las tarjetas (los nombres ya
+     están en el HUD). Queda una fila con «Carreras», Abandonar y 😀. */
+  #app:has(.rc-root) .app-header { display: none; }
+  .screen-match:has(.rc-root) .match-player { display: none; }
+  .screen-match:has(.rc-root) .match-head { display: flex; justify-content: center; margin-bottom: 0.2rem; }
+  .screen-match:has(.rc-root) .match-vs { flex-direction: row; gap: 0.75rem; }
+  .screen-match:has(.rc-root) .match-vs .vs { display: none; }
 }
 
 /* Horizontal: el juego en el centro con todo el alto; ◀ ▶ en la franja de la izquierda y
    Frenar y Derrapar en la de la derecha, fuera del circuito. */
 @media (pointer: coarse) and (orientation: landscape) {
   .rc-root {
-    --rc-reserve: 124px;
+    --rc-reserve: 60px;
     --rc-side: 84px;
     display: grid;
     grid-template-columns: var(--rc-side) 1fr var(--rc-side);
@@ -345,13 +396,16 @@
   .rc-root .rc-names { font-size: 0.68rem; }
   .rc-root .rc-net { font-size: 0.64rem; }
   .rc-root .rc-minimap { top: 4px; right: 4px; padding: 2px; }
-  /* Mismo aviso que arriba (toca la pantalla de partida). En horizontal el alto es escaso: se
-     ocultan las tarjetas de jugador (los nombres ya están en el HUD) y «Carreras · VS ·
-     Abandonar» va en una sola fila. */
-  .screen-match:has(.rc-root) .match-player { display: none; }
-  .screen-match:has(.rc-root) .match-head { display: flex; justify-content: center; margin-bottom: 0.2rem; }
-  .screen-match:has(.rc-root) .match-vs { flex-direction: row; gap: 0.75rem; }
   .screen-match:has(.rc-root) .match-vs .btn-leave { margin-top: 0; }
+  /* Joystick: la zona ocupa la franja y entra en el juego (transparente) hasta casi la mitad. */
+  .rc-root:has(.rc-pad[data-steer='stick']) { --rc-pad-h: auto; }
+  .rc-root .rc-pad[data-steer='stick'] .rc-pad-steer { grid-column: 1 / 3; align-self: stretch; justify-self: start; width: 46vw; margin-bottom: 0; z-index: 1; }
+  .rc-root .rc-pad[data-steer='stick'] .rc-stick { flex: 1; }
+  .rc-root .rc-pad[data-steer='stick'] .rc-stick-base { top: auto; bottom: 20px; margin-top: 0; }
+  .rc-root .rc-pad[data-steer='stick'] .rc-stick-on .rc-stick-base { bottom: auto; margin-top: -52px; }
+  .rc-root .rc-pad[data-steer='stick'] .rc-stick-hint { top: auto; bottom: 52px; transform: none; padding: 0.3rem 0.5rem; border-radius: 8px; color: #fff; background: rgba(0, 0, 0, 0.72); }
+  .rc-root .rc-pad[data-steer='stick'] .rc-pad-mode { position: static; z-index: 2; }
+  .rc-root .rc-pad[data-steer='stick'] .rc-pad-pedals .rc-btn { width: 84px; height: 84px; border-radius: 24px; font-size: 0.9rem; }
 }
 
 /* Flecha al rival fuera de la vista: en el borde, sin capturar toques. */

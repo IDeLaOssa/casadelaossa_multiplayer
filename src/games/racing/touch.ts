@@ -1,7 +1,10 @@
 import type { InputAction, InputSource } from '../../core/contracts'
 import { prefersReducedMotion } from '../../ui/motion'
 import {
+  STICK_DEAD_PX,
   createLowPass,
+  createStickSteer,
+  followBase,
   loadSteerMode,
   pointerAngle,
   saveSteerMode,
@@ -9,6 +12,7 @@ import {
   tiltSteer,
   wheelAngleFromPointer,
   wheelSteer,
+  type Heading,
   type SteerMode,
 } from './steering'
 
@@ -37,8 +41,8 @@ const ARROWS: { key: Key; text: string; label: string }[] = [
   { key: 'left', text: '◀', label: 'Girar a la izquierda' },
   { key: 'right', text: '▶', label: 'Girar a la derecha' },
 ]
-const MODE_LABEL: Record<SteerMode, string> = { wheel: 'Volante', tilt: 'Inclinar', arrows: 'Flechas' }
-const MODE_ORDER: SteerMode[] = ['wheel', 'tilt', 'arrows']
+const MODE_LABEL: Record<SteerMode, string> = { stick: 'Joystick', wheel: 'Volante', tilt: 'Inclinar', arrows: 'Flechas' }
+const MODE_ORDER: SteerMode[] = ['stick', 'wheel', 'tilt', 'arrows']
 
 const WHEEL_RETURN_MS = 150
 const TILT_TAU_MS = 80
@@ -171,14 +175,15 @@ function wheelSvg(): SVGSVGElement {
 
 /**
  * Pad táctil de las carreras (solo se ve con pantalla táctil; lo decide el CSS). A la izquierda
- * la dirección, en uno de tres modos (selector en el centro, se recuerda en localStorage):
+ * la dirección, en uno de cuatro modos (selector en el centro, se recuerda en localStorage):
+ * joystick (se empuja hacia donde va la pista en la pantalla; necesita `car`, el rumbo de mi coche),
  * volante en pantalla (arrastrar en círculo, ±90° = giro completo), inclinar el móvil o
  * flechas ◀ ▶. A la derecha, «Frenar» (`moveY +1`: frena y, parado, marcha atrás) y «Derrapar»
  * (freno de mano, `action1`). `active()` pasa a verdadero al primer toque (o, inclinando, al
  * primer dato del sensor) y así se queda: con él, el lector de entrada acelera solo mientras
  * no se frena.
  */
-export function createRacePad(opts: { mode?: SteerMode; sensors?: SensorSource } = {}): RacePad {
+export function createRacePad(opts: { mode?: SteerMode; sensors?: SensorSource; car?: () => Heading | null } = {}): RacePad {
   const sensors = opts.sensors ?? createDeviceSensors()
   const el = document.createElement('div')
   el.className = 'rc-pad'
@@ -293,6 +298,19 @@ export function createRacePad(opts: { mode?: SteerMode; sensors?: SensorSource }
     }
   }
 
+  // ---- Joystick
+  let stickId: number | null = null
+  /** Ángulo del joystick (rad, como el del coche) o null: suelto o en la zona muerta. */
+  let stickAngle: number | null = null
+  let stickSteer = createStickSteer()
+  let stickZone: HTMLElement | null = null
+  const releaseStick = () => {
+    stickId = null
+    stickAngle = null
+    stickSteer = createStickSteer()
+    stickZone?.classList.remove('rc-stick-on')
+  }
+
   // ---- Inclinación
   let unsubTilt: (() => void) | null = null
   let tiltFilter = createLowPass(TILT_TAU_MS)
@@ -335,6 +353,8 @@ export function createRacePad(opts: { mode?: SteerMode; sensors?: SensorSource }
     steerOffs = []
     held.delete('left')
     held.delete('right')
+    releaseStick()
+    stickZone = null
     grabbed = null
     rawAngle = 0
     returnAt = -Infinity
@@ -396,6 +416,71 @@ export function createRacePad(opts: { mode?: SteerMode; sensors?: SensorSource }
     steerBox.appendChild(w)
   }
 
+  /** Zona amplia: la base aparece donde se apoya el pulgar, sin tener que mirar dónde está el mando. */
+  const buildStick = () => {
+    const zone = document.createElement('div')
+    zone.className = 'rc-stick'
+    zone.setAttribute('role', 'img')
+    zone.setAttribute('aria-label', 'Joystick: empuja hacia donde va la pista')
+    zone.style.touchAction = 'none'
+    const base = document.createElement('span')
+    base.className = 'rc-stick-base'
+    const knob = document.createElement('span')
+    knob.className = 'rc-stick-knob'
+    base.append(knob)
+    const hint = document.createElement('span')
+    hint.className = 'rc-stick-hint'
+    hint.textContent = 'Empuja hacia donde va la pista'
+    zone.append(base, hint)
+    let bx = 0
+    let by = 0
+    const paint = (x: number, y: number) => {
+      const r = zone.getBoundingClientRect()
+      base.style.left = `${bx - r.left}px`
+      base.style.top = `${by - r.top}px`
+      knob.style.transform = `translate(${x - bx}px, ${y - by}px)`
+    }
+    const down = (e: PointerEvent) => {
+      e.preventDefault()
+      if (stickId !== null) return // un segundo dedo no lo toma
+      touched = true
+      stickId = e.pointerId
+      bx = e.clientX
+      by = e.clientY
+      zone.classList.add('rc-stick-on', 'rc-stick-used')
+      paint(bx, by)
+      capture(zone, e.pointerId)
+    }
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== stickId) return
+      const x = e.clientX
+      const y = e.clientY
+      ;[bx, by] = followBase(bx, by, x, y)
+      stickAngle = Math.hypot(x - bx, y - by) < STICK_DEAD_PX ? null : Math.atan2(y - by, x - bx)
+      paint(x, y)
+    }
+    const up = (e: Event) => {
+      if ((e as PointerEvent).pointerId !== stickId) return
+      releaseStick()
+      base.style.left = base.style.top = knob.style.transform = ''
+    }
+    // Sin lupa, zoom ni desplazamiento al apoyar el pulgar (iOS no siempre respeta touch-action).
+    const noDefault = (e: Event) => e.preventDefault()
+    const on: [string, (e: never) => void][] = [
+      ['pointerdown', down],
+      ['pointermove', move],
+      ['pointerup', up],
+      ['pointercancel', up],
+      ['lostpointercapture', up],
+      ['contextmenu', noDefault],
+      ['touchstart', noDefault],
+    ]
+    for (const [type, fn] of on) zone.addEventListener(type, fn as EventListener, { passive: false })
+    steerOffs.push(() => on.forEach(([type, fn]) => zone.removeEventListener(type, fn as EventListener)))
+    stickZone = zone
+    steerBox.appendChild(zone)
+  }
+
   const buildArrows = () => {
     for (const a of ARROWS) steerOffs.push(holdButton(steerBox, a.key, a.text, a.label, markTouched))
   }
@@ -419,7 +504,8 @@ export function createRacePad(opts: { mode?: SteerMode; sensors?: SensorSource }
   const render = () => {
     clearSteer()
     el.dataset.steer = mode
-    if (mode === 'wheel') buildWheel()
+    if (mode === 'stick') buildStick()
+    else if (mode === 'wheel') buildWheel()
     else if (mode === 'arrows') buildArrows()
     else buildTilt()
     if (mode === 'tilt') startTilt()
@@ -467,6 +553,7 @@ export function createRacePad(opts: { mode?: SteerMode; sensors?: SensorSource }
   listen(document, 'visibilitychange', () => {
     if (!document.hidden) return
     releaseWheel()
+    releaseStick()
     held.delete('left')
     held.delete('right')
     resetTilt()
@@ -510,7 +597,10 @@ export function createRacePad(opts: { mode?: SteerMode; sensors?: SensorSource }
       switch (a) {
         case 'moveX': {
           let v: number
-          if (mode === 'wheel') v = wheelSteer(wheelAngle())
+          if (mode === 'stick') {
+            const car = opts.car?.()
+            v = car ? stickSteer(stickAngle, car) : 0
+          } else if (mode === 'wheel') v = wheelSteer(wheelAngle())
           else if (mode === 'tilt') {
             v = tiltValue()
             paintTilt(v)
@@ -535,6 +625,7 @@ export function createRacePad(opts: { mode?: SteerMode; sensors?: SensorSource }
       stopTilt()
       clearTimeout(noticeTimer)
       held.clear()
+      releaseStick()
       grabbed = null
       rawAngle = 0
       el.querySelectorAll('.rc-pressed').forEach((b) => b.classList.remove('rc-pressed'))
