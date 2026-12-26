@@ -593,10 +593,11 @@ async function run(browser) {
     // Emojis: B → A y, pasados 2 s (límite de ritmo), A → B. La burbuja va en la tarjeta del que la envía.
     await sendEmoji(m.page, 1)
     await a.locator('.match-opponent .reaction-bubble', { hasText: '😱' }).waitFor({ timeout: 5_000 })
-    await m.page.locator('.match-me .reaction-bubble', { hasText: '😱' }).waitFor({ timeout: 2_000 })
+    // En el móvil las tarjetas no se ven durante la carrera: sale la burbuja de reserva, junto a «Abandonar».
+    await m.page.locator('.match-vs .reaction-bubble', { hasText: '😱' }).waitFor({ timeout: 2_000 })
     await sleep(2_100)
     await sendEmoji(a, 3)
-    await m.page.locator('.match-opponent .reaction-bubble', { hasText: '👏' }).waitFor({ timeout: 5_000 })
+    await m.page.locator('.match-vs .reaction-bubble', { hasText: '👏' }).waitFor({ timeout: 5_000 })
     await m.page.screenshot({ path: join(SHOTS_APP, 'emoji-burbuja.png') })
     await m.page.waitForFunction(() => !document.querySelector('.reaction-bubble'), null, { timeout: 4_000 })
     // Cabecera con el selector abierto (el caso más ancho) y cerrado.
@@ -605,6 +606,33 @@ async function run(browser) {
     await m.page.screenshot({ path: join(SHOTS_APP, 'cabecera-390.png') })
     await m.page.locator('.reactions-toggle').click()
     await checkHeader(m.page)
+    await m.ctx.close()
+    await abandon(a)
+  })
+
+  await step('iPhone 13 (joystick): empujar hacia abajo en la pantalla pone el morro hacia abajo; sin barra de la app', async () => {
+    const m = await newPlayer(browser, IPHONE, BETO)
+    await setFlags(m.page, { 'rc-laps': '1', 'net-force-relay': null, 'rc-steer': 'stick' })
+    await go(a, '#/menu')
+    await go(m.page, '#/menu')
+    await startMatch(a, m.page)
+    await m.page.waitForFunction(() => window.__rcView?.phase === 'racing', null, { timeout: 30_000 })
+    if (await m.page.locator('.app-header').isVisible()) throw new Error('la barra de la app se ve durante la carrera')
+    if (!(await m.page.locator('.btn-leave').isVisible())) throw new Error('no se ve «Abandonar»')
+    const z = await m.page.locator('.rc-stick').boundingBox()
+    const x = z.x + z.width / 2
+    const y = z.y + z.height / 2
+    const cdp = await m.ctx.newCDPSession(m.page)
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+    await touch('touchStart', x, y)
+    await touch('touchMove', x, y + 40)
+    // El coche sale mirando a la derecha y gira solo hasta quedar mirando hacia abajo (π/2), sin pasarse.
+    const down = () => m.page.waitForFunction(() => Math.abs(Math.atan2(-Math.cos(window.__rcView.me.car.angle), Math.sin(window.__rcView.me.car.angle))) < 0.12, null, { timeout: 8_000 })
+    await down()
+    await sleep(700)
+    await down()
+    await m.page.screenshot({ path: join(SHOTS, 'carreras-movil-joystick.png') })
+    await touch('touchEnd', x, y)
     await m.ctx.close()
     await abandon(a)
   })
