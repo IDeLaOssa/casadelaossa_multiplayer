@@ -67,11 +67,20 @@
 
 1. **Bandeja y mate:** soltar el tiro a menos de `LAYUP_DIST` = 130 u del aro y moviéndose hacia él a > 120 u/s es una bandeja: no hay medidor, basta un toque; entra siempre salvo si el rival está a < `CONTEST_R` y entre el tirador y el aro, en cuyo caso entra según `seed` con probabilidad 0.55; vuelo de 380 ms. A menos de `DUNK_DIST` = 70 u y sin rival a < 60 u, es mate: entra siempre, 300 ms, con animación propia (salto) y sacudida. Ambas valen 2 y se pueden taponar solo durante la primera mitad del vuelo (mate: no). Para permitirlo, al pulsar tirar en esa situación se lanza en el acto sin pasar por `shooting`.
 2. **Finta:** pulsar tirar y soltar antes de `FAKE_MS` = 120 ms (fuera de la zona de bandeja) no lanza: es una finta (estado `fake` 220 ms, gesto de tiro, puede volver a moverse después; recarga 900 ms). Si el rival intenta tapón o robo durante la finta a su alcance, queda descolocado `STUN_MS`, con la misma vía de red que el crossover contra robo.
-3. **Medidor:** mantener igual, pero la franja verde se ve con más claridad (tamaño de la barra según el zoom, ≥ 64 px de ancho en pantalla) y un acierto en el 25 % central de la verde es «perfecto»: aunque esté defendido entra, con destello.
+3. **Tiro en suspensión por tiempo (mecánica tipo NBA 2K, con dibujo propio)** — sustituye al medidor de aguja que va y viene:
+   - Mantener Tirar: el jugador sube y arma el tiro; el medidor se llena UNA vez, de 0 a `SHOT_FULL_MS` = 950 ms. Soltar decide. Si no se suelta, sale solo a los 950 ms («Muy tarde»).
+   - Punto ideal `SHOT_IDEAL_MS` = 620 ms. Semiventana verde en ms según la distancia al aro: < 250 u, 70; < `THREE_R`, 50; triple hasta 480 u, 38; más lejos, 26. Se multiplica por (1 − 0,6 × defensa) y por 0,8 si al empezar a tirar se movía a > 60 u/s.
+   - `defensa` ∈ [0, 1]: 1 con el rival a ≤ 50 u, 0 a ≥ 110 u, lineal, solo si está a ±60° de la línea al aro. Se calcula al soltar.
+   - Resultado: en verde entra SIEMPRE, aunque esté defendido. Fuera del verde por ≤ 70 ms (un poco pronto o tarde), entra con probabilidad 0,45 × (1 − 0,7 × defensa); más allá, 0,08. Lo decide la `seed` del tiro, igual en los dos lados.
+   - Medidor: barra curva junto al jugador (al lado contrario del aro), ≥ 64 px de alto en pantalla, con la ventana verde marcada y el relleno subiendo. La ventana se encoge a la vista si te defienden. Solo lo ve quien tira.
+   - Al soltar, rótulo breve (900 ms) sobre el jugador: «Muy pronto», «Un poco pronto», «¡Perfecto!», «Un poco tarde» o «Muy tarde», y debajo «Libre», «Punteado» (defensa ≥ 0,25) o «Muy defendido» (≥ 0,65). En «¡Perfecto!», medidor en verde, destello y estela verde del balón.
+   - Animación: agacharse, subir con el balón sobre la cabeza y extender el brazo al soltar; el rival ve el salto. El tapón sigue valiendo durante la carga y los primeros `BLOCK_WINDOW_MS`.
+   - El tiro lleva por la red, opcionales, `timing: 'veryEarly'|'early'|'green'|'late'|'veryLate'` y `contest` (0–1).
+   - Se retiran `METER_MS`, `GREEN_CENTER`, `meterValue`, `greenHalfWidth` y sus tests, sustituidos por los de este modelo. Si `e2e/basketball.e2e.mjs` calcula cuándo soltar con el medidor antiguo, se adapta al punto ideal de 620 ms.
 4. **Sensación:** canasta (sacudida 6 px, partículas, vibración 30 ms), tapón y robo (micropausa 50 ms), mate (10 px, 45 ms).
 5. El tipo de tiro viaja con el tiro como campo opcional `kind: 'jump'|'layup'|'dunk'` (por defecto `jump`).
 
-**Pruebas mínimas:** umbrales de bandeja y mate, defendida determinista por seed, ventana de tapón, finta no lanza y descoloca, tiro normal sin cambios, protocolo con y sin `kind`/`fake`.
+**Pruebas mínimas:** umbrales de bandeja y mate, defendida determinista por seed, ventana de tapón, finta no lanza y descoloca, ventanas del tiro en suspensión por distancia, defensa y movimiento, los cinco resultados, verde siempre entra, salida automática a 950 ms, misma decisión en los dos lados, protocolo con y sin `kind`/`fake`/`timing`/`contest`.
 
 ### Task 4: Carreras
 
