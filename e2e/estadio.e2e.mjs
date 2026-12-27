@@ -254,7 +254,9 @@ const advance = {
     if (!(await scored())) throw new Error('doce tiros y la racha no se ha movido')
   },
   async racing(page) {
-    const from = await page.evaluate(() => window.__rcView?.me.car)
+    // Hasta el primer fotograma no hay coche que leer.
+    await page.waitForFunction(() => window.__rcView?.me.car)
+    const from = await page.evaluate(() => window.__rcView.me.car)
     await page.keyboard.down('ArrowUp')
     await page.waitForFunction(() => !['', '0:00.0'].includes(document.querySelector('.rc-time')?.textContent ?? ''), null, { timeout: 15_000 })
     await page.waitForFunction((c) => Math.hypot(window.__rcView.me.car.x - c.x, window.__rcView.me.car.y - c.y) > 50, from)
