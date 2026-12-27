@@ -213,8 +213,8 @@ async function aim(page, side, p, steps = 1) {
 
 /**
  * Posición del disco en el mundo vista en la mesa del anfitrión (sin girar):
- * centro de los píxeles casi negros y grises del disco, leídos de una captura
- * del lienzo. null si no se ve.
+ * centro de los píxeles grises oscuros del disco (el dibujo o la versión sencilla), leídos de una
+ * captura del lienzo. null si no se ve.
  */
 async function puckOf(host) {
   const rect = await canvasRect(host)
@@ -235,16 +235,21 @@ async function puckOf(host) {
     const long = land ? cv.width : cv.height
     const from = Math.ceil(long * (20 / 900))
     const to = Math.floor(long * (880 / 900))
+    // Gris oscuro tirando a azul (la banda es verde), con otros iguales a 6 u por los cuatro lados: así no
+    // cuentan los contornos finos de los mazos.
+    const dark = (x, y) => {
+      const i = (y * cv.width + x) * 4
+      const [r, g, b] = [data[i], data[i + 1], data[i + 2]]
+      return Math.max(r, g, b) < 150 && Math.max(r, g, b) - Math.min(r, g, b) < 45 && b >= g
+    }
+    const d = Math.round(long * (6 / 900))
     let sx = 0
     let sy = 0
     let n = 0
     for (let y = land ? 0 : from; y < (land ? cv.height : to); y += 2) {
       for (let x = land ? from : 0; x < (land ? to : cv.width); x += 2) {
-        const i = (y * cv.width + x) * 4
-        const r = data[i]
-        const g = data[i + 1]
-        const b = data[i + 2]
-        if (r < 45 && g < 45 && b < 45 && Math.max(r, g, b) - Math.min(r, g, b) < 10) {
+        if (y < d || y >= cv.height - d) continue
+        if (dark(x, y) && dark(x - d, y) && dark(x + d, y) && dark(x, y - d) && dark(x, y + d)) {
           sx += x
           sy += y
           n++
