@@ -1,6 +1,7 @@
 import type { GameInstance, InputSource, GameModule, MatchSession } from '../../core/contracts'
 import { matchMs } from './config'
 import { startFutsal, type FsView } from './controller'
+import { createMouseAim } from './mouse-aim'
 import type { PitchRenderer } from './render'
 import { createTouchPad, mergeInputs } from '../court/touch'
 import { screenToField } from '../court/camera'
@@ -65,13 +66,17 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
   }
   pitchBox.addEventListener('pointerdown', onPitchDown)
 
-  // Apuntado con el ratón: el último punto del ratón sobre el lienzo. Pasa a coordenadas del campo
-  // al leerlo, con la inversa de la cámara (que se mueve aunque el ratón esté quieto). Solo ratón:
-  // un dedo no apunta.
-  const aimBox = { x: 0, y: 0, has: false }
+  // Apuntado con el ratón: el último punto del ratón sobre el lienzo, solo si se mueve o hace clic
+  // (mouse-aim.ts). Pasa a coordenadas del campo al leerlo, con la inversa de la cámara (que se
+  // mueve aunque el ratón esté quieto). Solo ratón: un dedo no apunta.
+  const mouseAim = createMouseAim()
+  /** Mi jugador en el último fotograma (para conservar la dirección de una carga). */
+  let myPlayer: { x: number; y: number } | null = null
+  /** Si se está cargando el chute (lo pone la entrada, más abajo). */
+  let shooting = () => false
   const aimPoint = () => {
     const c = pitch?.camera()
-    return aimBox.has && c ? screenToField(c.cam, c.view, aimBox) : null
+    return mouseAim.aim(performance.now(), shooting(), myPlayer, (p) => (c ? screenToField(c.cam, c.view, p) : null))
   }
   const onPitchAim = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse') return
@@ -79,17 +84,24 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
     if (!canvas) return
     const r = canvas.getBoundingClientRect()
     if (r.width <= 0 || r.height <= 0) return
-    aimBox.x = e.clientX - r.left
-    aimBox.y = e.clientY - r.top
-    aimBox.has = true
+    const client = { x: e.clientX, y: e.clientY }
+    const local = { x: e.clientX - r.left, y: e.clientY - r.top }
+    if (e.type === 'pointerdown') mouseAim.press(client, local, performance.now(), e.button === 0)
+    else mouseAim.move(client, local, performance.now())
   }
+  const onMouseRelease = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse') mouseAim.release(performance.now())
+  }
+  window.addEventListener('pointerup', onMouseRelease)
+  window.addEventListener('pointercancel', onMouseRelease)
   // Al salir el ratón del campo el apuntado caduca: los chutes con solo teclado vuelven a ir rectos.
   const onPitchLeave = (e: PointerEvent) => {
-    if (e.pointerType === 'mouse') aimBox.has = false
+    if (e.pointerType === 'mouse') mouseAim.leave()
   }
   pitchBox.addEventListener('pointerleave', onPitchLeave)
   pitchBox.addEventListener('pointermove', onPitchAim)
   pitchBox.addEventListener('pointerdown', onPitchAim)
+
   // Controles, en un rótulo sobre el campo durante los primeros segundos: el de teclado en
   // escritorio y el táctil en el móvil (CSS).
   const help = el('p', 'fs-help')
@@ -125,6 +137,7 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
   function onFrame(v: FsView) {
     if (destroyed) return
     const w = v.world
+    myPlayer = w.players[mySide]
     setScore(w.score[mySide], w.score[rival])
     clock.textContent = w.golden ? 'GOL DE ORO' : formatClock(w.clockMs)
     clock.classList.toggle('fs-golden', w.golden)
@@ -147,6 +160,7 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
     destroy: () => session.input.destroy(),
   }
   const merged = mergeInputs(keys, pad)
+  shooting = () => merged.get('action1') > 0
   const input: InputSource = {
     get: (a) => (a === 'aimX' ? (aimPoint()?.x ?? 0) : a === 'aimY' ? (aimPoint()?.y ?? 0) : merged.get(a)),
     hasPointer: () => aimPoint() !== null,
@@ -191,6 +205,8 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
       pitchBox.removeEventListener('pointerleave', onPitchLeave)
       pitchBox.removeEventListener('pointermove', onPitchAim)
       pitchBox.removeEventListener('pointerdown', onPitchAim)
+      window.removeEventListener('pointerup', onMouseRelease)
+      window.removeEventListener('pointercancel', onMouseRelease)
       if (exposeTransport) delete (window as unknown as { __fsView?: FsView }).__fsView
       root.remove()
     },

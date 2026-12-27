@@ -284,6 +284,7 @@ describe('módulo del fútbol sala', () => {
       const { container } = await withCanvas()
       const stage = container.querySelector('.fs-stage')!
       // Centro de la vista → centro de la cámara.
+      move(stage, 'pointermove', 0, 0) // referencia
       move(stage, 'pointermove', 100 + 267, 50 + 156)
       expect(ctl.session!.input.hasPointer?.()).toBe(true)
       expect(ctl.session!.input.get('aimX')).toBeCloseTo(400, 6)
@@ -314,13 +315,17 @@ describe('módulo del fútbol sala', () => {
       const { container } = await withCanvas()
       const stage = container.querySelector('.fs-stage')!
       const pitch = container.querySelector('.fs-pitch')!
+      move(stage, 'pointermove', 0, 0) // referencia
       move(stage, 'pointermove', 200, 100)
       expect(ctl.session!.input.hasPointer?.()).toBe(true)
       pitch.dispatchEvent(new PointerEvent('pointerleave', { pointerId: 2, pointerType: 'touch' }))
       expect(ctl.session!.input.hasPointer?.()).toBe(true)
       pitch.dispatchEvent(new PointerEvent('pointerleave', { pointerId: 1, pointerType: 'mouse' }))
       expect(ctl.session!.input.hasPointer?.()).toBe(false)
+      // Al volver, el primer evento es otra vez solo la referencia.
       move(stage, 'pointermove', 220, 100)
+      expect(ctl.session!.input.hasPointer?.()).toBe(false)
+      move(stage, 'pointermove', 240, 100)
       expect(ctl.session!.input.hasPointer?.()).toBe(true)
     })
 
@@ -336,6 +341,17 @@ describe('módulo del fútbol sala', () => {
       const stage = container.querySelector('.fs-stage')!
       stage.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 7, button: 0, pointerType: 'mouse', clientX: 200, clientY: 100, bubbles: true }))
       expect(ctl.session!.input.get('action1')).toBe(1)
+    })
+    it('un ratón quieto no apunta: el primer evento y los repetidos no cuentan, y uno movido caduca', async () => {
+      const { container } = await withCanvas()
+      const stage = container.querySelector('.fs-stage')!
+      move(stage, 'pointermove', 200, 100)
+      move(stage, 'pointermove', 200, 100)
+      expect(ctl.session!.input.hasPointer?.()).toBe(false)
+      move(stage, 'pointermove', 240, 100)
+      expect(ctl.session!.input.hasPointer?.()).toBe(true)
+      now += 1501
+      expect(ctl.session!.input.hasPointer?.()).toBe(false)
     })
   })
 
