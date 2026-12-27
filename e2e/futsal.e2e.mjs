@@ -241,7 +241,10 @@ function dirKeys(dx, dy, dead = 12) {
 }
 
 const LANE_Y = 420 // y a la que Ana llega antes de subir por su columna
-const SHOOT_Y = 150 // y a la que se para a cargar el chute (con el giro, el tiro cae junto al poste lejano)
+// y a la que empieza a frenar para cargar. El tiro sale a 45°, así que cruza la línea de gol en x ≈ col + y al
+// chutar (unas 15 u menos que SHOOT_Y): ~374 con el palo en 390, a unas 60 u del portero. Más cerca de la
+// portería el tiro pasaba a 2 u de él y marcar dependía de la suerte.
+const SHOOT_Y = 237
 /** Alcance del robo entre jugadores (2·PLAYER_R + STEAL_REACH = 74 u en config.ts), con algo de margen. */
 const STEAL_DIST = 70
 const CHARGE_HOLD_MS = 1000 // carga máxima
@@ -276,7 +279,7 @@ async function hostPlays(a, maxMs, onShot) {
         // y = SHOOT_Y y, quieta mirando arriba, carga el chute; al soltar gira 45° hacia la portería
         // (pulsando también A/D, con Espacio aún pulsado) y suelta: tiro diagonal con el portero
         // fuera de sitio. Con el teclado solo hay 8 direcciones, de ahí los 45°.
-        const col = side < 0 ? 225 : 375
+        const col = side < 0 ? 152 : 448
         if (!inLane && Math.abs(me.x - col) < 12 && me.y <= LANE_Y + 10) inLane = true
         let want
         if (!inLane) {
