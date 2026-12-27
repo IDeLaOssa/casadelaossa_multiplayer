@@ -1,4 +1,11 @@
-/** Piezas de HUD comunes al fútbol sala y al baloncesto: reloj e indicador de conexión. */
+/** Piezas de HUD comunes: reloj, indicador de conexión, rótulo de ayuda y medidas de la pantalla. */
+import { courtViewport } from './camera'
+import type { CourtViewport } from './view'
+
+/** El rótulo de los controles se enseña este rato y desaparece (ms). */
+export const HELP_MS = 5000
+/** Cada cuánto se vuelve a medir qué tapa la pantalla (ms): medir en cada fotograma fuerza el diseño. */
+const MEASURE_MS = 500
 
 /** El indicador pasa a «aviso» a partir de este ping (ms). */
 const NET_WARN_MS = 120
@@ -25,4 +32,24 @@ export function netText(
 
 export function netLevel(rttMs: number | null): 'ok' | 'warn' | 'bad' {
   return rttMs === null || rttMs < NET_WARN_MS ? 'ok' : rttMs < NET_BAD_MS ? 'warn' : 'bad'
+}
+
+/** Qué tapan el marcador y los botones táctiles sobre `stage`, medido en el DOM. */
+export function measureViewport(stage: HTMLElement, score: HTMLElement, pad: HTMLElement): CourtViewport {
+  let cache: { at: number; key: string; value: ReturnType<CourtViewport> } | null = null
+  return (view) => {
+    const at = performance.now()
+    const key = `${view.w}×${view.h}`
+    if (cache && cache.key === key && at - cache.at < MEASURE_MS) return cache.value
+    const top = stage.getBoundingClientRect().top
+    const actions = pad.querySelector('.ct-actions')?.getBoundingClientRect()
+    const value = courtViewport({
+      view,
+      touch: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+      scoreBottom: score.getBoundingClientRect().bottom - top,
+      controlsTop: actions && actions.height > 0 ? actions.top - top - 8 : null,
+    })
+    cache = { at, key, value }
+    return value
+  }
 }

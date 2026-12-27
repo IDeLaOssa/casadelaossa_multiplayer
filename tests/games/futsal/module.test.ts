@@ -6,7 +6,9 @@ import { createLocalSession } from '../../../src/games/local-session'
 import { createKeyboardMouseInput } from '../../../src/input/keyboard-mouse'
 
 // Phaser no se carga en jsdom: la capa de dibujo y la librería van mockeadas.
-const renderer = { draw: vi.fn(), destroy: vi.fn() }
+/** Cámara fija del campo simulado: en el centro de la vista, (400, 250) a 0,5 px/u. */
+const CAMERA = { cam: { x: 400, y: 250, zoom: 0.5 }, view: { w: 534, h: 312 } }
+const renderer = { draw: vi.fn(), destroy: vi.fn(), camera: () => CAMERA }
 /** onReady del último campo creado: la escena de Phaser lo llama al dibujar el campo. */
 let pitchReady: (() => void) | null = null
 const createPitchRenderer = vi.fn((_phaser: unknown, parent: HTMLElement, _side: string, onReady: () => void, _avatars?: unknown) => {
@@ -262,10 +264,7 @@ describe('módulo del fútbol sala', () => {
   })
 
   describe('apuntar con el ratón', () => {
-    const MX = 34
-    const MT = 48
-    const MB = 24
-    /** Canvas simulado en (100, 50) a la mitad de tamaño del lienzo del juego (1068 × 624). */
+    /** Canvas simulado en (100, 50), del tamaño de la vista de la cámara simulada. */
     async function withCanvas(side: 'host' | 'guest' = 'host') {
       const s = setup(side, true)
       await flush()
@@ -284,23 +283,23 @@ describe('módulo del fútbol sala', () => {
     it('un pointermove de ratón sobre el campo llega como aimX/aimY en coordenadas del campo', async () => {
       const { container } = await withCanvas()
       const stage = container.querySelector('.fs-stage')!
-      // Centro del canvas → centro del lienzo del juego (con márgenes).
+      // Centro de la vista → centro de la cámara.
       move(stage, 'pointermove', 100 + 267, 50 + 156)
       expect(ctl.session!.input.hasPointer?.()).toBe(true)
-      expect(ctl.session!.input.get('aimX')).toBeCloseTo((1000 + 2 * MX) / 2 - MX, 6)
-      expect(ctl.session!.input.get('aimY')).toBeCloseTo((600 + MT + MB) / 2 - MT, 6)
-      // Esquina superior izquierda del canvas → (−margen, −margen superior).
+      expect(ctl.session!.input.get('aimX')).toBeCloseTo(400, 6)
+      expect(ctl.session!.input.get('aimY')).toBeCloseTo(250, 6)
+      // Esquina superior izquierda: media vista (a 0,5 px/u) antes del centro.
       move(stage, 'pointermove', 100, 50)
-      expect(ctl.session!.input.get('aimX')).toBeCloseTo(-MX, 6)
-      expect(ctl.session!.input.get('aimY')).toBeCloseTo(-MT, 6)
+      expect(ctl.session!.input.get('aimX')).toBeCloseTo(400 - 534, 6)
+      expect(ctl.session!.input.get('aimY')).toBeCloseTo(250 - 312, 6)
     })
 
     it('un pointerdown de ratón también apunta', async () => {
       const { container } = await withCanvas()
       move(container.querySelector('.fs-stage')!, 'pointerdown', 100 + 534, 50 + 312)
       expect(ctl.session!.input.hasPointer?.()).toBe(true)
-      expect(ctl.session!.input.get('aimX')).toBeCloseTo(1000 + MX, 6)
-      expect(ctl.session!.input.get('aimY')).toBeCloseTo(600 + MB, 6)
+      expect(ctl.session!.input.get('aimX')).toBeCloseTo(400 + 534, 6)
+      expect(ctl.session!.input.get('aimY')).toBeCloseTo(250 + 312, 6)
     })
 
     it('un toque con el dedo sobre el campo no activa hasPointer', async () => {
@@ -403,5 +402,20 @@ describe('módulo del fútbol sala', () => {
     await flush()
     expect(createPitchRenderer).not.toHaveBeenCalled()
     expect(ctl.stop).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('pantalla completa', () => {
+  it('el juego pide pantalla completa y el rótulo de ayuda desaparece a los 5 s', () => {
+    expect(futsalModule.immersive).toBe(true)
+    vi.useFakeTimers()
+    const { container, game } = setup('host')
+    const help = container.querySelector<HTMLElement>('.fs-help')!
+    vi.advanceTimersByTime(4999)
+    expect(help.hidden).toBe(false)
+    vi.advanceTimersByTime(1)
+    expect(help.hidden).toBe(true)
+    game.destroy()
+    vi.useRealTimers()
   })
 })

@@ -413,6 +413,7 @@ async function run(browser) {
     await b.screenshot({ path: join(SHOTS, 't6-carrera-gp-iphone.png') })
     const v = await viewOf(a)
     if (!v || !(v.dist > 200)) throw new Error('el coche no avanza en el GP: ' + JSON.stringify(v))
+    await a.locator('.match-menu-btn').click()
     await a.locator('.btn-leave').click()
     await a.getByRole('button', { name: 'Abandonar' }).last().click()
     await a.locator('.result-card').waitFor({ timeout: 30_000 })

@@ -14,6 +14,8 @@ import type * as PhaserNS from 'phaser'
 import type { Avatar } from '../../core/types'
 import { createStrideAnimator, FRAMES, POSES, type Frame, type StrideAnimator } from '../court/anim'
 import { avatarCanvas, defaultAvatar, type Team } from '../court/avatars'
+import type { Cam, Size } from '../court/camera'
+import { createCourtView, type CourtViewport } from '../court/view'
 import { BALL_R, DRIBBLE_CD_MS, GOAL_W, PLAYER_R, SHOT_MIN, keeperY } from './config'
 import { prefersReducedMotion } from '../../ui/motion'
 import type { FsView } from './controller'
@@ -28,7 +30,6 @@ export type { Team }
 export { defaultAvatar }
 
 export const PITCH_COLORS = {
-  surround: 0x14532d,
   court: 0x1d6fa5,
   plank: 0x2179b3,
   area: 0x1a5f8f,
@@ -138,7 +139,15 @@ export function shotArrow(at: Vec, dir: Vec, charge: number): Vec[] | null {
   return [at2(start, -sw), at2(start + shaft, -sw), at2(start + shaft, -hw), at2(start + shaft + head, 0), at2(start + shaft, hw), at2(start + shaft, sw), at2(start, sw)]
 }
 
-export type PitchRenderer = { draw(v: FsView): void; destroy(): void }
+/** Cuánto parqué se pinta más allá de las bandas (u): el fondo de la pantalla sigue siendo suelo. */
+const FLOOR_PAD = 1200
+
+export type PitchRenderer = {
+  draw(v: FsView): void
+  /** La cámara del último fotograma y el tamaño de la vista (para apuntar con el ratón). */
+  camera(): { cam: Cam; view: Size } | null
+  destroy(): void
+}
 
 /**
  * `onReady` se llama una vez, cuando la escena ya ha creado su lienzo y el campo se puede dibujar.
@@ -150,8 +159,11 @@ export function createPitchRenderer(
   mySide: Side,
   onReady?: () => void,
   avatars: Record<Team, Avatar | null> = { mine: null, rival: null },
+  viewport?: CourtViewport,
 ): PitchRenderer {
   const rival: Side = mySide === 'host' ? 'guest' : 'host'
+  const view = createCourtView(parent, { w: SCREEN_W, h: SCREEN_H }, { x: MX, y: MT }, viewport)
+  let scene: PhaserNS.Scene | null = null
   let pitchG: G | null = null
   let ground: G | null = null
   let ballG: G | null = null
@@ -195,11 +207,10 @@ export function createPitchRenderer(
   function drawPitch(t: G) {
     const W = SCREEN_W
     const H = SCREEN_H
-    t.fillStyle(C.surround).fillRect(-MX, -MT, W + 2 * MX, H + MT + PITCH_MARGIN.bottom)
-    // Parqué: tablas verticales alternas.
-    t.fillStyle(C.court).fillRect(0, 0, W, H)
+    // Parqué: tablas verticales alternas, también fuera de las bandas.
+    t.fillStyle(C.court).fillRect(-FLOOR_PAD, -FLOOR_PAD, W + 2 * FLOOR_PAD, H + 2 * FLOOR_PAD)
     t.fillStyle(C.plank)
-    for (let x = 0; x < W; x += 40) t.fillRect(x, 0, 20, H)
+    for (let x = -FLOOR_PAD; x < W + FLOOR_PAD; x += 40) t.fillRect(x, -FLOOR_PAD, 20, H + 2 * FLOOR_PAD)
     // Áreas (semicírculo apoyado en la línea de gol) con su punto de penalti.
     t.fillStyle(C.area, 0.9)
     t.beginPath().arc(0, H / 2, AREA_R, -Math.PI / 2, Math.PI / 2).closePath().fillPath()
@@ -373,10 +384,13 @@ export function createPitchRenderer(
   }
 
   function paint(v: FsView) {
-    if (!ground) return
+    if (!ground || !scene) return
     const now = performance.now()
     const w = v.world
     const l = sceneLayout(v, mySide)
+    const cam = view.follow(scene, l.players.mine, l.ball)
+    // El rótulo del gol, siempre en lo que se está viendo.
+    goalText?.setPosition(MX + cam.x, MT + cam.y - 60)
     ground.clear()
     overlay!.clear()
     drawFootRing(ground, l.keepers.mine, C.mine)
@@ -394,16 +408,16 @@ export function createPitchRenderer(
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent,
-    width: SCREEN_W + 2 * MX,
-    height: SCREEN_H + MT + PITCH_MARGIN.bottom,
-    backgroundColor: '#14532d',
+    ...view.config(),
+    backgroundColor: '#1d6fa5',
     banner: false,
     audio: { noAudio: true },
     // La entrada la lee el InputSource de la partida, no Phaser.
     input: { keyboard: false, mouse: false, touch: false, gamepad: false },
-    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+    scale: { mode: Phaser.Scale.NONE },
     scene: {
       create(this: PhaserNS.Scene) {
+        scene = this
         const layer = (depth: number) => this.add.graphics().setPosition(MX, MT).setDepth(depth)
         pitchG = layer(0)
         ground = layer(50)
@@ -439,12 +453,19 @@ export function createPitchRenderer(
     },
   })
 
+  view.watch(game, () => {
+    if (pending) paint(pending)
+  })
+
   return {
     draw(v) {
       pending = v
       paint(v)
     },
+    camera: view.camera,
     destroy() {
+      view.destroy()
+      scene = null
       pitchG = ground = ballG = overlay = null
       goalText = null
       ballTrail.length = 0

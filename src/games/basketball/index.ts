@@ -3,7 +3,7 @@ import { matchMs } from './config'
 import { startBasketball, type BcView } from './controller'
 import type { CourtRenderer } from './render'
 import { createTouchPad, mergeInputs } from '../court/touch'
-import { formatClock, netLevel, netText } from '../court/hud'
+import { HELP_MS, formatClock, measureViewport, netLevel, netText } from '../court/hud'
 import type { Side } from './types'
 import '../court/court.css'
 import './basketball.css'
@@ -59,15 +59,17 @@ export function mountBasketball(container: HTMLElement, session: MatchSession): 
     if (e.pointerType === 'touch') e.stopPropagation()
   }
   courtBox.addEventListener('pointerdown', onCourtDown)
-  // Controles, en una línea bajo la pista: el de teclado en escritorio y el táctil en el móvil (CSS).
+  // Controles, en un rótulo sobre la pista durante los primeros segundos: el de teclado en
+  // escritorio y el táctil en el móvil (CSS).
   const help = el('p', 'bc-help')
   help.append(
     el('span', 'bc-help-keys', 'Mover: WASD o flechas · Tirar: Espacio (mantén y suelta en el verde) · Crossover: Shift · Robar/Tapón: Q'),
     el('span', 'bc-help-touch', 'Arrastra a la izquierda para moverte · Mantén Tirar y suelta en el verde'),
   )
   const pad = createTouchPad({ action1: 'Tirar', dribble: 'Crossover', steal: 'Robar' })
-  root.append(score, courtBox, help, pad.el)
+  root.append(courtBox, score, help, pad.el)
   container.append(root)
+  const helpTimer = setTimeout(() => (help.hidden = true), HELP_MS)
 
   const setScore = (mine: number, theirs: number) => {
     myPoints.textContent = String(mine)
@@ -122,6 +124,7 @@ export function mountBasketball(container: HTMLElement, session: MatchSession): 
           if (!destroyed) controller.ready()
         },
         { mine: session.me.avatar, rival: session.opponent.avatar },
+        measureViewport(stage, score, pad.el),
       )
     })
     .catch((err) => {
@@ -135,6 +138,7 @@ export function mountBasketball(container: HTMLElement, session: MatchSession): 
       if (destroyed) return
       destroyed = true
       controller.stop()
+      clearTimeout(helpTimer)
       // Solo el pad: la entrada de la sesión es de quien la creó.
       pad.destroy()
       court?.destroy()
@@ -152,4 +156,5 @@ export const basketballModule: GameModule = {
   mode: 'realtime',
   preload: loadPhaser,
   mount: mountBasketball,
+  immersive: true,
 }

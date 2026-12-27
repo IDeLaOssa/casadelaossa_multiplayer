@@ -130,4 +130,5 @@ export const airhockeyModule: GameModule = {
   mode: 'realtime',
   preload: loadPhaser,
   mount: mountAirHockey,
+  immersive: true,
 }

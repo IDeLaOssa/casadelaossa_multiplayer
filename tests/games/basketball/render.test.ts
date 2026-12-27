@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Avatar } from '../../../src/core/types'
 import { FRAMES } from '../../../src/games/court/anim'
-import { BALL_R, COURT_H, COURT_W, PLAYER_R, RIM } from '../../../src/games/basketball/config'
+import { BALL_R, PLAYER_R, RIM } from '../../../src/games/basketball/config'
 import type { BcView } from '../../../src/games/basketball/controller'
 import { initialWorld } from '../../../src/games/basketball/physics'
 import {
@@ -126,6 +126,7 @@ function fakePhaser() {
         return api
       },
     },
+    cameras: { main: { setZoom: vi.fn(), centerOn: vi.fn() } },
     textures: { addCanvas: (key: string) => { textures.push(key) } },
   }
   const Phaser = {
@@ -142,11 +143,11 @@ describe('createCourtRenderer con Phaser simulado', () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
-  it('el lienzo es la pista más el margen', () => {
+  it('el lienzo sigue el tamaño del contenedor (800 × 500 si aún no mide)', () => {
     const f = fakePhaser()
     createCourtRenderer(f.Phaser as never, document.createElement('div'), 'host')
-    expect(f.config().width).toBe(COURT_W + 2 * COURT_MARGIN.x)
-    expect(f.config().height).toBe(COURT_H + COURT_MARGIN.top + COURT_MARGIN.bottom)
+    expect(f.config().width).toBe(800)
+    expect(f.config().height).toBe(500)
   })
 
   it('crea una textura por postura de cada avatar (2 jugadores) y una imagen de pie para cada uno', () => {

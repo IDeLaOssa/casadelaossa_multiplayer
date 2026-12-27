@@ -16,7 +16,7 @@ import {
   GOAL_TEXT_MS,
   TRAIL_MAX,
 } from '../../../src/games/futsal/render'
-import { SCREEN_H, SCREEN_W, worldToScreen } from '../../../src/games/futsal/screen'
+import { SCREEN_W, worldToScreen } from '../../../src/games/futsal/screen'
 import type { Side } from '../../../src/games/futsal/types'
 
 const view = (side: Side, f: (w: FsView['world']) => void = () => {}): FsView => {
@@ -163,7 +163,7 @@ function fakePhaser() {
       },
     },
     textures: { addCanvas: (key: string) => { textures.push(key) } },
-    cameras: { main: { setScroll: vi.fn() } },
+    cameras: { main: { setZoom: vi.fn(), centerOn: vi.fn() } },
   }
   const Phaser = {
     AUTO: 0,
@@ -179,12 +179,11 @@ describe('createPitchRenderer con Phaser simulado', () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
-  it('el lienzo es horizontal: el campo de 1000 × 600 más el margen', () => {
+  it('el lienzo sigue el tamaño del contenedor (800 × 500 si aún no mide) y no usa FIT', () => {
     const f = fakePhaser()
     createPitchRenderer(f.Phaser as never, document.createElement('div'), 'host')
-    expect(f.config().width).toBe(SCREEN_W + 2 * PITCH_MARGIN.x)
-    expect(f.config().height).toBe(SCREEN_H + PITCH_MARGIN.top + PITCH_MARGIN.bottom)
-    expect(f.config().width).toBeGreaterThan(f.config().height)
+    expect(f.config().width).toBe(800)
+    expect(f.config().height).toBe(500)
   })
 
   it('crea las posturas de cada avatar (2 jugadores y 2 porteros) y una imagen de pie para cada uno', () => {

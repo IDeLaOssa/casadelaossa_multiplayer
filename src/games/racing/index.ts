@@ -1,6 +1,6 @@
 import type { GameInstance, GameModule, MatchSession } from '../../core/contracts'
 import { mergeInputs } from '../court/touch'
-import { netLevel, netText } from '../court/hud'
+import { HELP_MS, netLevel, netText } from '../court/hud'
 import { raceLaps } from './config'
 import { startRacing, type RcView } from './controller'
 import { createMinimap } from './minimap'
@@ -97,7 +97,8 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
   result.hidden = true
   box.append(stage, hud, minimap.el, countdown, wait, result)
 
-  // Controles, en una línea bajo el juego: el de teclado en escritorio y el táctil en el móvil (CSS).
+  // Controles, en un rótulo sobre el juego durante los primeros segundos: el de teclado en
+  // escritorio y el táctil en el móvil (CSS).
   const help = el('p', 'rc-help')
   help.append(
     el('span', 'rc-help-keys', 'Acelerar: W o ↑ · Frenar: S o ↓ · Girar: A/D o ←/→ · Derrapar: Espacio (freno de mano)'),
@@ -108,6 +109,7 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
   const pad = createRacePad({ car: () => myCar })
   root.append(box, help, pad.el)
   container.append(root)
+  const helpTimer = setTimeout(() => (help.hidden = true), HELP_MS)
   // Un clic o un toque en el juego no es el freno de mano (botón 0 del ratón = action1).
   const onDown = (e: PointerEvent) => e.stopPropagation()
   root.addEventListener('pointerdown', onDown)
@@ -222,6 +224,7 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
       if (destroyed) return
       destroyed = true
       controller.stop()
+      clearTimeout(helpTimer)
       // Solo el pad: la entrada de la sesión es de quien la creó.
       pad.destroy()
       renderer?.destroy()
@@ -241,5 +244,6 @@ export const racingModule: GameModule = {
   resolveOptions: (options, matchId) => ({ ...options, circuit: resolveCircuit(options.circuit, matchId) }),
   preload: loadPhaser,
   mount: mountRacing,
+  immersive: true,
   checkScore: raceScoreFits,
 }

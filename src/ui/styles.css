@@ -1179,3 +1179,116 @@ a.btn { text-decoration: none; }
 .admin-tournament .field-inline { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
 .admin-tournament .input-num { width: 5.5rem; }
 .admin-tournament .legend { display: flex; flex-direction: column; gap: 0.35rem; }
+
+/* ---------- partida a pantalla completa (juegos `immersive`) ---------- */
+/* Encima de la cabecera de la app y por debajo de los avisos de reto y los diálogos. */
+.screen-match.is-immersive {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  /* Bajo el marcador (y el ping): ahí salen avisos y burbujas. */
+  --under-score: 76px;
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--panel);
+  animation: none;
+}
+html:has(.screen-match.is-immersive),
+body:has(.screen-match.is-immersive) { overflow: hidden; overscroll-behavior: none; }
+#app:has(.screen-match.is-immersive) .app-header { display: none; }
+.screen-match.is-immersive .match-stage { position: absolute; inset: 0; }
+.screen-match.is-immersive > .loading { position: absolute; top: 35%; left: 1rem; right: 1rem; z-index: 2; }
+
+.screen-match.is-immersive .match-notices {
+  position: absolute;
+  top: calc(var(--safe-top) + var(--under-score));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+}
+.screen-match.is-immersive .match-notice { margin: 0; background: rgba(10, 12, 16, 0.92); }
+.screen-match.is-immersive .match-notice[hidden] { display: none; }
+
+.match-corner {
+  position: absolute;
+  top: calc(var(--safe-top) + 8px);
+  right: calc(var(--safe-right) + 8px);
+  z-index: 7;
+  display: flex;
+  gap: 8px;
+}
+.match-corner-slot { display: contents; }
+.match-corner .reactions-toggle,
+.match-menu-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  line-height: 1;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.match-menu-btn { font-size: 1.5rem; font-weight: 700; cursor: pointer; }
+.match-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 180px;
+  padding: 0.7rem 0.8rem 0.8rem;
+  border-radius: 12px;
+  background: var(--slate);
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.45);
+}
+.match-menu[hidden] { display: none; }
+.match-menu-title { margin: 0; text-align: center; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--amber); }
+.match-menu .btn-leave { margin: 0; background: rgba(0, 0, 0, 0.35); }
+.match-corner .reactions-picker {
+  left: auto;
+  right: 0;
+  transform: none;
+  z-index: 3;
+  max-width: calc(100vw - 16px - var(--safe-right));
+  max-height: calc(100dvh - 70px);
+  overflow-y: auto;
+}
+
+/* Puntos (invisibles) de las burbujas: yo a la izquierda y el rival a la derecha. */
+.match-anchor {
+  position: absolute;
+  top: calc(var(--safe-top) + var(--under-score));
+  width: 48px;
+  height: 44px;
+  z-index: 5;
+  pointer-events: none;
+}
+.match-anchor.match-me { left: 12%; }
+.match-anchor.match-opponent { right: 12%; }
+.match-anchor .reaction-bubble { left: 0; right: auto; }
+
+/* Móvil muy estrecho: el marcador baja bajo los botones. */
+@media (max-width: 360px) {
+  .screen-match.is-immersive { --under-score: 128px; }
+}

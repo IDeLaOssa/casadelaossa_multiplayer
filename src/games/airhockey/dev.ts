@@ -5,12 +5,16 @@
  */
 import { createKeyboardMouseInput } from '../../input/keyboard-mouse'
 import { createLocalSession } from '../local-session'
+import { mountDevMatch } from '../../ui/dev-match'
 import '../../ui/fonts.css'
 import '../../ui/styles.css'
 import { airhockeyModule } from './index'
 
 const app = document.getElementById('app')!
-app.innerHTML = `
+if (new URLSearchParams(location.search).has('partida')) {
+  mountDevMatch(app, 'Air hockey')
+} else {
+  app.innerHTML = `
   <h1 class="dev-title">Air hockey · banco de pruebas local</h1>
   <div class="dev-boards">
     <section aria-label="Mesa del anfitrión"><h2>Anfitrión</h2><div class="table" id="host"></div></section>
@@ -20,6 +24,7 @@ app.innerHTML = `
   <ol id="log" aria-live="polite"></ol>
   <button type="button" id="restart">Nueva partida</button>
 `
+}
 const log = document.getElementById('log')!
 
 let cleanups: (() => void)[] = []

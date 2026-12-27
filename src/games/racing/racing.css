@@ -1,14 +1,10 @@
 .rc-root {
-  /* Alto que ocupa lo que hay por encima y por debajo del juego (cabecera, partida, ayuda). */
-  --rc-reserve: 300px;
-  /* Proporción del juego en escritorio (ancho / alto). */
-  --rc-ar: 1.6;
   --rc-bg: #3c7436;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
+  position: relative;
   width: 100%;
+  height: 100%;
+  min-height: 240px;
+  overflow: hidden;
   color: var(--chalk, #f3ecdc);
   font-family: var(--font, system-ui, sans-serif);
 }
@@ -18,14 +14,10 @@
 
 /* El juego: el lienzo de Phaser y, encima, HUD, minimapa y avisos (DOM). */
 .rc-root .rc-box {
-  position: relative;
-  width: min(100%, 1100px, calc((100dvh - var(--rc-reserve)) * var(--rc-ar)));
-  min-width: 160px;
-  aspect-ratio: 16 / 10;
-  border-radius: 12px;
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   background: var(--rc-bg);
-  box-shadow: 0 0 0 3px var(--board-line, #333), 0 10px 30px rgba(0, 0, 0, 0.45);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -45,11 +37,11 @@
   background: rgba(0, 0, 0, 0.35);
 }
 
-/* HUD arriba a la izquierda. */
+/* HUD arriba a la izquierda (los botones de la partida van arriba a la derecha). */
 .rc-root .rc-hud {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  left: calc(8px + env(safe-area-inset-left, 0px));
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -82,11 +74,11 @@
 .rc-root .rc-net[data-level='warn'] { color: #fbbf24; }
 .rc-root .rc-net[data-level='bad'] { color: #f87171; }
 
-/* Minimapa arriba a la derecha. */
+/* Minimapa a la derecha, bajo los botones de la partida. */
 .rc-root .rc-minimap {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: calc(60px + env(safe-area-inset-top, 0px));
+  right: calc(8px + env(safe-area-inset-right, 0px));
   padding: 4px;
   border-radius: 10px;
   background: rgba(0, 0, 0, 0.45);
@@ -129,7 +121,7 @@
 }
 .rc-root .rc-wait.rc-wait-race {
   /* Mitad de carrera: tira pequeña pegada arriba, lejos del coche (que está en el centro). */
-  top: 0.5rem;
+  top: calc(60px + env(safe-area-inset-top, 0px));
   transform: translateX(-50%);
   padding: 0.25rem 0.7rem;
   font-size: 0.8rem;
@@ -139,7 +131,7 @@
   /* Arriba en el centro: al terminar, la cámara enseña el circuito entero y la meta (abajo en
      los cuatro circuitos) con el rival que llega. Tapa el HUD si no cabe al lado: lo repite. */
   position: absolute;
-  top: 8px;
+  top: calc(60px + env(safe-area-inset-top, 0px));
   z-index: 2;
   left: 50%;
   transform: translateX(-50%);
@@ -164,50 +156,79 @@
 .rc-root .rc-result-line.rc-rival .rc-result-name { color: #f87171; }
 .rc-root .rc-result-wait { color: var(--muted, #b4c4b8); font-size: 0.9rem; }
 
-/* Texto de los controles bajo el juego. */
+/* Rótulo de los controles: translúcido, solo al empezar. */
 .rc-root .rc-help {
+  position: absolute;
+  left: 50%;
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 2;
+  width: max-content;
+  max-width: calc(100% - 24px);
   margin: 0;
-  max-width: 100%;
-  font-size: 0.8rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.6);
+  font-size: 0.78rem;
   line-height: 1.3;
   text-align: center;
-  color: var(--muted, #b4c4b8);
+  pointer-events: none;
 }
+.rc-root .rc-help[hidden] { display: none; }
 .rc-root .rc-help-touch { display: none; }
 
-/* Pad táctil: solo con pantalla táctil. ◀ ▶ a la izquierda; Frenar y Derrapar a la derecha. */
+/* Pad táctil (solo con pantalla táctil), sobre el juego: la dirección abajo a la izquierda,
+   Frenar y Derrapar abajo a la derecha. Solo los mandos reciben toques. */
 .rc-root .rc-pad {
   display: none;
-  width: 100%;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0 calc(6px + env(safe-area-inset-right, 0px)) 0 calc(6px + env(safe-area-inset-left, 0px));
-  box-sizing: border-box;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
-.rc-root .rc-pad-steer,
-.rc-root .rc-pad-pedals { display: flex; gap: 12px; align-items: center; }
+.rc-root .rc-pad-steer {
+  position: absolute;
+  left: calc(8px + env(safe-area-inset-left, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.rc-root .rc-pad-steer > * { pointer-events: auto; }
+/* Joystick flotante: la zona es la mitad de abajo a la izquierda. */
+.rc-root .rc-pad[data-steer='stick'] .rc-pad-steer { left: 0; bottom: 0; width: 45%; height: 55%; align-items: stretch; }
+.rc-root .rc-pad[data-steer='stick'] .rc-stick { flex: 1; }
+.rc-root .rc-pad-pedals {
+  position: absolute;
+  right: calc(8px + env(safe-area-inset-right, 0px));
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  width: 152px;
+  height: 120px;
+}
 .rc-root .rc-btn {
-  width: 78px;
-  height: 78px;
+  width: 64px;
+  height: 64px;
   border: 2px solid rgba(0, 0, 0, 0.45);
   border-radius: 999px;
-  font: 700 0.85rem var(--font, system-ui, sans-serif);
+  font: 700 0.72rem var(--font, system-ui, sans-serif);
   color: #0b1220;
   background: #e5e7eb;
-  opacity: 0.85;
+  opacity: 0.55;
   transition: opacity 80ms linear, transform 80ms linear;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }
+.rc-root .rc-pad-pedals .rc-btn { position: absolute; pointer-events: auto; }
 .rc-root .rc-btn-left,
-.rc-root .rc-btn-right { font-size: 1.7rem; background: #facc15; }
-.rc-root .rc-btn-brake { background: #f87171; }
-.rc-root .rc-btn-drift { background: #38bdf8; }
-.rc-root .rc-btn.rc-pressed { opacity: 1; transform: scale(0.94); }
+.rc-root .rc-btn-right { width: 72px; height: 72px; font-size: 1.6rem; background: #facc15; }
+/* En arco: derrapar (la acción principal) en la esquina y frenar a su lado, algo más arriba. */
+.rc-root .rc-btn-drift { right: 0; bottom: 0; width: 80px; height: 80px; background: #38bdf8; }
+.rc-root .rc-btn-brake { right: 88px; bottom: 36px; background: #f87171; }
+.rc-root .rc-btn.rc-pressed { opacity: 0.95; transform: scale(0.94); }
 
 /* Volante en pantalla: se gira con un dedo en círculo; el SVG rota con transform. */
 .rc-root .rc-wheel {
@@ -230,8 +251,8 @@
 }
 .rc-root .rc-stick-base {
   position: absolute;
-  left: 72px;
-  top: 50%;
+  left: calc(72px + env(safe-area-inset-left, 0px));
+  top: calc(100% - 76px - env(safe-area-inset-bottom, 0px));
   width: 104px;
   height: 104px;
   margin: -52px 0 0 -52px;
@@ -239,19 +260,22 @@
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.55);
   border: 3px solid rgba(229, 231, 235, 0.75);
+  opacity: 0.55;
   display: grid;
   place-items: center;
   pointer-events: none;
 }
 .rc-root .rc-stick-knob { width: 50px; height: 50px; border-radius: 999px; background: #facc15; border: 2px solid rgba(0, 0, 0, 0.45); box-sizing: border-box; }
+.rc-root .rc-stick-on .rc-stick-base { opacity: 0.95; }
 .rc-root .rc-stick-hint {
   position: absolute;
-  left: 134px;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  max-width: 92px;
-  font-size: 0.78rem;
+  left: 12px;
+  bottom: calc(140px + env(safe-area-inset-bottom, 0px));
+  max-width: 120px;
+  padding: 0.3rem 0.5rem;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.6);
+  font-size: 0.75rem;
   font-weight: 700;
   line-height: 1.2;
   pointer-events: none;
@@ -270,8 +294,8 @@
 }
 .rc-root .rc-tilt::before { content: ''; position: absolute; left: 50%; top: 6px; bottom: 6px; width: 2px; background: rgba(229, 231, 235, 0.5); }
 .rc-root .rc-tilt-dot { width: 18px; height: 18px; border-radius: 999px; background: #facc15; transition: transform 60ms linear; }
-/* Selector de modo: en el centro del pad, lejos del HUD y del minimapa (arriba del juego). */
-.rc-root .rc-pad-mode { position: relative; display: flex; flex-direction: column; gap: 4px; align-items: center; justify-content: center; }
+/* Selector de modo: arriba a la derecha, bajo los botones de la partida (nunca bajo un pulgar). */
+.rc-root .rc-pad-mode { position: absolute; top: calc(60px + env(safe-area-inset-top, 0px)); right: calc(8px + env(safe-area-inset-right, 0px)); z-index: 2; pointer-events: auto; }
 .rc-root .rc-mode-btn,
 .rc-root .rc-mode-opt {
   min-height: 44px;
@@ -284,25 +308,24 @@
   background: rgba(15, 23, 42, 0.7);
   white-space: nowrap;
 }
-/* El menú abierto sale hacia arriba, sobre el borde bajo del juego (no sobre el HUD ni el minimapa). */
+/* El menú de modos se abre hacia abajo, por encima del minimapa. */
 .rc-root .rc-mode-menu {
   position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  margin-bottom: 4px;
+  top: 100%;
+  right: 0;
+  margin-top: 4px;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  z-index: 2;
 }
+.rc-root .rc-mode-opt { background: #0f172a; }
 .rc-root .rc-mode-opt[aria-pressed='true'] { background: #facc15; color: #0b1220; border-color: #facc15; }
 .rc-root .rc-pad-notice {
   position: absolute;
   left: 8px;
   right: 8px;
-  bottom: 100%;
-  margin: 0 0 4px;
+  bottom: calc(184px + env(safe-area-inset-bottom, 0px));
+  margin: 0;
   padding: 0.25rem 0.5rem;
   border-radius: 8px;
   text-align: center;
@@ -320,92 +343,31 @@
   .rc-root .rc-names { font-size: 0.72rem; }
   .rc-root .rc-name-text { max-width: 6rem; }
 }
-
-@media (pointer: coarse) {
-  /* Vertical: el juego a todo lo ancho, con el alto que dejan cabecera, partida, ayuda y pad. */
-  .rc-root { --rc-reserve: 88px; --rc-pad-h: 96px; gap: 0.3rem; }
-  /* Con el joystick el pulgar necesita sitio, y Frenar y Derrapar van uno sobre otro, más grandes. */
-  .rc-root:has(.rc-pad[data-steer='stick']) { --rc-pad-h: 184px; }
-  .rc-root .rc-box {
-    width: 100%;
-    aspect-ratio: auto;
-    height: max(240px, calc(100dvh - var(--rc-reserve) - var(--rc-pad-h)));
-  }
-  .rc-root .rc-help { font-size: 0.75rem; }
-  .rc-root .rc-help-keys { display: none; }
-  .rc-root .rc-help-touch { display: inline; }
-  .rc-root .rc-pad { display: flex; height: var(--rc-pad-h); position: relative; }
-  .rc-root .rc-pad[data-steer='stick'] .rc-pad-steer { flex: 1; align-self: stretch; }
-  .rc-root .rc-pad[data-steer='stick'] .rc-pad-pedals { flex-direction: column; gap: 8px; }
-  .rc-root .rc-pad[data-steer='stick'] .rc-pad-pedals .rc-btn { width: 116px; height: 86px; border-radius: 26px; font-size: 1rem; }
-  /* El selector, en la esquina del juego: en la zona del pulgar se pulsaría sin querer. */
-  .rc-root .rc-pad[data-steer='stick'] .rc-pad-mode { position: absolute; right: 6px; bottom: calc(100% + 30px); }
-  /* Esto toca clases de la pantalla de partida (src/ui/screens/match.ts y styles.css) desde el
-     CSS del juego, como el baloncesto: va contra la regla de que un juego no toca nada fuera de
-     su carpeta (spec §11), y se deja así a sabiendas. Solo con las carreras montadas en una
-     pantalla táctil: quita el relleno de la página para que el juego y el pad quepan sin
-     desplazar. Si cambian esas clases, hay que revisarlo. */
-  .app-outlet:has(.rc-root) { padding: 0.25rem 0.5rem 0; }
-  /* Durante la carrera cada píxel es pista: fuera la barra de la app y las tarjetas (los nombres ya
-     están en el HUD). Queda una fila con «Carreras», Abandonar y 😀. */
-  #app:has(.rc-root) .app-header { display: none; }
-  .screen-match:has(.rc-root) .match-player { display: none; }
-  .screen-match:has(.rc-root) .match-head { display: flex; justify-content: center; margin-bottom: 0.2rem; }
-  .screen-match:has(.rc-root) .match-vs { flex-direction: row; gap: 0.75rem; }
-  .screen-match:has(.rc-root) .match-vs .vs { display: none; }
+@media (max-width: 360px) {
+  .rc-root .rc-btn-left,
+  .rc-root .rc-btn-right { width: 64px; height: 64px; }
 }
 
-/* Horizontal: el juego en el centro con todo el alto; ◀ ▶ en la franja de la izquierda y
-   Frenar y Derrapar en la de la derecha, fuera del circuito. */
-@media (pointer: coarse) and (orientation: landscape) {
-  .rc-root {
-    --rc-reserve: 60px;
-    --rc-side: 84px;
-    display: grid;
-    grid-template-columns: var(--rc-side) 1fr var(--rc-side);
-    align-items: center;
-    column-gap: 0.4rem;
-    position: relative;
-  }
-  .rc-root .rc-box {
-    grid-column: 2;
-    grid-row: 1;
-    height: calc(100dvh - var(--rc-reserve));
-    min-height: 180px;
-  }
-  .rc-root .rc-help { display: none; }
-  .rc-root .rc-pad { display: contents; }
-  .rc-root .rc-pad-steer,
-  .rc-root .rc-pad-pedals { flex-direction: column; gap: 14px; grid-row: 1; align-self: end; margin-bottom: 8px; }
-  .rc-root .rc-pad-steer { grid-column: 1; justify-self: start; margin-left: env(safe-area-inset-left, 0px); }
-  .rc-root .rc-pad-pedals { grid-column: 3; justify-self: end; margin-right: env(safe-area-inset-right, 0px); }
-  .rc-root .rc-btn { width: 70px; height: 70px; }
-  .rc-root .rc-wheel { width: 76px; height: 76px; }
-  .rc-root .rc-pad-mode { grid-column: 1; grid-row: 1; align-self: start; justify-self: start; margin: 4px 0 0 env(safe-area-inset-left, 0px); }
-  .rc-root .rc-mode-menu { position: static; transform: none; margin: 0; }
-  .rc-root .rc-pad-notice { position: absolute; left: 50%; right: auto; bottom: 6px; transform: translateX(-50%); }
-  .rc-root .rc-btn-left,
-  .rc-root .rc-btn-right { font-size: 1.5rem; }
+@media (pointer: coarse) {
+  .rc-root .rc-pad { display: block; }
+  /* El selector del modo va donde estaba el minimapa: este baja. */
+  .rc-root .rc-minimap { top: calc(112px + env(safe-area-inset-top, 0px)); }
+  .rc-root .rc-help { bottom: calc(184px + env(safe-area-inset-bottom, 0px)); }
+  .rc-root .rc-help-keys { display: none; }
+  .rc-root .rc-help-touch { display: inline; }
+}
+
+/* Horizontal (poco alto): HUD compacto y la ayuda entre los dos mandos. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .rc-root .rc-help { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); max-width: calc(100% - 360px); }
   .rc-root .rc-minimap canvas { width: 96px; }
-  /* HUD compacto: el alto es escaso. */
-  .rc-root .rc-hud { top: 4px; left: 4px; padding: 0.15rem 0.4rem 0.2rem; gap: 0; }
+  .rc-root .rc-hud { padding: 0.15rem 0.4rem 0.2rem; gap: 0; }
   .rc-root .rc-lap { font-size: 0.7rem; }
   .rc-root .rc-time { font-size: 0.9rem; }
   .rc-root .rc-pos { font-size: 1.1rem; }
   .rc-root .rc-gap { font-size: 0.8rem; }
   .rc-root .rc-names { font-size: 0.68rem; }
   .rc-root .rc-net { font-size: 0.64rem; }
-  .rc-root .rc-minimap { top: 4px; right: 4px; padding: 2px; }
-  .screen-match:has(.rc-root) .match-vs .btn-leave { margin-top: 0; }
-  /* Joystick: la zona ocupa la franja y entra en el juego (transparente) hasta casi la mitad. */
-  .rc-root:has(.rc-pad[data-steer='stick']) { --rc-pad-h: auto; }
-  .rc-root .rc-pad[data-steer='stick'] .rc-pad-steer { grid-column: 1 / 3; align-self: stretch; justify-self: start; width: 46vw; margin-bottom: 0; z-index: 1; }
-  .rc-root .rc-pad[data-steer='stick'] .rc-stick { flex: 1; }
-  .rc-root .rc-pad[data-steer='stick'] .rc-stick-base { top: auto; bottom: 20px; margin-top: 0; }
-  .rc-root .rc-pad[data-steer='stick'] .rc-stick-on .rc-stick-base { bottom: auto; margin-top: -52px; }
-  .rc-root .rc-pad[data-steer='stick'] .rc-stick-hint { top: auto; bottom: 52px; transform: none; padding: 0.3rem 0.5rem; border-radius: 8px; color: #fff; background: rgba(0, 0, 0, 0.72); }
-  .rc-root .rc-pad[data-steer='stick'] .rc-pad-mode { position: static; z-index: 2; }
-  .rc-root .rc-pad[data-steer='stick'] .rc-pad-pedals .rc-btn { width: 84px; height: 84px; border-radius: 24px; font-size: 0.9rem; }
 }
 
 /* Flecha al rival fuera de la vista: en el borde, sin capturar toques. */

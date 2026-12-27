@@ -21,7 +21,7 @@ function capture(el: HTMLElement, id: number): void {
 /**
  * Joystick flotante a la izquierda (una zona: la base aparece donde toca el dedo) y botones
  * la acción principal (mantener para cargar), «dribble» y «steal» a la derecha; los textos los
- * pone cada juego (`labels`). La colocación (fuera del campo) la decide el CSS de cada juego.
+ * pone cada juego (`labels`). La colocación (encima del campo) está en court.css.
  */
 export function createTouchPad(labels: PadLabels): TouchPad {
   const el = document.createElement('div')

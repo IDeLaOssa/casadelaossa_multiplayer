@@ -12,6 +12,8 @@ import type * as PhaserNS from 'phaser'
 import type { Avatar } from '../../core/types'
 import { createStrideAnimator, FRAMES, POSES, type Frame, type StrideAnimator } from '../court/anim'
 import { avatarCanvas, defaultAvatar, type Team } from '../court/avatars'
+import { screenToField, type Cam } from '../court/camera'
+import { createCourtView, type CourtViewport } from '../court/view'
 import {
   BALL_R,
   BOARD_X,
@@ -41,7 +43,6 @@ export type { Team }
 export { defaultAvatar }
 
 export const COURT_COLORS = {
-  surround: 0x3b2412,
   court: 0xc98a4b,
   plank: 0xd69a5a,
   paint: 0xb9602f,
@@ -148,6 +149,11 @@ export function shotArc(from: Vec, to: Vec, dots = ARC_DOTS): (Vec & { r: number
   return out
 }
 
+/** Cuánto parqué se pinta más allá de las bandas (u): el fondo de la pantalla sigue siendo suelo. */
+const FLOOR_PAD = 1200
+/** Margen (px) con el que el rótulo de la canasta se queda a la vista. */
+const TEXT_PAD = 40
+
 export type CourtRenderer = { draw(v: BcView): void; destroy(): void }
 
 /**
@@ -160,8 +166,11 @@ export function createCourtRenderer(
   mySide: Side,
   onReady?: () => void,
   avatars: Record<Team, Avatar | null> = { mine: null, rival: null },
+  viewport?: CourtViewport,
 ): CourtRenderer {
   const rival: Side = mySide === 'host' ? 'guest' : 'host'
+  const view = createCourtView(parent, { w: COURT_W, h: COURT_H }, { x: MX, y: MT }, viewport)
+  let scene: PhaserNS.Scene | null = null
   let courtG: G | null = null
   let ground: G | null = null
   let ballG: G | null = null
@@ -195,11 +204,10 @@ export function createCourtRenderer(
   function drawCourt(t: G) {
     const W = COURT_W
     const H = COURT_H
-    t.fillStyle(C.surround).fillRect(-MX, -MT, W + 2 * MX, H + MT + COURT_MARGIN.bottom)
-    // Parqué: tablas verticales alternas.
-    t.fillStyle(C.court).fillRect(0, 0, W, H)
+    // Parqué: tablas verticales alternas, también fuera de las bandas.
+    t.fillStyle(C.court).fillRect(-FLOOR_PAD, -FLOOR_PAD, W + 2 * FLOOR_PAD, H + 2 * FLOOR_PAD)
     t.fillStyle(C.plank)
-    for (let x = 0; x < W; x += 40) t.fillRect(x, 0, 20, H)
+    for (let x = -FLOOR_PAD; x < W + FLOOR_PAD; x += 40) t.fillRect(x, -FLOOR_PAD, 20, H + 2 * FLOOR_PAD)
     // Zona pintada y círculo de tiros libres.
     t.fillStyle(C.paint, 0.55).fillRect(PAINT.x0, PAINT.y0, PAINT.x1 - PAINT.x0, PAINT.y1 - PAINT.y0)
     t.lineStyle(4, C.line, 0.95)
@@ -308,7 +316,7 @@ export function createCourtRenderer(
   }
 
   /** «+2»/«+3» sobre el aro al cambiar `lastBasket`; con movimiento reducido no sube ni se desvanece. */
-  function drawBasketText(v: BcView, now: number) {
+  function drawBasketText(v: BcView, now: number, cam: Cam) {
     const b = v.lastBasket
     if (b && b.n !== basketSeen) {
       basketSeen = b.n
@@ -323,12 +331,18 @@ export function createCourtRenderer(
       return
     }
     basketText.setVisible(true)
-    const y = RIM.y + MT - 44
+    // Sobre el aro; si el aro queda fuera de la vista, en el borde más cercano.
+    const shown = view.camera()!.view
+    const inset = view.insets()
+    const min = screenToField(cam, shown, { x: inset.left + TEXT_PAD, y: inset.top + TEXT_PAD })
+    const max = screenToField(cam, shown, { x: shown.w - inset.right - TEXT_PAD, y: shown.h - inset.bottom - TEXT_PAD })
+    const x = Math.min(max.x, Math.max(min.x, RIM.x)) + MX
+    const y = Math.min(max.y, Math.max(min.y + BASKET_RISE, RIM.y - 44)) + MT
     if (prefersReducedMotion()) {
-      basketText.setPosition(RIM.x + MX, y).setAlpha(1)
+      basketText.setPosition(x, y).setAlpha(1)
       return
     }
-    basketText.setPosition(RIM.x + MX, y - BASKET_RISE * Math.min(1, age / (BASKET_TEXT_MS - BASKET_FADE_MS)))
+    basketText.setPosition(x, y - BASKET_RISE * Math.min(1, age / (BASKET_TEXT_MS - BASKET_FADE_MS)))
     basketText.setAlpha(age > BASKET_TEXT_MS - BASKET_FADE_MS ? (BASKET_TEXT_MS - age) / BASKET_FADE_MS : 1)
   }
 
@@ -355,10 +369,11 @@ export function createCourtRenderer(
   }
 
   function paint(v: BcView) {
-    if (!ground) return
+    if (!ground || !scene) return
     const now = performance.now()
     const w = v.world
     const l = sceneLayout(v, mySide)
+    const cam = view.follow(scene, l.players.mine, l.ball)
     ground.clear()
     overlay!.clear()
     drawPlayer('rival', w, rival, l.players.rival, now, w.owner === rival)
@@ -369,22 +384,22 @@ export function createCourtRenderer(
     const show = w.mustClear === mySide
     warn?.setVisible(show)
     if (show) warn?.setPosition(l.players.mine.x + MX, l.players.mine.y + MT - AVATAR_H - 10)
-    drawBasketText(v, now)
+    drawBasketText(v, now, cam)
   }
 
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent,
-    width: COURT_W + 2 * MX,
-    height: COURT_H + MT + COURT_MARGIN.bottom,
-    backgroundColor: '#3b2412',
+    ...view.config(),
+    backgroundColor: '#c98a4b',
     banner: false,
     audio: { noAudio: true },
     // La entrada la lee el InputSource de la partida, no Phaser.
     input: { keyboard: false, mouse: false, touch: false, gamepad: false },
-    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+    scale: { mode: Phaser.Scale.NONE },
     scene: {
       create(this: PhaserNS.Scene) {
+        scene = this
         const layer = (depth: number) => this.add.graphics().setPosition(MX, MT).setDepth(depth)
         courtG = layer(0)
         ground = layer(50)
@@ -428,12 +443,18 @@ export function createCourtRenderer(
     },
   })
 
+  view.watch(game, () => {
+    if (pending) paint(pending)
+  })
+
   return {
     draw(v) {
       pending = v
       paint(v)
     },
     destroy() {
+      view.destroy()
+      scene = null
       courtG = ground = ballG = overlay = null
       warn = basketText = null
       pending = null
