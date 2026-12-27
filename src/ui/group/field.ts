@@ -47,47 +47,61 @@ const TOP = 64
 const CANVAS = 340
 const MOVE_MS = 750
 
-type PersonNode = { el: HTMLElement; fig: HTMLElement; plate: HTMLElement; badges: HTMLElement; face: string; text: string; state: PersonView['state'] }
+/** `body` es lo que se anima: el dibujo y, sobre su manga, el brazalete. */
+type PersonNode = { el: HTMLElement; fig: HTMLElement; body: HTMLElement; art: Node | null; plate: HTMLElement; badges: HTMLElement; face: string; text: string; state: PersonView['state'] }
+
+/** Orden de lectura: primero la fila de atrás, después el frente y al final quien juega. */
+const ZONE_ORDER = { back: 0, me: 1, front: 1, side: 2 } as const
 
 export function createField(p: { onOpen: (uid: string) => void; onLayout?: () => void }): FieldHandle {
-  const bg = h('div', { class: 'field-back' })
-  const banner = h('p', { class: 'field-banner', role: 'status' })
-  const count = h('a', { class: 'field-count', href: routeHash('amigos') })
-  const crowd = h('div', { class: 'field-people' })
-  const pairs = h('div', { class: 'field-pairs' })
-  const el = h('section', { class: 'field', 'aria-label': 'El equipo en el campo' }, bg, banner, count, crowd, pairs)
+  const bg = h('div', { class: 'squad-back' })
+  const banner = h('p', { class: 'squad-banner', role: 'status' })
+  const count = h('a', { class: 'squad-count', href: routeHash('amigos') })
+  const crowd = h('div', { class: 'squad-people' })
+  const pairs = h('div', { class: 'squad-pairs' })
+  const el = h('section', { class: 'squad', 'aria-label': 'El equipo en el campo' }, bg, banner, count, crowd, pairs)
 
   const nodes = new Map<string, PersonNode>()
   let view: FieldView | null = null
   let painted = ''
   let size = ''
+  let said = ''
+  /** Orden en que se ven, para el teclado y el lector. */
+  let order: string[] = []
   let moveTimer: ReturnType<typeof setTimeout> | null = null
 
   const create = (v: PersonView): PersonNode => {
-    const fig = h('span', { class: 'fp-fig', 'aria-hidden': 'true' })
+    const body = h('span', { class: 'fp-body' })
+    const fig = h('span', { class: 'fp-fig' }, body)
     const plate = h('span', { class: 'fp-plate' })
     const badges = h('span', { class: 'fp-badges' })
     const node = v.me
       ? h('a', { class: 'person fp person-me', 'data-uid': v.uid, href: routeHash('profile', { uid: v.uid }) }, fig, plate, badges)
       : h('button', { class: 'person fp', type: 'button', 'data-uid': v.uid, 'aria-haspopup': 'dialog' }, fig, plate, badges)
     if (!v.me) node.addEventListener('click', () => p.onOpen(v.uid))
-    return { el: node, fig, plate, badges, face: '', text: '', state: v.state }
+    return { el: node, fig, body, art: null, plate, badges, face: '', text: '', state: v.state }
   }
 
   const fill = (n: PersonNode, v: PersonView): void => {
     const face = JSON.stringify(v.avatar)
-    if (face !== n.face) {
+    const redraw = face !== n.face
+    if (redraw) {
       n.face = face
-      n.fig.replaceChildren(v.avatar ? avatarCanvas(v.avatar, CANVAS) : silhouette())
+      const art = v.avatar ? avatarCanvas(v.avatar, CANVAS) : silhouette()
+      art.setAttribute('aria-hidden', 'true')
+      n.art = art
     }
     // En pareja «Jugando» ya lo dice el cartel: en la placa queda solo para el lector de pantalla.
     const tag = v.me ? String(v.elo ?? '—') : v.state === 'free' ? 'Retar' : v.state === 'away' ? 'No está' : 'Jugando'
     const paired = !!view?.playing.some((x) => x.uids.length > 1 && x.uids.includes(v.uid))
     const text = JSON.stringify([v.name, v.fullName, tag, paired, v.captain, v.champion, v.streak])
-    if (text !== n.text) {
+    if (text !== n.text || redraw) {
       n.text = text
       n.plate.replaceChildren(h('span', { class: 'fp-name', title: v.fullName }, v.name), h('span', { class: paired ? 'fp-tag sr-only' : 'fp-tag' }, tag))
-      n.badges.replaceChildren(...badgeList(v))
+      const badges = badgeList(v)
+      const band = badges.filter((b) => b.classList.contains('badge-captain'))
+      n.body.replaceChildren(n.art!, ...band)
+      n.badges.replaceChildren(...badges.filter((b) => !band.includes(b)))
     }
     for (const state of ['free', 'away', 'playing'] as const) n.el.classList.toggle(`is-${state}`, v.state === state)
   }
@@ -115,9 +129,9 @@ export function createField(p: { onOpen: (uid: string) => void; onLayout?: () =>
         const at = (b: { x: number; y: number; w: number }) => `left:${b.x}px;top:${b.y}px;width:${b.w}px`
         return h(
           'div',
-          { class: 'field-pair' },
-          h('span', { class: 'field-pair-icon', style: at(pair.icon), title: GAME_CATALOG.some((g) => g.id === game) ? gameName(game) : null }, icon, h('span', { class: 'sr-only' }, gameName(game))),
-          h('span', { class: 'field-pair-sign', style: at(pair.sign) }, 'Jugando'),
+          { class: 'squad-pair' },
+          h('span', { class: 'squad-pair-icon', style: at(pair.icon), title: GAME_CATALOG.some((g) => g.id === game) ? gameName(game) : null }, icon, h('span', { class: 'sr-only' }, gameName(game))),
+          h('span', { class: 'squad-pair-sign', style: at(pair.sign) }, 'Jugando'),
         )
       }),
     )
@@ -136,6 +150,11 @@ export function createField(p: { onOpen: (uid: string) => void; onLayout?: () =>
       if (n) position(n, q)
     }
     paintPairs(out)
+    const row = (q: Spot) => Math.round(q.plateY)
+    order = [...out.spots]
+      .sort(([, a], [, b]) => ZONE_ORDER[a.zone] - ZONE_ORDER[b.zone] || row(a) - row(b) || a.cx - b.cx)
+      .map(([uid]) => uid)
+    reorder()
     const key = `${size}/${Math.round(out.horizon)}/${view.band}`
     if (key !== painted) {
       painted = key
@@ -143,6 +162,19 @@ export function createField(p: { onOpen: (uid: string) => void; onLayout?: () =>
       bg.replaceChildren(backdrop(width, height, out.horizon, view.band))
     }
     p.onLayout?.()
+  }
+
+  /**
+   * Pone los nodos en el orden en que se ven. Mientras alguien corre se espera
+   * (mover un nodo corta su animación), y el que tiene el foco no se toca.
+   */
+  const reorder = (): void => {
+    if (moveTimer) return
+    const want = order.flatMap((uid) => nodes.get(uid)?.el ?? [])
+    if (want.every((n, i) => crowd.children[i] === n)) return
+    const at = want.indexOf(document.activeElement as HTMLElement)
+    for (const n of want.slice(0, Math.max(0, at))) crowd.insertBefore(n, want[at])
+    crowd.append(...want.slice(at + 1))
   }
 
   const settle = (): void => {
@@ -182,10 +214,18 @@ export function createField(p: { onOpen: (uid: string) => void; onLayout?: () =>
       settle()
       el.classList.add('is-moving')
       for (const n of arriving) n.el.classList.add('is-arriving')
-      moveTimer = setTimeout(settle, MOVE_MS)
+      moveTimer = setTimeout(() => {
+        settle()
+        reorder()
+      }, MOVE_MS)
     }
 
-    banner.replaceChildren(next.banner.train ? h('a', { href: routeHash('juegos') }, next.banner.text) : next.banner.text)
+    // Un lector anuncia el cartel cada vez que se escribe: solo si cambia.
+    const saying = JSON.stringify(next.banner)
+    if (saying !== said) {
+      said = saying
+      banner.replaceChildren(next.banner.train ? h('a', { href: routeHash('juegos') }, next.banner.text) : next.banner.text)
+    }
     count.textContent = next.count
     count.hidden = next.count === ''
     layout()

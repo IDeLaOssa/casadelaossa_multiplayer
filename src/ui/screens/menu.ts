@@ -27,6 +27,9 @@ export type MenuParams = { uid: string }
 /** Desde este ancho, el campo; por debajo, la página de cromos. */
 const WIDE = '(min-width: 901px)'
 const WEEK_MS = 7 * 86_400_000
+/** Sin usuarios o presencia tras este tiempo, se dice qué hacer. */
+const SLOW_MS = 10_000
+const FAILED = 'No se ha podido cargar el grupo. Recarga la página'
 
 /** Grupo: el equipo en el campo (escritorio) o la página del álbum (móvil). */
 export function render(container: HTMLElement, params: MenuParams): Cleanup {
@@ -34,6 +37,8 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
   let presence: Record<string, PresenceState> = {}
   let gotUsers = false
   let gotPresence = false
+  /** Falló una escucha o tarda demasiado; deja de importar si llegan los datos. */
+  let failed = false
   /** Con una partida a medias no se puede retar (la aceptación fallaría por ocupado). */
   let busy = false
   let active: MatchWithId[] = []
@@ -139,7 +144,7 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
     if (!ready()) {
       count.textContent = ''
       hint.textContent = ''
-      album.replaceChildren(h('li', { class: 'album-empty' }, 'Abriendo el álbum…'))
+      album.replaceChildren(h('li', { class: 'album-empty' }, failed ? FAILED : 'Abriendo el álbum…'))
       return
     }
     const friends = sortFriends(users, presence, params.uid)
@@ -197,12 +202,12 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
     if (!field) return
     const band = timeBand(new Date().getHours())
     if (!ready()) {
-      field.update({ people: [], playing: [], banner: { text: 'Abriendo el álbum…', train: false }, count: '', band })
+      field.update({ people: [], playing: [], banner: { text: failed ? FAILED : 'Abriendo el campo…', train: false }, count: '', band })
       return
     }
     const names = shortNames(users)
     const nameOf = (uid: string) => names.get(uid) ?? '¿?'
-    const team = crew(users, presence, params.uid, active)
+    const team = crew(users, presence, params.uid, active, Date.now())
     const captain = captainOf(users)
     const streaks = weekStreaks(recent)
     const view = (uid: string, state: PersonView['state']): PersonView => {
@@ -317,18 +322,32 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
     champion = c
     paint()
   })
-  const unUsers = watchUsers((list) => {
-    users = list
-    gotUsers = true
+  const fail = (): void => {
+    if (ready() || failed || disposed) return
+    failed = true
     paint()
-    tournament.update({ users })
-  })
-  const unPresence = watchPresence((m) => {
-    presence = m
-    gotPresence = true
-    paint()
-    tournament.update({ presence })
-  })
+  }
+  const slow = setTimeout(fail, SLOW_MS)
+  const unUsers = watchUsers(
+    (list) => {
+      users = list
+      gotUsers = true
+      paint()
+      tournament.update({ users })
+    },
+    undefined,
+    fail,
+  )
+  const unPresence = watchPresence(
+    (m) => {
+      presence = m
+      gotPresence = true
+      paint()
+      tournament.update({ presence })
+    },
+    undefined,
+    fail,
+  )
   // El aviso "Tienes una partida en curso" lo pone el marco (active-match-banner).
   const unActive = watchActiveMatches(params.uid, (list) => {
     busy = list.length > 0
@@ -360,6 +379,7 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
   return () => {
     disposed = true
     clearInterval(minute)
+    clearTimeout(slow)
     media?.removeEventListener('change', mountLayout)
     unChampion()
     unUsers()

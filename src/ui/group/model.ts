@@ -19,18 +19,23 @@ export function timeBand(hour: number): TimeBand {
   return 'night'
 }
 
+/** Una partida `active` más vieja que esto es una colgada. */
+const STALE_MS = 3 * 3_600_000
+
 export type Playing = { uids: string[]; game: GameId | null }
 
 /**
  * Parejas en juego: partidas `active` en las que los dos figuran como jugando
- * (una partida colgada con alguien ausente no cuenta). Yo no salgo en pareja:
+ * (una partida colgada, con alguien ausente o de hace horas, no cuenta). Yo no salgo en pareja:
  * mi sitio es el centro.
  */
-export function pairsInPlay(matches: MatchDoc[], presence: Record<string, PresenceState>, me: string): Playing[] {
+export function pairsInPlay(matches: MatchDoc[], presence: Record<string, PresenceState>, me: string, now: number = Date.now()): Playing[] {
   const used = new Set([me])
   const out: Playing[] = []
   const newest = [...matches].sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0))
   for (const m of newest) {
+    // Sin fecha todavía es recién creada.
+    if (m.createdAt && now - m.createdAt.toMillis() > STALE_MS) continue
     if (m.status !== 'active' || !m.players.every((p) => presence[p] === 'playing' && !used.has(p))) continue
     m.players.forEach((p) => used.add(p))
     out.push({ uids: [...m.players], game: m.game })
@@ -41,10 +46,10 @@ export function pairsInPlay(matches: MatchDoc[], presence: Record<string, Presen
 export type Crew = { free: string[]; away: string[]; playing: Playing[] }
 
 /** Todos menos yo: libres, ausentes y jugando (en pareja, o solos si no se encuentra la partida). */
-export function crew(users: UserDoc[], presence: Record<string, PresenceState>, me: string, matches: MatchDoc[]): Crew {
+export function crew(users: UserDoc[], presence: Record<string, PresenceState>, me: string, matches: MatchDoc[], now: number = Date.now()): Crew {
   const friends = sortFriends(users, presence, me)
   const known = new Set(friends.map((f) => f.user.uid))
-  const playing = pairsInPlay(matches, presence, me).filter((p) => p.uids.every((id) => known.has(id)))
+  const playing = pairsInPlay(matches, presence, me, now).filter((p) => p.uids.every((id) => known.has(id)))
   const paired = new Set(playing.flatMap((p) => p.uids))
   const of = (state: PresenceState) => friends.filter((f) => f.state === state).map((f) => f.user.uid)
   for (const uid of of('playing')) if (!paired.has(uid)) playing.push({ uids: [uid], game: null })

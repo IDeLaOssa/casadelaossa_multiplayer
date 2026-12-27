@@ -19,25 +19,25 @@
 .sticker-me .sticker-badges { top: 36px; left: 8px; }
 .sticker-badges .badge { background: #fff; padding: 1px; }
 .sticker-away { position: absolute; left: 50%; bottom: 28px; padding: 1px 6px; transform: translateX(-50%); background: var(--al-ink); color: #fff; font-size: 13px; white-space: nowrap; }
-.album-cell .sticker.is-offline { align-items: stretch; justify-content: flex-start; gap: 0; background: #e6edf7; }
-.album-cell .sticker.is-offline .sticker-pic { background: #cfd9ea; }
-.album-cell .sticker.is-offline .sticker-pic > :is(canvas, .silhouette) { filter: saturate(0.3) opacity(0.6); }
+.screen-menu .album-cell .sticker.is-offline { align-items: stretch; justify-content: flex-start; gap: 0; background: #e6edf7; }
+.screen-menu .album-cell .sticker.is-offline .sticker-pic { background: #cfd9ea; }
+.screen-menu .album-cell .sticker.is-offline .sticker-pic > :is(canvas, .silhouette) { filter: saturate(0.3) opacity(0.6); }
 
 /* ---------- el marco en escritorio ---------- */
 #app:has(.screen-menu.is-field) .app-outlet { padding: 0; }
 .screen-menu.is-field { display: block; max-width: none; margin: 0; }
 
-.field {
+.squad {
   position: relative;
   height: clamp(380px, max(48vh, 100vh - 610px), 720px);
   overflow: hidden;
   isolation: isolate;
   background: #3aa655;
 }
-.field-back, .field-bg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.field-back { z-index: -1; }
+.squad-back, .squad-bg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.squad-back { z-index: -1; }
 
-.field-banner {
+.squad-banner {
   position: absolute;
   top: 12px;
   left: 50%;
@@ -53,10 +53,10 @@
   box-shadow: 0 0 0 2px #ffffff40;
   text-align: center;
 }
-.field-banner a { display: block; margin: -7px -24px -9px; padding: 7px 24px 9px; color: inherit; text-underline-offset: 4px; }
-.field-count { position: absolute; top: 12px; right: 16px; z-index: 2000; display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; background: #fff; color: var(--al-ink); font-weight: 700; text-underline-offset: 3px; white-space: nowrap; }
-.field-count[hidden] { display: none; }
-#app:has(.al) .field :focus-visible { outline: 3px solid var(--al-ink); outline-offset: 0; box-shadow: 0 0 0 6px #fff; }
+.squad-banner a { display: block; margin: -7px -24px -9px; padding: 7px 24px 9px; color: inherit; text-underline-offset: 4px; }
+.squad-count { position: absolute; top: 12px; right: 16px; z-index: 2000; display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; background: #fff; color: var(--al-ink); font-weight: 700; text-underline-offset: 3px; white-space: nowrap; }
+.squad-count[hidden] { display: none; }
+#app:has(.al) .squad :focus-visible { outline: 3px solid var(--al-ink); outline-offset: 0; box-shadow: 0 0 0 6px #fff; }
 
 /* Cada persona: un nodo que se mueve con transform; dentro, el lienzo escalado y la placa. */
 .fp {
@@ -83,11 +83,14 @@
   transform-origin: 50% 0;
   pointer-events: none;
 }
-.fp-fig > * { display: block; transform-origin: 50% 96%; }
+.fp-body { position: relative; display: block; width: 340px; height: 340px; transform-origin: 50% 96%; }
+.fp-body > canvas { display: block; }
+/* El brazalete va en la manga, en unidades del dibujo: la misma en todas las posturas. */
+.fp-body .badge-captain { position: absolute; top: 162px; left: 77px; width: 48px; height: 48px; rotate: 26deg; }
 .fp-fig .silhouette { width: 340px; height: 340px; }
 .fp-fig .silhouette-q { font-size: 100px; }
 .fp.is-away .fp-fig > * { filter: saturate(0.45) brightness(0.72); }
-.field[data-band='night'] .fp:not(.is-away) .fp-fig > * { filter: drop-shadow(0 0 10px #ffffff59); }
+.squad[data-band='night'] .fp:not(.is-away) .fp-fig > * { filter: drop-shadow(0 0 10px #ffffff59); }
 @media (hover: hover) {
   .fp:hover .fp-fig > * { translate: 0 -5px; }
   .fp:hover .fp-plate { box-shadow: 0 0 0 3px var(--al-ink); }
@@ -125,23 +128,22 @@
 
 /* Insignias sobre la figura (--s es el lado del lienzo): dentro de su caja, sin tapar la cara. */
 .fp-badges .badge { position: absolute; width: clamp(16px, calc(var(--s) * 0.13), 32px); height: clamp(16px, calc(var(--s) * 0.13), 32px); }
-.fp-badges .badge-captain { top: calc(var(--s) * 0.55); left: calc(50% - var(--s) * 0.33); }
 .fp-badges .badge-cup { top: calc(var(--s) * 0.79); right: calc(50% - var(--s) * 0.34); width: clamp(20px, calc(var(--s) * 0.17), 42px); height: clamp(20px, calc(var(--s) * 0.17), 42px); }
 .fp-badges .badge-streak { top: calc(var(--s) * 0.5); right: calc(50% - var(--s) * 0.34); width: clamp(20px, calc(var(--s) * 0.15), 36px); height: clamp(22px, calc(var(--s) * 0.17), 40px); }
 .fp-badges .badge-n { font-size: clamp(12px, calc(var(--s) * 0.065), 16px); }
 
-.field-pair-icon { position: absolute; display: flex; justify-content: center; }
-.field-pair-icon svg { max-width: 100%; height: auto; filter: drop-shadow(0 0 3px #fff) drop-shadow(0 0 3px #fff); }
-.field-pair-sign { position: absolute; display: flex; align-items: center; justify-content: center; height: 24px; background: var(--al-red); color: #fff; font-size: 14px; font-weight: 700; }
+.squad-pair-icon { position: absolute; display: flex; justify-content: center; }
+.squad-pair-icon svg { max-width: 100%; height: auto; filter: drop-shadow(0 0 3px #fff) drop-shadow(0 0 3px #fff); }
+.squad-pair-sign { position: absolute; display: flex; align-items: center; justify-content: center; height: 24px; background: var(--al-red); color: #fff; font-size: 14px; font-weight: 700; }
 
 /* Quien llega corre desde la fila de atrás y da un saltito. */
-.field.is-moving .fp { transition: transform 0.5s ease-in-out; }
-.field.is-moving .fp-fig { transition: transform 0.5s ease-in-out; }
+.squad.is-moving .fp { transition: transform 0.5s ease-in-out; }
+.squad.is-moving .fp-fig { transition: transform 0.5s ease-in-out; }
 .fp.is-arriving .fp-fig > * { animation: fp-run 0.125s ease-in-out 4, fp-hop 0.2s ease-out 0.5s; }
 @keyframes fp-run { 50% { translate: 0 -12px; rotate: 4deg; } }
 @keyframes fp-hop { 45% { translate: 0 -26px; } }
 @media (prefers-reduced-motion: reduce) {
-  .field.is-moving .fp, .field.is-moving .fp-fig { transition: none; }
+  .squad.is-moving .fp, .squad.is-moving .fp-fig { transition: none; }
   .fp.is-arriving .fp-fig > * { animation: none; }
 }
 
@@ -172,14 +174,14 @@
 .gm-rank { flex-grow: 1; }
 .gm-panel h2 { margin: 0 0 8px; color: var(--al-ink); font: 400 23px/1.15 var(--al-display); letter-spacing: 0; text-transform: none; text-shadow: none; }
 .gm-list { margin: 0; padding: 0; list-style: none; }
-.gm-list li { display: flex; align-items: center; gap: 10px; min-height: 46px; border-top: 2px solid #dfe7f2; font-size: 17px; }
+.gm-list li { display: flex; align-items: center; gap: 10px; box-sizing: border-box; height: 52px; border-top: 2px solid #dfe7f2; font-size: 17px; }
 .gm-list li.is-me { margin: 0 -10px; padding: 0 10px; background: var(--al-yellow); }
 .gm-list .thumb { border: 0; border-radius: 0; background: #dbe5f3; }
 .gm-list .thumb-initial { color: var(--al-soft); }
 .gm-icon { display: inline-flex; flex: none; }
 .gm-pos { flex: none; width: 22px; font: 400 19px/1 var(--al-display); }
 .gm-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; }
-a.gm-name { padding: 12px 0; text-decoration: none; }
+a.gm-name { line-height: 48px; text-decoration: none; }
 a.gm-name:hover { text-decoration: underline; }
 .gm-value { flex: none; color: var(--al-red); font-weight: 700; }
 .gm-when { flex: none; width: 34px; color: var(--al-soft); font-size: 15px; text-align: right; }

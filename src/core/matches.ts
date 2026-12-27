@@ -257,7 +257,16 @@ export function watchGroupActiveMatches(
   fb: FirebaseHandles = getDefaultFirebase(),
 ): () => void {
   const q = query(collection(fb.db, 'matches'), where('status', '==', 'active'))
-  return onSnapshot(q, (snap) => cb(snap.docs.map((d) => ({ ...(d.data() as MatchDoc), id: d.id }))), listenError('partidas en marcha'))
+  const log = listenError('partidas en marcha')
+  return onSnapshot(
+    q,
+    (snap) => cb(snap.docs.map((d) => ({ ...(d.data() as MatchDoc), id: d.id }))),
+    // Sin datos es mejor no emparejar a nadie que dejar parejas viejas.
+    (err) => {
+      log(err)
+      cb([])
+    },
+  )
 }
 
 /**

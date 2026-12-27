@@ -197,7 +197,7 @@ async function newPlayer(browser, opts, email) {
 async function startMatch(a, b, { track = 'Indianápolis', vsShot = null } = {}) {
   await go(a, '#/menu')
   await a.locator('.screen-menu').waitFor()
-  await a.locator('.screen-menu .person', { hasText: 'beto' }).click()
+  await a.locator('.screen-menu .person').filter({ has: a.locator('.fp-name, .sticker-name', { hasText: /^beto$/ }) }).click()
   await a.locator('.person-card').getByRole('button', { name: 'Retar a beto' }).click()
   const form = a.locator('.challenge-form')
   await form.waitFor()

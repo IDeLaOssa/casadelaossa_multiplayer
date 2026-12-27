@@ -88,7 +88,9 @@ export function openPersonCard(p: {
     if (e.key === 'Escape' && !document.querySelector('dialog[open]')) dismiss()
   }
   const onOutside = (e: Event): void => {
-    const t = e.target as Node
+    const t = e.target as Element
+    // Lo que pasa en un diálogo encima no es «fuera de la ficha».
+    if (t.closest?.('dialog')) return
     if (!card.contains(t) && !p.anchor()?.contains(t)) dismiss()
   }
 

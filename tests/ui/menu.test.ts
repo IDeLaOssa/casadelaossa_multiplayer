@@ -5,6 +5,8 @@ import type { Rating, UserDoc } from '../../src/core/types'
 const h = vi.hoisted(() => ({
   // El menú y su rótulo escuchan los usuarios por separado.
   usersCbs: [] as Array<(list: unknown[]) => void>,
+  usersErrors: [] as Array<() => void>,
+  presenceError: null as null | (() => void),
   presence: null as null | ((m: Record<string, string>) => void),
   active: null as null | ((list: unknown[]) => void),
   group: null as null | ((list: unknown[]) => void),
@@ -28,15 +30,17 @@ vi.mock('../../src/core/users', async () => {
   const actual = await vi.importActual<typeof import('../../src/core/users')>('../../src/core/users')
   return {
     rankings: actual.rankings,
-    watchUsers: (cb: (l: unknown[]) => void) => {
+    watchUsers: (cb: (l: unknown[]) => void, _fb?: unknown, onError?: () => void) => {
       h.usersCbs.push(cb)
+      if (onError) h.usersErrors.push(onError)
       return h.un.users
     },
   }
 })
 vi.mock('../../src/core/presence', () => ({
-  watchPresence: (cb: (m: Record<string, string>) => void) => {
+  watchPresence: (cb: (m: Record<string, string>) => void, _fb?: unknown, onError?: () => void) => {
     h.presence = cb
+    h.presenceError = onError ?? null
     return h.un.presence
   },
 }))
@@ -109,6 +113,7 @@ describe('Grupo (álbum de cromos)', () => {
     resetMenuPhotoCache()
     clearH2hCache()
     h.usersCbs.length = 0
+    h.usersErrors.length = 0
     h.recentCbs.length = 0
     h.presence = h.active = h.group = h.photo = null
     h.matchesOf.mockReset().mockResolvedValue([])
@@ -297,18 +302,18 @@ describe('Grupo (álbum de cromos)', () => {
         removeEventListener: (_: string, f: () => void) => listeners.delete(f),
       }))
     })
-    const person = (uid: string) => q<HTMLElement>(`.field .person[data-uid="${uid}"]`)
+    const person = (uid: string) => q<HTMLElement>(`.squad .person[data-uid="${uid}"]`)
     const tag = (uid: string) => person(uid).querySelector('.fp-tag')!.textContent
 
     it('monta el campo y no la página de cromos, y cambia en vivo al estrechar', () => {
       mount()
-      expect(root.querySelector('.field')).not.toBeNull()
+      expect(root.querySelector('.squad')).not.toBeNull()
       expect(root.querySelector('.album-page')).toBeNull()
       expect(root.querySelector('.ticker')).toBeNull()
-      expect(root.querySelectorAll('.field .person')).toHaveLength(6)
+      expect(root.querySelectorAll('.squad .person')).toHaveLength(6)
       wide = false
       listeners.forEach((f) => f())
-      expect(root.querySelector('.field')).toBeNull()
+      expect(root.querySelector('.squad')).toBeNull()
       expect(root.querySelectorAll('.album-cell')).toHaveLength(6)
     })
 
@@ -319,16 +324,16 @@ describe('Grupo (álbum de cromos)', () => {
       expect(tag('ana')).toBe('Retar')
       expect(tag('marta')).toBe('No está')
       expect(tag('luis')).toBe('Jugando')
-      expect(q('.field-banner').textContent).toBe('Ana y Zoe están libres. Toca para retar')
-      expect(q('.field-count').getAttribute('href')).toBe('#/amigos')
-      expect(q('.field-count').textContent).toBe('4 de 6 aquí')
+      expect(q('.squad-banner').textContent).toBe('Ana y Zoe están libres. Toca para retar')
+      expect(q('.squad-count').getAttribute('href')).toBe('#/amigos')
+      expect(q('.squad-count').textContent).toBe('4 de 6 aquí')
     })
 
     it('sin nadie más, el cartel manda a entrenar', () => {
       stop = render(root, { uid: 'me' })
       emitUsers(people)
       h.presence!({ me: 'online' })
-      expect(q('.field-banner a').getAttribute('href')).toBe('#/juegos')
+      expect(q('.squad-banner a').getAttribute('href')).toBe('#/juegos')
     })
 
     it('cada persona conserva su nodo (y el foco) entre repintados', () => {
@@ -343,9 +348,9 @@ describe('Grupo (álbum de cromos)', () => {
 
     it('al cargar nada se mueve; quien llega corre al frente', () => {
       mount()
-      expect(q('.field').classList.contains('is-moving')).toBe(false)
+      expect(q('.squad').classList.contains('is-moving')).toBe(false)
       h.presence!({ ...presence, marta: 'online' })
-      expect(q('.field').classList.contains('is-moving')).toBe(true)
+      expect(q('.squad').classList.contains('is-moving')).toBe(true)
       expect(person('marta').classList.contains('is-arriving')).toBe(true)
       expect(person('ana').classList.contains('is-arriving')).toBe(false)
     })
@@ -353,10 +358,10 @@ describe('Grupo (álbum de cromos)', () => {
     it('la pareja que juega lleva el icono de su juego', () => {
       mount()
       h.presence!({ ...presence, bea: 'playing' })
-      h.group!([{ id: 'g', game: 'racing', players: ['luis', 'bea'], status: 'active', reports: {}, createdAt: ts(1) }])
-      expect(root.querySelector('.field-pair svg.game-icon')).not.toBeNull()
-      expect(q('.field-pair').textContent).toContain('Jugando')
-      expect(q('.field-pair').textContent).toContain('Carreras')
+      h.group!([{ id: 'g', game: 'racing', players: ['luis', 'bea'], status: 'active', reports: {}, createdAt: ts(Date.now()) }])
+      expect(root.querySelector('.squad-pair svg.game-icon')).not.toBeNull()
+      expect(q('.squad-pair').textContent).toContain('Jugando')
+      expect(q('.squad-pair').textContent).toContain('Carreras')
     })
 
     it('ficha: historial, mejor juego y retar; se cierra con Escape y devuelve el foco', async () => {
@@ -385,6 +390,84 @@ describe('Grupo (álbum de cromos)', () => {
       expect(document.querySelector('.person-card')).toBeNull()
     })
 
+    const banner = () => q('.squad-banner')
+
+    it('el cartel no se reescribe si dice lo mismo', () => {
+      mount()
+      const said = banner().firstChild
+      h.presence!({ ...presence, marta: 'offline' })
+      expect(banner().firstChild).toBe(said)
+      h.presence!({ ...presence, zoe: 'offline' })
+      expect(banner().firstChild).not.toBe(said)
+    })
+
+    it('mientras carga lo dice; a los 10 s pide recargar y se recupera solo si llegan los datos', () => {
+      vi.useFakeTimers()
+      try {
+        stop = render(root, { uid: 'me' })
+        expect(banner().textContent).toBe('Abriendo el campo…')
+        vi.advanceTimersByTime(9_000)
+        expect(banner().textContent).toBe('Abriendo el campo…')
+        vi.advanceTimersByTime(1_500)
+        expect(banner().textContent).toBe('No se ha podido cargar el grupo. Recarga la página')
+        emitUsers(people)
+        h.presence!(presence)
+        expect(banner().textContent).toBe('Ana y Zoe están libres. Toca para retar')
+      } finally {
+        stop()
+        vi.useRealTimers()
+      }
+    })
+
+    it('si una escucha falla antes de cargar, lo dice sin esperar', () => {
+      stop = render(root, { uid: 'me' })
+      h.presenceError!()
+      expect(banner().textContent).toBe('No se ha podido cargar el grupo. Recarga la página')
+      stop()
+      stop = render(root, { uid: 'me' })
+      h.usersErrors.at(-1)!()
+      expect(banner().textContent).toBe('No se ha podido cargar el grupo. Recarga la página')
+    })
+
+    /** Las personas en el orden en que se ven: ausentes, frente (de atrás a delante) y quien juega. */
+    const domOrder = () => [...root.querySelectorAll<HTMLElement>('.squad .person')].map((e) => e.dataset.uid)
+    const seen = () => {
+      const rank = (e: HTMLElement) => (e.classList.contains('is-away') ? 0 : e.classList.contains('is-playing') ? 2 : 1)
+      const at = (e: HTMLElement) => /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(e.style.transform)!.slice(1).map(Number)
+      const row = (e: HTMLElement) => Math.round(at(e)[1] + parseFloat(e.style.height) - parseFloat(e.style.getPropertyValue("--plate-h")))
+      return [...root.querySelectorAll<HTMLElement>('.squad .person')]
+        .sort((a, b) => rank(a) - rank(b) || row(a) - row(b) || at(a)[0] - at(b)[0])
+        .map((e) => e.dataset.uid)
+    }
+
+    it('el tabulador sigue el orden en que se ven, sin perder el foco ni cortar la carrera', () => {
+      vi.useFakeTimers()
+      try {
+        mount()
+        expect(domOrder()).toEqual(seen())
+        const zoe = person('zoe')
+        zoe.focus()
+        const before = domOrder()
+        h.presence!({ ...presence, marta: 'online', zoe: 'offline' })
+        // Mientras corren no se toca el DOM: se cortaría la animación.
+        expect(domOrder()).toEqual(before)
+        vi.advanceTimersByTime(1_000)
+        expect(domOrder()).toEqual(seen())
+        expect(person('zoe')).toBe(zoe)
+        expect(document.activeElement).toBe(zoe)
+      } finally {
+        stop()
+        vi.useRealTimers()
+      }
+    })
+
+    it('el brazalete va sobre la figura y se sigue leyendo', () => {
+      mount()
+      const band = person('ana').querySelector('.fp-fig .fp-body .badge-captain')!
+      expect(band.textContent).toContain('capitán')
+      expect(band.closest('[aria-hidden="true"]')).toBeNull()
+    })
+
     it('últimos partidos, clasificación y juegos', () => {
       mount()
       expect(q('.gm-recent').textContent).toContain('Nadie ha jugado')
@@ -400,7 +483,7 @@ describe('Grupo (álbum de cromos)', () => {
 
     it('la tarjeta del torneo sigue entre el campo y los juegos; la limpieza cierra la ficha', () => {
       mount()
-      expect(q('.field').compareDocumentPosition(q('.menu-tournament')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(q('.squad').compareDocumentPosition(q('.menu-tournament')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       expect(q('.menu-tournament').compareDocumentPosition(q('.gm-games')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       person('ana').click()
       stop()

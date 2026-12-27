@@ -19,10 +19,11 @@ function crowd(): string {
   let seed = 7
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   let out = ''
+  // Todos los círculos quedan enteros dentro de la baldosa de 480 × 88.
   for (let y = 0; y < 4; y++) {
     for (let x = 0; x < 24; x++) {
       if (rnd() < 0.08) continue
-      out += `<circle cx="${(x * 20 + (y % 2) * 10 + 5 + rnd() * 3).toFixed(1)}" cy="${(y * 22 + 10 + rnd() * 3).toFixed(1)}" r="7" fill="${CROWD[Math.floor(rnd() * CROWD.length)]}"/>`
+      out += `<circle cx="${(8 + x * 19.8 + (y % 2) * 6 + rnd() * 2).toFixed(1)}" cy="${(y * 22 + 9 + rnd() * 3).toFixed(1)}" r="7" fill="${CROWD[Math.floor(rnd() * CROWD.length)]}"/>`
     }
   }
   return out
@@ -44,31 +45,34 @@ export function backdrop(width: number, height: number, horizon: number, band: T
   const roof = Math.round(Math.min(58, hz * 0.4))
   const wall = Math.round(Math.min(44, hz * 0.2))
   const mid = w / 2
+  // Filas de público enteras, apoyadas en la valla.
+  const seats = Math.max(0, Math.floor((hz - wall - roof - 4) / 22) * 22)
+  const seatsY = hz - wall - seats
   const step = Math.max(180, w / 8)
   let stripes = ''
-  // Franjas de siega en perspectiva, hacia el centro.
-  for (let i = -6; i <= 6; i += 2) {
-    const top = mid + i * step * 0.62
-    const low = mid + i * step
+  // Franjas de siega en perspectiva, simétricas respecto al centro.
+  for (let i = -8; i <= 8; i += 2) {
+    const top = mid + (i - 0.5) * step * 0.62
+    const low = mid + (i - 0.5) * step
     stripes += `M${top} ${hz}h${step * 0.62}L${low + step} ${h}H${low}z`
   }
   const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  el.setAttribute('class', 'field-bg')
+  el.setAttribute('class', 'squad-bg')
   el.setAttribute('viewBox', `0 0 ${w} ${h}`)
   el.setAttribute('preserveAspectRatio', 'none')
   el.setAttribute('aria-hidden', 'true')
   // Marcado propio; solo entran números.
   el.innerHTML = `<defs><linearGradient id="bg-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.sky[0]}"/><stop offset="1" stop-color="${p.sky[1]}"/></linearGradient>
     <radialGradient id="bg-glow"><stop offset="0" stop-color="${p.lamp}"/><stop offset="1" stop-color="${p.lamp}" stop-opacity="0"/></radialGradient>
-    <pattern id="bg-crowd" width="480" height="88" patternUnits="userSpaceOnUse" y="${roof + 4}">${PEOPLE}</pattern></defs>
+    <pattern id="bg-crowd" width="480" height="88" patternUnits="userSpaceOnUse" y="${seatsY}">${PEOPLE}</pattern></defs>
     <rect width="${w}" height="${roof}" fill="url(#bg-sky)"/>
     <rect y="${roof}" width="${w}" height="${hz - roof}" fill="${p.stand}"/>
-    <rect y="${roof + 4}" width="${w}" height="${Math.max(0, hz - wall - roof - 4)}" fill="url(#bg-crowd)" opacity="${p.crowd}"/>
+    <rect y="${seatsY}" width="${w}" height="${seats}" fill="url(#bg-crowd)" opacity="${p.crowd}"/>
     <rect y="${roof - 4}" width="${w}" height="8" fill="${p.wall}"/>
     ${tower(w * 0.17, roof * 0.55, p)}${tower(w * 0.83, roof * 0.55, p)}
     <rect y="${hz - wall}" width="${w}" height="${wall}" fill="${p.wall}"/>
     <rect y="${hz}" width="${w}" height="${h - hz}" fill="${p.grass}"/>
-    <path d="${stripes}" fill="${p.stripe}"/>
+    <path class="grass-stripes" d="${stripes}" fill="${p.stripe}"/>
     <path d="M0 ${hz + 24}H${w}" stroke="${p.line}" stroke-width="4"/>
     <ellipse cx="${mid}" cy="${h}" rx="${Math.min(w * 0.3, 560)}" ry="${(h - hz - 24) * 0.55}" fill="none" stroke="${p.line}" stroke-width="4"/>`
   return el

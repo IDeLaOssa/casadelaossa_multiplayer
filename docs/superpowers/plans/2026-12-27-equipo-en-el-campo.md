@@ -13,7 +13,7 @@ Aprobado por Iñigo el 2026-12-27: diseño «Equipo en el campo» con cinco mejo
 ## 1. Escritorio (≥ 901 px): el campo
 - Franja a todo el ancho bajo la cabecera: grada, valla y césped (SVG propio), con el cartel de estado arriba en el centro.
 - Fila de atrás: quien no está, apagado, con placa «Nombre · No está». Al frente: yo en el centro y más grande (placa con mi ELO) y quien está libre, a color, con placa amarilla «Nombre · Retar».
-- Con 6 o más al frente (contándome), el frente va en dos filas y los personajes encogen. Nadie tapa una cara ni una placa, con entre 1 y 16 personas y cualquier reparto.
+- El frente va en una fila mientras quepan a unos 190 px por persona (a 1919 px caben 8); si no, en dos, usando todo el alto y el ancho. Yo, siempre en el centro y con un tope de 290 px de alto; las parejas, en los laterales (primero la derecha). Nadie tapa una cara ni una placa, con entre 1 y 16 personas y cualquier reparto.
 - Altura del campo según la ventana: a 1366×768 y 1280×720 se ven también los cinco juegos sin desplazar.
 - Debajo: cinco juegos con su escenario recortado (enlazan a Jugar con el juego elegido); después «Últimos partidos», «Clasificación» (las primeras posiciones y mi fila si no entro) y la foto. Todo el ancho hasta 1920 px; por encima, contenido centrado y campo a sangre. El rótulo de noticias desaparece en escritorio: lo sustituye «Últimos partidos».
 - El aviso del torneo abierto sigue visible, entre el campo y los juegos.

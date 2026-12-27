@@ -17,7 +17,8 @@ const rating = (elo: number, games = 5) => ({ elo, games, wins: 3, losses: 2, dr
 const u = (uid: string, elo?: number): UserDoc =>
   ({ uid, name: uid, avatar: null, ratings: elo === undefined ? {} : { chess: rating(elo) } }) as unknown as UserDoc
 const ts = (n: number) => ({ toMillis: () => n }) as never
-const active = (a: string, b: string, game = 'chess', at = 1) =>
+const NOW = 1_800_000_000_000
+const active = (a: string, b: string, game = 'chess', at = NOW - 60_000) =>
   ({ game, players: [a, b], status: 'active', reports: {}, createdAt: ts(at) }) as unknown as MatchDoc
 const won = (w: string, l: string, at: number) =>
   ({
@@ -29,6 +30,21 @@ const won = (w: string, l: string, at: number) =>
     eloDelta: { [w]: 10, [l]: -10 },
     finishedAt: ts(at),
   }) as never
+
+describe('partidas viejas', () => {
+  const presence = { a: 'playing', b: 'playing' } as const
+  const hours = (n: number) => NOW - n * 3_600_000
+
+  it('una partida de hace más de 3 h no empareja; una de hace 2 h, sí', () => {
+    expect(pairsInPlay([active('a', 'b', 'chess', hours(4))], presence, 'me', NOW)).toEqual([])
+    expect(pairsInPlay([active('a', 'b', 'chess', hours(2))], presence, 'me', NOW)).toHaveLength(1)
+  })
+
+  it('recién creada (sin fecha del servidor todavía) sí empareja', () => {
+    const fresh = { ...active('a', 'b'), createdAt: null } as never
+    expect(pairsInPlay([fresh], presence, 'me', NOW)).toHaveLength(1)
+  })
+})
 
 describe('timeBand', () => {
   it('día 8–18, atardecer 18–21, noche 21–7, amanecer 7–8', () => {
@@ -45,17 +61,17 @@ describe('parejas en juego', () => {
   const presence = { a: 'playing', b: 'playing', c: 'playing', d: 'offline', me: 'playing', e: 'playing' } as const
 
   it('solo con los dos jugando; una partida colgada con alguien ausente no cuenta', () => {
-    expect(pairsInPlay([active('a', 'b', 'racing'), active('c', 'd')], presence, 'me')).toEqual([{ uids: ['a', 'b'], game: 'racing' }])
+    expect(pairsInPlay([active('a', 'b', 'racing'), active('c', 'd')], presence, 'me', NOW)).toEqual([{ uids: ['a', 'b'], game: 'racing' }])
   })
 
   it('cada persona una sola vez (la partida más nueva) y yo no salgo en pareja', () => {
-    const list = [active('a', 'b', 'chess', 1), active('a', 'c', 'futsal', 2), active('me', 'e', 'chess', 3)]
-    expect(pairsInPlay(list, presence, 'me')).toEqual([{ uids: ['a', 'c'], game: 'futsal' }])
+    const list = [active('a', 'b', 'chess', NOW - 60_000 + 1), active('a', 'c', 'futsal', NOW - 60_000 + 2), active('me', 'e', 'chess', NOW - 60_000 + 3)]
+    expect(pairsInPlay(list, presence, 'me', NOW)).toEqual([{ uids: ['a', 'c'], game: 'futsal' }])
   })
 
   it('crew: libres, ausentes y jugando (en pareja, o solos si no se encuentra la partida)', () => {
     const users = ['me', 'a', 'b', 'c', 'd', 'z'].map((x) => u(x))
-    const out = crew(users, { ...presence, z: 'online' }, 'me', [active('a', 'b')])
+    const out = crew(users, { ...presence, z: 'online' }, 'me', [active('a', 'b')], NOW)
     expect(out.free).toEqual(['z'])
     expect(out.away).toEqual(['d'])
     expect(out.playing).toEqual([
