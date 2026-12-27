@@ -195,12 +195,12 @@ async function makeJpeg(page) {
   return Buffer.from(b64, 'base64')
 }
 
-/** A (en Juegos) elige Ajedrez, pulsa JUGAR y reta a `rival`. */
+/** A (en Juegos) elige Ajedrez,   elige a `rival` y le reta. */
 async function challengeFromGames(page, rival) {
   await page.getByRole('button', { name: 'Ajedrez', exact: true }).click()
   await page.locator('.jc-card .jc-name', { hasText: 'Ajedrez' }).waitFor()
-  await page.locator('.jc-play:not([disabled])').click()
-  await page.getByRole('button', { name: `Retar a ${rival}` }).click()
+  await page.locator('.jc-rivals').getByRole('button', { name: rival, exact: true }).click()
+  await page.locator('.jc-play', { hasText: `Retar a ${rival}` }).click()
   // El ajedrez pregunta el ritmo: se deja el de siempre (5+3).
   await page.getByRole('button', { name: 'Enviar reto' }).click()
   await page.locator('.challenge-modal .waiting').waitFor()

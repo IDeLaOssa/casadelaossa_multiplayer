@@ -165,7 +165,7 @@ describe('startApp', () => {
     await go('#/juegos/chess')
     const screen = root.querySelector('.screen-games')!
     expect(screen).not.toBeNull()
-    screen.querySelector<HTMLButtonElement>('[aria-label="Juego siguiente"]')!.click()
+    screen.querySelector<HTMLButtonElement>('[aria-label="Fútbol sala"]')!.click()
     expect(window.location.hash).toBe('#/juegos/futsal')
     expect(root.querySelector('.screen-games')).toBe(screen)
     await go('#/juegos/racing')

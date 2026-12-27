@@ -106,7 +106,7 @@ export function render(container: HTMLElement, params: MenuParams): Cleanup {
   container.replaceChildren(
     h(
       'main',
-      { class: 'screen screen-menu' },
+      { class: 'screen al screen-menu' },
       h('h1', { class: 'sr-only' }, 'Grupo'),
       tournamentHost,
       h('section', { class: 'album', 'aria-label': 'Álbum' }, h('div', { class: 'album-top' }, hint, count), album),

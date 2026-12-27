@@ -1,16 +1,16 @@
-import type { GameId } from '../../core/contracts'
 import { watchActiveMatches } from '../../core/matches'
 import { watchPresence, type PresenceState } from '../../core/presence'
 import type { UserDoc } from '../../core/types'
 import { ratingOf, watchUsers } from '../../core/users'
 import { getGame } from '../../games/registry'
 import { GAME_CATALOG } from '../catalog'
-import { avatarThumb, statusDot } from '../components/avatar-thumb'
+import { avatarCanvas } from '../avatar-canvas'
 import { gameIcon } from '../components/game-icon'
-import { openModal, type Modal } from '../components/modal'
+import { gameScene } from '../components/game-scene'
 import { startChallengeFlow } from '../components/outgoing-challenge'
+import { shortNames, sticker, stickerTint } from '../components/sticker'
 import { h, type Cleanup } from '../dom'
-import { sortFriends } from '../friends'
+import { sortFriends, type Friend } from '../friends'
 import { navigate, routeHash } from '../router'
 import { wrapIndex } from '../stats'
 
@@ -26,7 +26,7 @@ const SWIPE_MIN = 50
 
 const BUSY_TITLE = 'Tienes una partida en curso: termínala antes de retar.'
 
-/** Carrusel de juegos: uno a pantalla completa y, debajo, las miniaturas. */
+/** Jugar: pestañas de juegos, su escenario con mi personaje, los rivales libres y el botón de retar. */
 export function render(container: HTMLElement, params: GamesParams): Cleanup {
   const n = GAME_CATALOG.length
   const initial = GAME_CATALOG.findIndex((g) => g.id === params.game)
@@ -34,135 +34,148 @@ export function render(container: HTMLElement, params: GamesParams): Cleanup {
   let users: UserDoc[] = []
   let presence: Record<string, PresenceState> = {}
   let busy = false
-  let modal: Modal | null = null
   let closeFlow: (() => void) | null = null
   let swipeX: number | null = null
 
+  /** Rival elegido; si deja de estar libre, pasa al primero de la lista. */
+  let rival: string | null = null
+
   const live = h('p', { class: 'sr-only', 'aria-live': 'polite' })
+  const count = h('p', { class: 'al-note' })
   const stage = h('div', { class: 'jc-stage' })
-  const prev = h('button', { class: 'jc-arrow', type: 'button', 'aria-label': 'Juego anterior' }, '‹')
-  const next = h('button', { class: 'jc-arrow', type: 'button', 'aria-label': 'Juego siguiente' }, '›')
   const thumbs = GAME_CATALOG.map((g, i) => {
-    const b = h(
-      'button',
-      { class: 'jc-thumb', type: 'button', style: `--c:${g.color}`, 'aria-label': g.name },
-      gameIcon(g.id, 36),
-      h('span', { class: 'jc-thumb-name' }, g.name),
-    )
+    const b = h('button', { class: 'jc-thumb', type: 'button', 'aria-label': g.name }, gameIcon(g.id, 46), h('span', { class: 'jc-thumb-name' }, g.name))
     b.addEventListener('click', () => go(i))
     return b
   })
-  const thumbRow = h('div', { class: 'jc-thumbs' }, ...thumbs)
+  const thumbRow = h('div', { class: 'jc-thumbs al-tabs', role: 'group', 'aria-label': 'Juegos' }, ...thumbs)
 
   const freeFriends = () => sortFriends(users, presence, params.uid).filter((f) => f.state === 'online')
 
-  const closeModal = (): void => {
-    modal?.close()
-    modal = null
-  }
-
-  const openPicker = (game: GameId): void => {
-    closeModal()
-    const name = GAME_CATALOG.find((g) => g.id === game)?.name ?? game
-    const m = openModal(`Jugar a ${name}`, {
-      className: 'jc-modal',
-      onClose: () => {
-        m.close()
-        if (modal === m) modal = null
-      },
-    })
-    modal = m
-    const free = freeFriends()
-    if (free.length === 0) {
-      m.body.append(h('p', { class: 'jc-empty' }, 'No hay nadie libre ahora mismo'))
-    } else {
-      m.body.append(
-        h(
-          'ul',
-          { class: 'mf-list', 'aria-label': 'Amigos libres' },
-          ...free.map(({ user, state }) => {
-            const pick = h(
-              'button',
-              { class: 'jc-friend', type: 'button', 'aria-label': `Retar a ${user.name}` },
-              h('span', { class: 'mf-pic' }, avatarThumb(user, 44), statusDot(state)),
-              h('span', { class: 'mf-name' }, user.name),
-            )
-            pick.addEventListener('click', () => {
-              closeModal()
-              closeFlow?.()
-              closeFlow = startChallengeFlow({ me: params.uid, opponent: user, game })
-            })
-            return h('li', {}, pick)
-          }),
-        ),
-      )
-    }
-    const cancel = h('button', { class: 'btn btn-ghost', type: 'button' }, 'Cancelar')
-    cancel.addEventListener('click', closeModal)
-    m.body.append(h('div', { class: 'row-actions' }, cancel))
-  }
-
   /** Partes de la tarjeta que cambian con presencia, usuarios o partidas (se actualizan en sitio). */
-  let stats: { elo: HTMLElement; games: HTMLElement; free: HTMLElement; btn: HTMLButtonElement; ready: boolean } | null = null
+  type Card = { pic: HTMLElement; elo: HTMLElement; games: HTMLElement; rivals: HTMLElement; btn: HTMLButtonElement; ready: boolean }
+  let card: Card | null = null
+  let picKey = ''
+  let rivalsKey = ''
 
-  /** Actualiza solo cifras y estado de JUGAR: sin reconstruir, el foco y las animaciones se conservan. */
+  const pick = (uid: string): void => {
+    rival = uid
+    updateCard()
+  }
+
+  const paintRivals = (c: Card, free: Friend[]): void => {
+    const game = GAME_CATALOG[sel].id
+    const order = users.map((u) => u.uid).sort()
+    const names = shortNames(users)
+    const key = JSON.stringify([game, free.map(({ user }) => [user.uid, names.get(user.uid), user.avatar, ratingOf(user, game).elo, ratingOf(user, game).games])])
+    if (key !== rivalsKey) {
+      rivalsKey = key
+      const focused = c.rivals.contains(document.activeElement) ? (document.activeElement as HTMLElement).closest('li')?.dataset.uid : undefined
+      c.rivals.replaceChildren(
+        ...(free.length === 0
+          ? [h('li', { class: 'jc-empty' }, 'No hay nadie libre ahora mismo')]
+          : free.map(({ user, state }) => {
+              const r = ratingOf(user, game)
+              return h(
+                'li',
+                { class: 'jc-rival', 'data-uid': user.uid },
+                sticker({
+                  user,
+                  name: names.get(user.uid) ?? user.name,
+                  elo: r.games > 0 ? r.elo : null,
+                  state,
+                  tint: stickerTint(order.indexOf(user.uid)),
+                  picked: false,
+                  onChallenge: () => pick(user.uid),
+                }),
+              )
+            })),
+      )
+      if (focused) c.rivals.querySelector<HTMLElement>(`[data-uid="${CSS.escape(focused)}"] button`)?.focus()
+    }
+    for (const li of c.rivals.querySelectorAll<HTMLElement>('.jc-rival')) {
+      li.firstElementChild!.setAttribute('aria-pressed', String(li.dataset.uid === rival))
+    }
+  }
+
+  /** Actualiza cifras, rivales y botón sin rehacer la tarjeta: el foco y la animación se conservan. */
   const updateCard = (): void => {
-    const l = stats
-    if (!l) return
+    const c = card
+    if (!c) return
     const g = GAME_CATALOG[sel]
     const me = users.find((u) => u.uid === params.uid)
     const r = me ? ratingOf(me, g.id) : null
-    l.elo.textContent = r && r.games > 0 ? String(r.elo) : '—'
-    l.games.textContent = String(r?.games ?? 0)
-    l.free.textContent = String(freeFriends().length)
-    l.btn.disabled = !l.ready || busy
-    if (l.ready && busy) l.btn.title = BUSY_TITLE
-    else l.btn.removeAttribute('title')
+    const played = r?.games ?? 0
+    c.elo.textContent = r && played > 0 ? String(r.elo) : '—'
+    c.games.textContent = played === 0 ? 'Aún no has jugado' : played === 1 ? '1 partida' : `${played} partidas`
+    const key = JSON.stringify(me?.avatar ?? null)
+    if (key !== picKey) {
+      picKey = key
+      c.pic.replaceChildren(...(me?.avatar ? [avatarCanvas(me.avatar, 260)] : []))
+    }
+    const free = freeFriends()
+    count.textContent = free.length === 1 ? '1 libre' : `${free.length} libres`
+    if (!free.some((f) => f.user.uid === rival)) rival = free[0]?.user.uid ?? null
+    paintRivals(c, free)
+    const opponent = free.find((f) => f.user.uid === rival)?.user
+    c.btn.textContent = !c.ready ? 'Próximamente' : busy ? 'Termina tu partida' : opponent ? `Retar a ${shortNames(users).get(opponent.uid)}` : 'Retar'
+    c.btn.disabled = !c.ready || busy || !opponent
+    if (c.ready && busy) c.btn.title = BUSY_TITLE
+    else c.btn.removeAttribute('title')
   }
 
   /** Reconstruye la tarjeta entera (solo al cambiar de juego). */
   const paintCard = (animate = false): void => {
     const g = GAME_CATALOG[sel]
-    const ready = getGame(g.id) !== undefined
-    const btn = h('button', { class: `jc-play${ready ? '' : ' is-soon'}`, type: 'button' }, ready ? 'JUGAR' : 'PRÓXIMAMENTE')
-    if (ready) btn.addEventListener('click', () => openPicker(g.id))
-    const figVal = (amber = false) => h('div', { class: `jc-fig-val${amber ? ' is-amber' : ''}` })
-    const elo = figVal(true)
-    const games = figVal()
-    const free = figVal()
-    const fig = (val: HTMLElement, label: string) => h('div', { class: 'jc-fig' }, val, h('div', { class: 'jc-fig-label' }, label))
-    const card = h(
-      'section',
-      { class: `jc-card${animate ? ' is-entering' : ''}`, style: `--c:${g.color}`, 'aria-label': g.name },
-      h('div', { class: 'jc-rays', 'aria-hidden': 'true' }),
+    const btn = h('button', { class: 'jc-play al-cta', type: 'button' })
+    btn.addEventListener('click', () => {
+      const opponent = users.find((u) => u.uid === rival)
+      if (!opponent) return
+      closeFlow?.()
+      closeFlow = startChallengeFlow({ me: params.uid, opponent, game: g.id })
+    })
+    const c: Card = {
+      pic: h('div', { class: 'jc-me' }),
+      elo: h('div', { class: 'jc-elo' }),
+      games: h('div', { class: 'jc-games' }),
+      rivals: h('ul', { class: 'jc-rivals', 'aria-label': 'Elige rival' }),
+      btn,
+      ready: getGame(g.id) !== undefined,
+    }
+    card = c
+    picKey = rivalsKey = ''
+    updateCard()
+    stage.replaceChildren(
       h(
-        'div',
-        { class: 'jc-info' },
-        h('div', { class: 'jc-pos' }, `JUEGO ${sel + 1} DE ${n}`),
-        h('h2', { class: 'jc-name' }, g.name),
-        h('div', { class: 'jc-blurb' }, g.blurb),
-        h('div', { class: 'jc-figs' }, fig(elo, 'TU ELO'), fig(games, 'PARTIDAS'), fig(free, 'RIVALES LIBRES')),
+        'section',
+        { class: `jc-card${animate ? ' is-entering' : ''}`, 'aria-label': g.name },
+        h('div', { class: 'jc-art', 'aria-hidden': 'true' }, gameScene(g.id), c.pic),
+        h(
+          'div',
+          { class: 'jc-info' },
+          h(
+            'div',
+            { class: 'jc-head' },
+            h('div', {}, h('h2', { class: 'jc-name' }, g.name), h('div', { class: 'jc-blurb' }, g.blurb), c.games),
+            h('div', { class: 'jc-figs' }, c.elo, h('div', {}, 'Tu ELO')),
+          ),
+          c.rivals,
+        ),
         btn,
       ),
-      h('div', { class: 'jc-art', 'aria-hidden': 'true' }, gameIcon(g.id, 220)),
     )
-    stats = { elo, games, free, btn, ready }
-    updateCard()
-    stage.replaceChildren(card)
   }
 
-  /** Marca la miniatura elegida (sin rehacer la tarjeta). */
+  /** Marca la pestaña elegida (sin rehacer la tarjeta). */
   const paintThumbs = (): void => {
     thumbs.forEach((b, i) => {
       b.classList.toggle('is-sel', i === sel)
       if (i === sel) b.setAttribute('aria-current', 'true')
       else b.removeAttribute('aria-current')
     })
-    thumbs[sel]?.scrollIntoView?.({ block: 'nearest', inline: 'center' })
   }
 
   function go(i: number): void {
-    closeModal()
     sel = wrapIndex(i, n)
     live.textContent = GAME_CATALOG[sel].name
     paintCard(true)
@@ -171,12 +184,9 @@ export function render(container: HTMLElement, params: GamesParams): Cleanup {
     navigate(routeHash('juegos', { game: GAME_CATALOG[sel].id }), { replace: true })
   }
 
-  prev.addEventListener('click', () => go(sel - 1))
-  next.addEventListener('click', () => go(sel + 1))
-
   const onKey = (e: KeyboardEvent): void => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return
-    if (modal || document.querySelector('dialog[open]')) return
+    if (document.querySelector('dialog[open]')) return
     if (e.key === 'ArrowRight') go(sel + 1)
     else if (e.key === 'ArrowLeft') go(sel - 1)
   }
@@ -198,15 +208,10 @@ export function render(container: HTMLElement, params: GamesParams): Cleanup {
   container.replaceChildren(
     h(
       'main',
-      { class: 'screen screen-games' },
-      h(
-        'div',
-        { class: 'jc-head' },
-        h('h1', { class: 'jc-title' }, '¡A jugar!!'),
-        h('p', { class: 'jc-hint' }, 'Pulsa las flechas o una miniatura.'),
-      ),
-      h('div', { class: 'jc-row' }, prev, stage, next),
+      { class: 'screen al screen-games' },
+      h('div', { class: 'al-top' }, h('h1', {}, 'Jugar'), count),
       thumbRow,
+      stage,
       live,
     ),
   )
@@ -231,7 +236,6 @@ export function render(container: HTMLElement, params: GamesParams): Cleanup {
     unUsers()
     unPresence()
     unActive()
-    closeModal()
     closeFlow?.()
   }
 }

@@ -24,6 +24,8 @@ export type StickerParams = {
   /** Con una partida a medias no se puede retar. */
   busyTitle?: string | null
   onChallenge?: () => void
+  /** En Jugar el cromo no reta: se elige como rival (y esto dice si es el elegido). */
+  picked?: boolean
 }
 
 /**
@@ -65,7 +67,7 @@ export function sticker(p: StickerParams): HTMLElement {
 
   const btn = h(
     'button',
-    { class: cls, type: 'button', style, 'aria-label': `Retar a ${user.name}`, disabled: !!p.busyTitle, title: p.busyTitle ?? user.name },
+    { class: cls, type: 'button', style, 'aria-label': p.picked === undefined ? `Retar a ${user.name}` : user.name, 'aria-pressed': p.picked === undefined ? null : String(p.picked), disabled: !!p.busyTitle, title: p.busyTitle ?? user.name },
     ...inside,
   )
   btn.addEventListener('click', () => p.onChallenge?.())
@@ -81,4 +83,9 @@ export function shortNames(users: Pick<UserDoc, 'uid' | 'name'>[]): Map<string, 
       return [uid, twin && words[1] ? `${words[0]} ${words[1][0]}.` : words[0]]
     }),
   )
+}
+
+/** Copa pequeña junto al nombre de quien ganó el último torneo. */
+export function championCup(size = 20): HTMLElement {
+  return h('span', { class: 'cup-mark' }, trophyIcon(size), h('span', { class: 'sr-only' }, ', ganó el último torneo'))
 }

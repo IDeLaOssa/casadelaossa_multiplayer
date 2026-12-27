@@ -192,12 +192,12 @@ async function makeJpeg(page) {
   return Buffer.from(b64, 'base64')
 }
 
-/** A (en Juegos) elige Ajedrez, pulsa JUGAR y reta a `rival`. */
+/** A (en Juegos) elige Ajedrez,   elige a `rival` y le reta. */
 async function challengeFromGames(page, rival) {
   await page.getByRole('button', { name: 'Ajedrez', exact: true }).click()
   await page.locator('.jc-card .jc-name', { hasText: 'Ajedrez' }).waitFor()
-  await page.locator('.jc-play:not([disabled])').click()
-  await page.getByRole('button', { name: `Retar a ${rival}` }).click()
+  await page.locator('.jc-rivals').getByRole('button', { name: rival, exact: true }).click()
+  await page.locator('.jc-play', { hasText: `Retar a ${rival}` }).click()
   await page.locator('.challenge-modal .waiting').waitFor()
 }
 
@@ -227,8 +227,8 @@ async function run(browser) {
     // Desde Juegos → Ajedrez → JUGAR → Retar a beto: el formulario trae el juego fijo y el ritmo.
     await go(a, '#/juegos/chess')
     await a.locator('.jc-card .jc-name', { hasText: 'Ajedrez' }).waitFor()
-    await a.locator('.jc-play:not([disabled])').click()
-    await a.getByRole('button', { name: 'Retar a beto' }).click()
+    await a.locator('.jc-rivals').getByRole('button', { name: 'beto', exact: true }).click()
+    await a.locator('.jc-play', { hasText: 'Retar a beto' }).click()
     if ((await a.locator('input[name=challenge-game]').count()) !== 0) throw new Error('el formulario no debería listar juegos')
     const select = a.locator('select[name=time]')
     await select.waitFor()
@@ -345,8 +345,8 @@ async function run(browser) {
   await step('iPhone 13: reto desde Juegos → Ajedrez con el ritmo (juego fijo)', async () => {
     await go(pa, '#/juegos/chess')
     await pa.locator('.jc-card .jc-name', { hasText: 'Ajedrez' }).waitFor()
-    await pa.locator('.jc-play:not([disabled])').click()
-    await pa.getByRole('button', { name: 'Retar a beto' }).click()
+    await pa.locator('.jc-rivals').getByRole('button', { name: 'beto', exact: true }).click()
+    await pa.locator('.jc-play', { hasText: 'Retar a beto' }).click()
     await pa.locator('select[name=time]').waitFor()
     await shot(pa, 'reto-desde-juegos', { mobile: true, settle: 400 })
     await pa.getByRole('button', { name: 'Cancelar' }).click()

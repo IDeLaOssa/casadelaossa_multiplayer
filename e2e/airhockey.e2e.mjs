@@ -163,7 +163,7 @@ const setFlags = (page, flags) =>
   }, flags)
 
 /**
- * A (en Juegos) elige Air hockey, pulsa JUGAR y reta a B; B acepta. Los dos
+ * A (en Juegos) elige Air hockey,   reta a B; B acepta. Los dos
  * ven el VS y después un canvas en .ah-stage. Devuelve el id de la partida.
  */
 async function startMatch(a, b) {
@@ -171,8 +171,8 @@ async function startMatch(a, b) {
   await a.locator('.screen-games').waitFor()
   await a.getByRole('button', { name: 'Air hockey', exact: true }).click()
   await a.locator('.jc-card .jc-name', { hasText: 'Air hockey' }).waitFor()
-  await a.locator('.jc-play:not([disabled])').click()
-  await a.getByRole('button', { name: 'Retar a bea' }).click()
+  await a.locator('.jc-rivals').getByRole('button', { name: 'bea', exact: true }).click()
+  await a.locator('.jc-play', { hasText: 'Retar a bea' }).click()
   await a.locator('.challenge-modal .waiting').waitFor()
   await b.locator('.toast').waitFor()
   await b.locator('.toast-accept').click()
