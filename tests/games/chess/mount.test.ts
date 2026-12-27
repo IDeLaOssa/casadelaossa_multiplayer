@@ -69,9 +69,15 @@ describe('montaje del ajedrez', () => {
     sq(t.hostEl, 'f3').click()
     expect(sq(t.guestEl, 'f3').getAttribute('aria-label')).toBe('f3, peón blanco')
     expect(sq(t.guestEl, 'f3').classList.contains('last')).toBe(true)
-    // las negras no pueden mover piezas blancas ni fuera de turno
+    // fuera de turno no se mueve nada (solo se prepara) y las piezas del rival no se cogen
+    sq(t.hostEl, 'e7').click()
+    expect(sq(t.hostEl, 'e7').classList.contains('selected')).toBe(false)
     sq(t.hostEl, 'e2').click()
-    expect(sq(t.hostEl, 'e2').classList.contains('selected')).toBe(false)
+    sq(t.hostEl, 'e4').click()
+    expect(sq(t.guestEl, 'e2').getAttribute('aria-label')).toBe('e2, peón blanco')
+    expect(sq(t.guestEl, 'e4').getAttribute('aria-label')).toBe('e4, vacía')
+    sq(t.hostEl, 'e2').click() // cancela la preparada
+    expect(t.hostEl.querySelectorAll('.premove, .selected')).toHaveLength(0)
     t.pair.guest.net.send({ t: 'move', san: 'e5', spent: 500 })
     t.pair.host.net.send({ t: 'move', san: 'g4', spent: 500 })
     sq(t.guestEl, 'd8').click()

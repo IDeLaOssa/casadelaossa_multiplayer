@@ -7,7 +7,7 @@ import { mountReactionsBar } from './components/reactions-bar'
 import { h } from './dom'
 
 /** Monta el marco en `app` y deja el escenario en `#host`; el rival juega en `#guest`, oculto. */
-export function mountDevMatch(app: HTMLElement, title: string): void {
+export function mountDevMatch(app: HTMLElement, title: string, { reactions = true } = {}): void {
   document.body.classList.add('dev-match')
   const leave = h('button', { class: 'btn btn-ghost btn-small btn-leave', type: 'button' }, 'Abandonar')
   const menu = createMatchMenu({ title, leave })
@@ -23,6 +23,7 @@ export function mountDevMatch(app: HTMLElement, title: string): void {
     h('ol', { id: 'log', hidden: true }),
     h('button', { id: 'restart', type: 'button', hidden: true }, 'Otra vez'),
   )
+  if (!reactions) return // los juegos por turnos no las tienen
   // Reacciones de mentira: mi elección sale en mi burbuja y el rival la repite.
   let emit: (from: 'me' | 'opponent', i: number) => void = () => {}
   mountReactionsBar({

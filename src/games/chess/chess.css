@@ -3,6 +3,8 @@
   --sq-dark: #7a9a7e;
   --hl-last: rgba(236, 196, 64, 0.45);
   --hl-sel: rgba(66, 135, 245, 0.55);
+  --hl-pre: rgba(155, 75, 200, 0.55);
+  --pre-line: #2e0854;
   --dot: rgba(20, 30, 20, 0.35);
   --panel: #0a1f12;
   --panel-2: #17402a;
@@ -94,6 +96,16 @@
 .chess-root .chess-sq.last { box-shadow: inset 0 0 0 100vmax var(--hl-last); }
 .chess-root .chess-sq.selected { box-shadow: inset 0 0 0 100vmax var(--hl-sel); }
 .chess-root .chess-sq.check { background-image: radial-gradient(circle, rgba(230, 40, 40, 0.95) 0%, rgba(230, 40, 40, 0.5) 45%, transparent 72%); }
+/* Jugada preparada: violeta y, para no depender del color, marco de trazos en las dos casillas. */
+.chess-root .chess-sq.premove { box-shadow: inset 0 0 0 100vmax var(--hl-pre); }
+.chess-root .chess-sq.premove .chess-coord { color: #fff; opacity: 1; }
+.chess-root .chess-sq.premove::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border: 3px dashed var(--pre-line);
+  pointer-events: none;
+}
 .chess-root .chess-sq.target::after {
   content: '';
   position: absolute;
@@ -263,6 +275,150 @@
 }
 
 .chess-root .chess-control { margin: 0; text-align: center; font-size: 0.85rem; font-weight: 700; opacity: 0.8; }
+
+/* ---- Partida a pantalla completa: todo a la vista, sin desplazar ---- */
+/* El tablero mide lo que quepa de ancho o de alto; --b es su lado. Vertical: estado, rival,
+   tablero, yo, últimas jugadas y botones. Horizontal: tablero a la izquierda y panel a la derecha. */
+.screen-match.is-immersive .chess-game {
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --pad: 8px;
+  --gap: 4px;
+  /* Alto de todo lo que no es tablero: estado 52, relojes 2×44, tira 24, botones 44, huecos y márgenes. */
+  --b: min(
+    100vw - 2 * var(--pad) - var(--safe-l) - var(--safe-r),
+    100dvh - 244px - var(--safe-t) - var(--safe-b)
+  );
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: var(--b);
+  grid-template-rows: 52px 44px var(--b) 44px 24px 44px;
+  grid-template-areas: 'status' 'rival' 'board' 'own' 'moves' 'actions';
+  gap: var(--gap);
+  place-content: center;
+  align-items: stretch;
+  padding: calc(var(--pad) + var(--safe-t)) var(--safe-r) calc(var(--pad) + var(--safe-b)) var(--safe-l);
+  overflow: hidden;
+}
+.screen-match.is-immersive .chess-game :is(.chess-main, .chess-side-panel) { display: contents; }
+
+/* Estado y ritmo, arriba; a la derecha queda sitio para el botón de menú de la partida. */
+.screen-match.is-immersive .chess-game .chess-control {
+  grid-area: status;
+  align-self: start;
+  padding-right: 52px;
+  text-align: left;
+  font-size: 0.72rem;
+  line-height: 1rem;
+}
+.screen-match.is-immersive .chess-game .chess-status {
+  grid-area: status;
+  align-self: end;
+  min-height: 0;
+  max-height: 36px;
+  margin-right: 52px;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 18px;
+}
+.screen-match.is-immersive .chess-game .chess-status.over { padding: 0 8px; background: var(--accent); }
+
+.screen-match.is-immersive .chess-game .chess-player { min-width: 0; padding: 0 4px 0 8px; }
+.screen-match.is-immersive .chess-game .chess-player.rival { grid-area: rival; }
+.screen-match.is-immersive .chess-game .chess-player.own { grid-area: own; }
+.screen-match.is-immersive .chess-game .chess-id { gap: 0; line-height: 1.15rem; }
+.screen-match.is-immersive .chess-game .chess-captured { flex-wrap: nowrap; min-height: 1.1rem; font-size: 0.95rem; line-height: 1.1rem; overflow: hidden; }
+.screen-match.is-immersive .chess-game .chess-board-wrap { grid-area: board; }
+.screen-match.is-immersive .chess-game .chess-piece { font-size: clamp(22px, 9cqw, 76px); }
+
+/* Jugadas en una tira de una línea: se ven las últimas y las viejas salen por la izquierda. */
+.screen-match.is-immersive .chess-game .chess-moves {
+  grid-area: moves;
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  line-height: 24px;
+  list-style: none;
+  counter-reset: jugada;
+}
+.screen-match.is-immersive .chess-game .chess-moves:empty { display: none; }
+.screen-match.is-immersive .chess-game .chess-moves li { display: flex; flex: none; gap: 6px; counter-increment: jugada; }
+.screen-match.is-immersive .chess-game .chess-moves li::before { content: counter(jugada) '.'; }
+
+.screen-match.is-immersive .chess-game .chess-actions { grid-area: actions; flex-wrap: nowrap; justify-content: center; min-width: 0; }
+.screen-match.is-immersive .chess-game .chess-btn { min-height: 44px; padding: 4px 14px; }
+.screen-match.is-immersive .chess-game .chess-confirm { flex: 1; width: auto; font-size: 0.8rem; line-height: 1.15; }
+/* La oferta de tablas tapa el estado: no mueve nada y deja a la vista relojes y «Rendirse». */
+.screen-match.is-immersive .chess-game .chess-offer {
+  grid-area: status;
+  z-index: 3;
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-width: 0;
+  margin-right: 52px;
+  padding: 0 4px 0 8px;
+  font-size: 0.75rem;
+  line-height: 15px;
+}
+.screen-match.is-immersive .chess-game .chess-offer span { flex: 1; min-width: 0; }
+.screen-match.is-immersive .chess-game:has(.chess-offer:not([hidden])) :is(.chess-status, .chess-control) { visibility: hidden; }
+.screen-match.is-immersive .chess-game .chess-offer .chess-btn { padding: 0 10px; font-size: 0.8rem; }
+
+@media (orientation: landscape) {
+  .screen-match.is-immersive .chess-game {
+    --gap: 6px;
+    --b: min(
+      100dvh - 2 * var(--pad) - var(--safe-t) - var(--safe-b),
+      100vw - 2 * var(--pad) - 12px - 240px - var(--safe-l) - var(--safe-r)
+    );
+    --panel-w: min(340px, 100vw - var(--b) - 2 * var(--pad) - 12px - var(--safe-l) - var(--safe-r));
+    grid-template-columns: var(--b) var(--panel-w);
+    grid-template-rows: 52px 44px minmax(0, 1fr) 44px 44px;
+    /* El alto es el del tablero: la lista de jugadas se queda con lo que sobre. */
+    height: 100%;
+    grid-template-areas: 'board status' 'board rival' 'board moves' 'board actions' 'board own';
+    column-gap: 12px;
+    align-content: stretch;
+  }
+  .screen-match.is-immersive .chess-game {
+    /* Lo que sobra de alto, a partes iguales y sin pisar las zonas seguras. */
+    --margen: calc((100dvh - var(--safe-t) - var(--safe-b) - var(--b)) / 2);
+    padding-top: calc(var(--safe-t) + var(--margen));
+    padding-bottom: calc(var(--safe-b) + var(--margen));
+  }
+  .screen-match.is-immersive .chess-game .chess-board-wrap { align-self: center; }
+  .screen-match.is-immersive .chess-game .chess-moves {
+    display: block;
+    min-height: 0;
+    max-height: none;
+    padding: 4px 8px 4px 2.6em;
+    overflow-y: auto;
+    line-height: 1.4;
+    list-style: decimal;
+    counter-reset: none;
+  }
+  .screen-match.is-immersive .chess-game .chess-moves:empty { display: none; }
+  .screen-match.is-immersive .chess-game .chess-moves li { display: grid; grid-template-columns: 1fr 1fr; }
+  .screen-match.is-immersive .chess-game .chess-moves li::before { content: none; }
+}
+
+/* Avisos de la partida (rival desconectado…): sobre el estado y el rival, nunca bajo el menú. */
+.screen-match.is-immersive:has(.chess-game) .match-notices {
+  top: calc(env(safe-area-inset-top, 0px) + 4px);
+  left: calc(env(safe-area-inset-left, 0px) + 8px);
+  transform: none;
+  max-width: calc(100% - 76px);
+}
 
 /* ---- Pantalla de análisis ---- */
 .screen-analysis { align-items: stretch; flex-wrap: nowrap; max-width: 980px; margin: 0 auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
