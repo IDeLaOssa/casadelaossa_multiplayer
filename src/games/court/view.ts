@@ -22,6 +22,7 @@ import {
   type Rect,
   type Size,
 } from './camera'
+import { createAdaptiveCanvas } from './canvas'
 
 /** Un mando táctil: el elemento que se atenúa y su círculo, en px de la vista. */
 export type Control = Circle & { el: Element }
@@ -54,14 +55,12 @@ export function createCourtView(
   viewport: CourtViewport = WHOLE,
   goalKind: 'goal' | 'hoop' = 'goal',
 ) {
-  // El lienzo va a la densidad de la pantalla (hasta 2×) y se ve al tamaño CSS del contenedor.
-  const dpr = Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1))
-  const size = (): Size => ({ w: Math.max(1, parent.clientWidth || 800), h: Math.max(1, parent.clientHeight || 500) })
+  // El lienzo se ve al tamaño CSS del contenedor, a la resolución que el equipo aguante.
+  const canvas = createAdaptiveCanvas(parent)
   let cam: Cam | null = null
-  let view: Size = size()
+  let view: Size = canvas.size()
   let insets: Insets = viewport(view).insets
   let lastAt = 0
-  let ro: ResizeObserver | null = null
   const arrow = document.createElement('div')
   arrow.className = 'ct-ball-arrow'
   arrow.hidden = true
@@ -74,7 +73,7 @@ export function createCourtView(
 
   return {
     /** Tamaño inicial para la configuración de `Phaser.Game` (con `Scale.NONE`). */
-    config: () => ({ width: size().w * dpr, height: size().h * dpr, zoom: 1 / dpr }),
+    config: () => canvas.config(),
     camera: (): { cam: Cam; view: Size } | null => (cam ? { cam, view } : null),
     insets: () => insets,
     /** Coloca la cámara de la escena y los indicadores para este fotograma. */
@@ -87,7 +86,7 @@ export function createCourtView(
       const focus = leadFocus(cameraFocus(me, ball), toward)
       cam = courtCamera({ view, field, focus, keep: me, prev: cam, dtMs: Math.min(100, now - lastAt), insets, minSpan: v.minSpan })
       lastAt = now
-      scene.cameras.main.setZoom(cam.zoom * dpr)
+      scene.cameras.main.setZoom(cam.zoom * canvas.scale())
       scene.cameras.main.centerOn(cam.x + offset.x, cam.y + offset.y)
       const a = edgeArrow(cam, view, insets, ball)
       arrow.hidden = a === null
@@ -118,20 +117,18 @@ export function createCourtView(
     /** Sacude la cámara ya colocada `shake` px, solo en la escena: `camera()` no cambia. */
     nudge(scene: PhaserNS.Scene, shake: Point): void {
       if (!cam) return
+      scene.cameras.main.setZoom(cam.zoom * canvas.scale())
       scene.cameras.main.centerOn(cam.x + offset.x + shake.x / cam.zoom, cam.y + offset.y + shake.y / cam.zoom)
     },
-    /** El contenedor cambia de tamaño (giro del móvil, ventana): el lienzo lo sigue. */
+    /** El lienzo sigue al contenedor (giro del móvil, ventana) y baja de resolución si va lento. */
     watch(game: PhaserNS.Game, repaint: () => void): void {
-      if (typeof ResizeObserver === 'undefined') return
-      ro = new ResizeObserver(() => {
-        view = size()
-        game.scale?.resize(view.w * dpr, view.h * dpr)
+      canvas.watch(game, () => {
+        view = canvas.size()
         repaint()
       })
-      ro.observe(parent)
     },
     destroy(): void {
-      ro?.disconnect()
+      canvas.destroy()
       arrow.remove()
       marker.remove()
       cam = null

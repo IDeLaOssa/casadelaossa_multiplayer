@@ -219,8 +219,8 @@ export function createPitchRenderer(
   function drawPitch(t: G) {
     const W = SCREEN_W
     const H = SCREEN_H
-    // Parqué: tablas verticales alternas, también fuera de las bandas.
-    t.fillStyle(C.court).fillRect(-FLOOR_PAD, -FLOOR_PAD, W + 2 * FLOOR_PAD, H + 2 * FLOOR_PAD)
+    // Parqué: tablas verticales alternas, también fuera de las bandas. El color de base es el del
+    // fondo del juego (`backgroundColor`): pintarlo aquí otra vez costaba una pantalla por fotograma.
     t.fillStyle(C.plank)
     for (let x = -FLOOR_PAD; x < W + FLOOR_PAD; x += 40) t.fillRect(x, -FLOOR_PAD, 20, H + 2 * FLOOR_PAD)
     // Áreas (semicírculo apoyado en la línea de gol) con su punto de penalti.

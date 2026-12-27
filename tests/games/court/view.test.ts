@@ -56,4 +56,14 @@ describe('createCourtView: indicadores y mandos', () => {
     follow([])
     expect(marker().classList.contains('ct-under')).toBe(false)
   })
+
+  it('nudge repone también el zoom: un cambio de resolución durante la micropausa no se ve', () => {
+    const view = createCourtView(document.createElement('div'), { w: 1000, h: 600 }, { x: 0, y: 0 })
+    const main = { setZoom: vi.fn(), centerOn: vi.fn() }
+    const sc = { cameras: { main } } as never
+    const cam = view.follow(sc, { me: { x: 500, y: 300 }, ball: { x: 500, y: 300 }, toward: { x: 500, y: 300 }, goal: { x: 1000, y0: 210, y1: 390 }, bodies: [] })
+    main.setZoom.mockClear()
+    view.nudge(sc, { x: 0, y: 0 })
+    expect(main.setZoom).toHaveBeenCalledWith(cam.zoom)
+  })
 })

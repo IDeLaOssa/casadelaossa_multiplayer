@@ -12,6 +12,7 @@ import type * as PhaserNS from 'phaser'
 import type { Avatar } from '../../core/types'
 import { prefersReducedMotion } from '../../ui/motion'
 import { avatarCanvas, defaultAvatar, type Team } from '../court/avatars'
+import { createAdaptiveCanvas } from '../court/canvas'
 import { cameraFor, type Camera } from './camera'
 import { CAR_ART_H, CAR_ART_W, carCanvas } from './car-art'
 import type { Car } from './car'
@@ -159,10 +160,10 @@ export function createRaceRenderer(
   onReady?: () => void,
   avatars: Record<Team, Avatar | null> = { mine: null, rival: null },
 ): RaceRenderer {
-  // El lienzo va a la densidad de la pantalla (hasta 2×) y se ve al tamaño CSS del contenedor.
-  const dpr = Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1))
-  const cssW = () => Math.max(1, parent.clientWidth || 800)
-  const cssH = () => Math.max(1, parent.clientHeight || 500)
+  // El lienzo se ve al tamaño CSS del contenedor, a la resolución que el equipo aguante.
+  const canvas = createAdaptiveCanvas(parent)
+  const cssW = () => canvas.size().w
+  const cssH = () => canvas.size().h
   let scene: PhaserNS.Scene | null = null
   let skidG: G | null = null
   /** Sprites de los coches: el mío y los rivales (se crean al hacer falta, una vez). */
@@ -284,8 +285,8 @@ export function createRaceRenderer(
   function placeCamera(v: RcView, now: number) {
     if (!scene) return
     const main = scene.cameras.main
-    const w = main.width / dpr
-    const h = main.height / dpr
+    const w = main.width / canvas.scale()
+    const h = main.height / canvas.scale()
     const target = cameraFor(v, w, h, touch)
     const car = v.me.car
     const tox = target.x - car.x
@@ -300,7 +301,7 @@ export function createRaceRenderer(
     }
     cam.x = car.x + cam.ox
     cam.y = car.y + cam.oy
-    main.setZoom(cam.zoom * dpr)
+    main.setZoom(cam.zoom * canvas.scale())
     main.centerOn(cam.x, cam.y)
   }
 
@@ -367,9 +368,7 @@ export function createRaceRenderer(
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent,
-    width: cssW() * dpr,
-    height: cssH() * dpr,
-    zoom: 1 / dpr,
+    ...canvas.config(),
     backgroundColor: bg,
     banner: false,
     audio: { noAudio: true },
@@ -402,22 +401,16 @@ export function createRaceRenderer(
           this.textures.addCanvas(key, avatarBadge(avatars[team] ?? defaultAvatar(team), team))
           badges[team] = this.add.image(-10000, -10000, key).setDisplaySize(BADGE_U, BADGE_U).setDepth(team === 'mine' ? 21 : 20)
         }
-        this.cameras.main.setBackgroundColor(bg)
         if (pending) paint(pending)
         onReady?.()
       },
     },
   })
 
-  // El contenedor cambia de tamaño (giro del móvil, ventana): el lienzo lo sigue.
-  let ro: ResizeObserver | null = null
-  if (typeof ResizeObserver !== 'undefined') {
-    ro = new ResizeObserver(() => {
-      game.scale?.resize(cssW() * dpr, cssH() * dpr)
-      if (pending) paint(pending)
-    })
-    ro.observe(parent)
-  }
+  // El lienzo sigue al contenedor (giro del móvil, ventana) y baja de resolución si va lento.
+  canvas.watch(game, () => {
+    if (pending) paint(pending)
+  })
 
   return {
     draw(v) {
@@ -425,7 +418,7 @@ export function createRaceRenderer(
       paint(v)
     },
     destroy() {
-      ro?.disconnect()
+      canvas.destroy()
       scene = null
       skidG = partG = mineCar = null
       rivalCars.length = 0

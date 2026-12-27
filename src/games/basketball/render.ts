@@ -206,8 +206,8 @@ export function createCourtRenderer(
   function drawCourt(t: G) {
     const W = COURT_W
     const H = COURT_H
-    // Parqué: tablas verticales alternas, también fuera de las bandas.
-    t.fillStyle(C.court).fillRect(-FLOOR_PAD, -FLOOR_PAD, W + 2 * FLOOR_PAD, H + 2 * FLOOR_PAD)
+    // Parqué: tablas verticales alternas, también fuera de las bandas. El color de base es el del
+    // fondo del juego (`backgroundColor`): pintarlo aquí otra vez costaba una pantalla por fotograma.
     t.fillStyle(C.plank)
     for (let x = -FLOOR_PAD; x < W + FLOOR_PAD; x += 40) t.fillRect(x, -FLOOR_PAD, 20, H + 2 * FLOOR_PAD)
     // Zona pintada y círculo de tiros libres.
