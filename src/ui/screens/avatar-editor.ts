@@ -1,13 +1,16 @@
 import type { Avatar } from '../../core/types'
 import { drawAvatar } from '../../shared/avatar/draw'
 import { AVATAR_OPTIONS, isValidAvatar, randomAvatar } from '../../shared/avatar/model'
-import { avatarCanvas, prepareCanvas } from '../avatar-canvas'
+import { prepareCanvas } from '../avatar-canvas'
 import { h, type Cleanup } from '../dom'
 
 export type AvatarEditorParams = {
   /** Guarda el avatar. Si rechaza, el editor muestra el error y deja reintentar. */
   onConfirm: (avatar: Avatar) => Promise<void>
-  initial?: Avatar
+  /** Avatar que ya tiene: el editor parte de él y ofrece guardar los cambios. */
+  initial?: Avatar | null
+  /** Adónde lleva «Cancelar»; sin él no se ofrece (al crear el primero). */
+  cancelHref?: string
 }
 
 const SKIN_NAMES = ['Muy clara', 'Clara', 'Media', 'Morena', 'Oscura', 'Muy oscura']
@@ -39,6 +42,7 @@ function radio(name: string, value: string, checked: boolean, label: string, fac
 
 export function render(container: HTMLElement, params: AvatarEditorParams): Cleanup {
   let avatar: Avatar = params.initial && isValidAvatar(params.initial) ? { ...params.initial } : randomAvatar()
+  const editing = !!params.initial
   let busy = false
 
   const preview = h('canvas', { class: 'avatar-preview', role: 'img' })
@@ -180,39 +184,12 @@ export function render(container: HTMLElement, params: AvatarEditorParams): Clea
 
   // ---- confirmación ----
   const status = h('p', { class: 'form-status', role: 'status', 'aria-live': 'polite' })
-  const confirmBtn = h('button', { type: 'button', class: 'btn-amber' }, 'Crear mi avatar')
-
-  const dialogPreview = h('div', { class: 'dialog-preview' })
-  const cancelBtn = h('button', { type: 'button', class: 'btn btn-ghost' }, 'Seguir editando')
-  const acceptBtn = h('button', { type: 'button', class: 'btn-amber' }, 'Sí, es mi avatar')
-  const dialog = h(
-    'dialog',
-    { class: 'confirm-dialog', 'aria-labelledby': 'av-confirm-title' },
-    dialogPreview,
-    h('h2', { id: 'av-confirm-title' }, '¿Te quedas con este avatar?'),
-    h('p', {}, 'Tu avatar no se podrá cambiar después. Solo un administrador puede reiniciarlo.'),
-    h('div', { class: 'row-actions' }, cancelBtn, acceptBtn),
-  )
-
-  const closeDialog = (): void => {
-    if (typeof dialog.close === 'function') dialog.close()
-    else dialog.removeAttribute('open')
-  }
-
-  confirmBtn.addEventListener('click', () => {
+  const confirmBtn = h('button', { type: 'button', class: 'al-cta avatar-save' }, editing ? 'Guardar cambios' : 'Crear mi avatar')
+  confirmBtn.addEventListener('click', async () => {
     if (busy || !isValidAvatar(avatar)) return
-    dialogPreview.replaceChildren(avatarCanvas(avatar, 120, 'Tu avatar'))
-    if (typeof dialog.showModal === 'function') dialog.showModal()
-    else dialog.setAttribute('open', '')
-    cancelBtn.focus()
-  })
-  cancelBtn.addEventListener('click', closeDialog)
-  acceptBtn.addEventListener('click', async () => {
-    if (busy) return
     busy = true
-    acceptBtn.disabled = cancelBtn.disabled = confirmBtn.disabled = randomBtn.disabled = true
+    confirmBtn.disabled = randomBtn.disabled = true
     status.textContent = 'Guardando…'
-    closeDialog()
     try {
       await params.onConfirm({ ...avatar })
       status.textContent = 'Avatar guardado.'
@@ -220,7 +197,7 @@ export function render(container: HTMLElement, params: AvatarEditorParams): Clea
       console.error('avatar: no se pudo guardar', err)
       status.textContent = 'No se ha podido guardar el avatar. Comprueba la conexión y vuelve a intentarlo.'
       busy = false
-      acceptBtn.disabled = cancelBtn.disabled = confirmBtn.disabled = randomBtn.disabled = false
+      confirmBtn.disabled = randomBtn.disabled = false
     }
   })
 
@@ -228,12 +205,12 @@ export function render(container: HTMLElement, params: AvatarEditorParams): Clea
   container.replaceChildren(
     h(
       'main',
-      { class: 'screen screen-avatar' },
+      { class: 'screen al screen-avatar' },
       h(
         'header',
         { class: 'screen-head' },
-        h('h1', {}, 'Crea tu jugador'),
-        h('p', { class: 'lede' }, 'Así te verán tus amigos en el fútbol, el baloncesto y en la casa.'),
+        h('h1', {}, editing ? 'Cambia tu avatar' : 'Crea tu jugador'),
+        h('p', { class: 'lede' }, editing ? 'Se verá en tu cromo y en tu próxima partida.' : 'Así te verán tus amigos en los cromos y en los juegos. Podrás cambiarlo cuando quieras.'),
       ),
       h(
         'div',
@@ -251,19 +228,17 @@ export function render(container: HTMLElement, params: AvatarEditorParams): Clea
           h(
             'div',
             { class: 'avatar-confirm' },
-            h('p', { class: 'warning' }, h('strong', {}, 'Tu avatar no se podrá cambiar después.'), ' Elige con calma.'),
-            confirmBtn,
             status,
+            params.cancelHref ? h('a', { class: 'avatar-cancel', href: params.cancelHref }, 'Cancelar') : null,
+            confirmBtn,
           ),
         ),
       ),
-      dialog,
     ),
   )
   paint()
 
   return () => {
     busy = true
-    closeDialog()
   }
 }

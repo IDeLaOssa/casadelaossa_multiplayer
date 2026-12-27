@@ -155,7 +155,6 @@ async function signIn(page, email) {
   ])
   if (first === 'avatar') {
     await page.getByRole('button', { name: 'Crear mi avatar' }).click()
-    await page.getByRole('button', { name: 'Sí, es mi avatar' }).click()
     await page.locator('.screen-menu').waitFor()
   }
 }

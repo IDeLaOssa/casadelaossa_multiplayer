@@ -35,7 +35,7 @@ export async function ensureUserDoc(
   }).then(async (u) => (u.createdAt && typeof u.createdAt.toMillis === 'function' ? u : ((await getDoc(ref)).data() as UserDoc)))
 }
 
-/** Guarda el avatar una sola vez; si ya existe lanza Error('avatar-locked'). */
+/** Guarda el avatar (el primero o un cambio). En transacción: sin conexión falla en vez de quedarse esperando. */
 export async function saveAvatar(
   uid: string,
   avatar: Avatar,
@@ -43,8 +43,7 @@ export async function saveAvatar(
 ): Promise<void> {
   const ref = doc(fb.db, 'users', uid)
   await runTransaction(fb.db, async (tx) => {
-    const snap = await tx.get(ref)
-    if (snap.data()?.avatar) throw new Error('avatar-locked')
+    await tx.get(ref)
     tx.update(ref, { avatar })
   })
 }

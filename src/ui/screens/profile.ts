@@ -184,6 +184,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
   let historyKey = ''
   let h2hKey = ''
   let retarBtn: HTMLButtonElement | null = null
+  const editLink = isMe ? h('a', { class: 'pf-edit', href: routeHash('avatar') }, 'Cambiar avatar') : null
 
   select.addEventListener('change', () => {
     picked = select.value as GameId
@@ -357,10 +358,14 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
     )
   }
 
-  /** Solo el botón Retar: presencia y partidas activas no tocan nada más. */
+  /** Solo «Retar» (o «Cambiar avatar» en el propio): presencia y partidas activas no tocan nada más. */
   const paintAction = (): void => {
     const user = currentUser()
-    const show = !!user && !isMe && presence[uid] === 'online'
+    if (editLink) {
+      if (user && !editLink.parentElement) actionSlot.append(editLink)
+      return
+    }
+    const show = !!user && presence[uid] === 'online'
     if (!show) {
       if (retarBtn) {
         retarBtn.remove()

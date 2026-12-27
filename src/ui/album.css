@@ -56,7 +56,7 @@
 html:has(.screen-menu) { --sec: var(--al-grupo); }
 html:has(.screen-games) { --sec: var(--al-jugar); }
 html:has(.screen-rankings) { --sec: var(--al-clasificacion); }
-html:has(.screen-profile) { --sec: var(--al-cromo); }
+html:has(.screen-profile), html:has(.screen-avatar) { --sec: var(--al-cromo); }
 html:has(.al), body:has(.al) { background: var(--sec); }
 #app:has(.al) .app-header { background: transparent; border: 0; }
 #app:has(.al) .brand { font-family: var(--al-display); font-size: 1.35rem; letter-spacing: 0; text-transform: none; }
@@ -362,6 +362,8 @@ button.sticker { cursor: pointer; }
 .pf-titles { align-self: stretch; margin: 4px 0 0; padding: 0; list-style: none; }
 .pf-titles li { padding: 6px 9px; background: var(--al-yellow); font-size: 15px; font-weight: 700; line-height: 1.2; }
 .pf-titles li + li { margin-top: 4px; }
+.pf-edit { display: inline-flex; align-items: center; min-height: 44px; margin-top: 6px; padding: 0 14px; border: 2px solid var(--al-ink); color: var(--al-ink); font-size: 17px; font-weight: 700; text-decoration: none; }
+.pf-edit:hover { background: var(--al-ink); color: #fff; }
 .pf-retar { min-height: 48px; margin-top: 6px; font-size: 19px; }
 .pf-rec { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .pf-rec-box { padding: 7px 4px; color: #fff; text-align: center; line-height: 1.2; }
@@ -451,4 +453,44 @@ button.sticker { cursor: pointer; }
 }
 @media (prefers-reduced-motion: reduce) {
   .jc-card, .pod, .rank-table tr, .pf-line { animation: none !important; }
+}
+
+/* ---------- editor de avatar ---------- */
+.screen-avatar { font-family: var(--al-text); color: var(--al-ink); }
+.screen-avatar .screen-head { margin-bottom: 14px; color: #fff; }
+.screen-avatar h1 { margin: 0 0 4px; font: 400 clamp(26px, 7vw, 40px)/1.1 var(--al-display); letter-spacing: 0; text-transform: none; color: #fff; }
+.screen-avatar .lede { color: #fff; font-size: 18px; }
+.screen-avatar .avatar-stage { padding: 8px 8px 12px; gap: 8px; background: #fff; box-shadow: 0 1px 3px #13203f66; }
+.screen-avatar .stage-floor { padding: 12px 0; border-radius: 0; background: #cdb8f5; }
+.screen-avatar .stage-floor::before { content: none; }
+.screen-avatar .avatar-controls { padding: 18px; border: 0; border-radius: 0; background: var(--al-paper); color: var(--al-ink); }
+.screen-avatar :is(.field legend, .field .legend) { font-size: 18px; }
+.screen-avatar .choice input:checked + .swatch { box-shadow: 0 0 0 3px var(--al-paper), 0 0 0 6px var(--al-ink); }
+.screen-avatar .tile { border-radius: 0; background: #e6ebf4; }
+.screen-avatar .choice:hover .tile { background: #d9e1ef; }
+.screen-avatar .tile-name { color: var(--al-ink); font-size: 15px; }
+.screen-avatar .choice input:checked + .tile { border-color: var(--al-ink); background: var(--al-yellow); }
+.screen-avatar .choice input:checked + .tile .tile-name { color: var(--al-ink); }
+.screen-avatar .choice input:focus-visible + :is(.swatch, .tile) { outline-color: var(--al-ink); }
+.screen-avatar :is(.btn, .number-input) { border: 2px solid var(--al-ink); border-radius: 0; background: #fff; color: var(--al-ink); font-family: var(--al-text); }
+.screen-avatar .btn:hover { background: #e6ebf4; }
+/* Guardar siempre a la vista, por encima de la barra de secciones. */
+.screen-avatar .avatar-confirm { position: sticky; bottom: 0; z-index: 2; justify-content: flex-end; gap: 8px 18px; margin: 0 -18px -18px; padding: 12px 18px; border-top: 2px solid var(--al-ink); background: var(--al-paper); }
+.avatar-save { min-height: 52px; padding: 0 24px; font-size: 21px; }
+.avatar-cancel { display: inline-flex; align-items: center; min-height: 44px; color: var(--al-ink); font-size: 18px; font-weight: 700; text-underline-offset: 3px; }
+.screen-avatar .form-status { margin: 0; color: var(--al-ink); }
+.screen-avatar .form-status:empty { display: none; }
+@media (max-width: 900px) {
+  body:has(.section-nav) .avatar-confirm { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); }
+  .avatar-save { flex: 1; padding: 0 10px; font-size: 18px; white-space: nowrap; }
+}
+@media (max-width: 760px) {
+  /* El personaje, pequeño y siempre a la vista mientras se elige. */
+  .screen-avatar .avatar-layout { gap: 10px; }
+  .screen-avatar .avatar-stage { flex-direction: row; justify-content: space-between; gap: 14px; padding: 8px 18px 8px 8px; }
+  .screen-avatar .stage-floor { width: 60%; padding: 4px 0; }
+  .screen-avatar .avatar-preview { width: 150px !important; height: 150px !important; }
+}
+@media (max-width: 760px) and (min-height: 560px) {
+  .screen-avatar .avatar-stage { position: sticky; top: 0; z-index: 3; }
 }

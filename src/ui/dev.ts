@@ -4,6 +4,7 @@
  *   /casadelaossa_multiplayer/dev/ui.html?screen=login|avatar|denied|error|gallery
  */
 import './styles.css'
+import './album.css'
 import { AVATAR_OPTIONS } from '../shared/avatar/model'
 import { avatarCanvas } from './avatar-canvas'
 import { h } from './dom'

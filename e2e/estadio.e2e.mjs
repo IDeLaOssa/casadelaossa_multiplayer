@@ -167,7 +167,6 @@ async function signIn(page, email) {
   ])
   if (first === 'avatar') {
     await page.getByRole('button', { name: 'Crear mi avatar' }).click()
-    await page.getByRole('button', { name: 'Sí, es mi avatar' }).click()
     await page.locator('.screen-menu').waitFor()
   }
 }
@@ -314,10 +313,25 @@ async function run(browser) {
     await shot(a, 'escritorio-perfil', { settle: 1600 })
   })
 
+  // 7. Cambiar el avatar ya creado.
+  await step('A cambia su avatar desde Mi cromo, B lo ve y tras recargar sigue', async () => {
+    const number = (page) => page.locator('.screen-profile .al-top .al-note', { hasText: 'N.º 77' }).waitFor()
+    await a.locator('.pf-edit').click()
+    await a.locator('.screen-avatar .tile', { hasText: 'Nico' }).click()
+    await a.locator('#av-number').fill('77')
+    await shot(a, 'escritorio-avatar')
+    await a.getByRole('button', { name: 'Guardar cambios' }).click()
+    await number(a)
+    await go(b, new URL(a.url()).hash)
+    await number(b)
+    await a.reload()
+    await number(a)
+  })
+
   await ctxA.close()
   await ctxB.close()
 
-  // 7. Móvil (iPhone 13): cada pantalla sin desbordes, y la recarga a mitad de partida.
+  // 8. Móvil (iPhone 13): cada pantalla sin desbordes, y la recarga a mitad de partida.
   const mA = await browser.newContext(IPHONE)
   const mB = await browser.newContext(IPHONE)
   const pa = await mA.newPage()
@@ -334,6 +348,9 @@ async function run(browser) {
     await go(pa, '#/juegos/chess')
     await pa.locator('.jc-card .jc-figs').waitFor()
     await shot(pa, 'movil-juegos', { mobile: true })
+    await go(pa, '#/avatar')
+    await pa.locator('.avatar-save').waitFor()
+    await shot(pa, 'movil-avatar', { mobile: true })
     await go(pa, '#/amigos')
     await pa.locator('.am-card').first().waitFor()
     await shot(pa, 'movil-amigos', { mobile: true })
