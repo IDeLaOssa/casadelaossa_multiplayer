@@ -136,6 +136,7 @@ describe('bajada a prueba (vsync, rAF limitado)', () => {
     const next = createQuality(2, small)
     expect(next.scale).toBe(2)
     expect(feed(next, 1000, 100)).toBe(0)
+    expect(next.scale).toBe(2)
   })
 })
 

@@ -110,3 +110,19 @@ describe('apuntado con el ratón: solo si se mueve de verdad', () => {
     expect(aim(10, true)).toBeNull()
   })
 })
+
+describe('carga de teclado con el ratón caducando', () => {
+  it('si la cámara se movió antes de caducar, al caducar el apuntado no salta', () => {
+    const { move, aim } = setup()
+    move(300, 100, 0)
+    move(310, 100, 0)
+    expect(aim(100, true)).toEqual({ x: 310, y: 100 })
+    cam = 80 // la cámara se mueve con el ratón quieto
+    expect(aim(1400, true)).toEqual({ x: 390, y: 100 })
+    cam = 160
+    expect(aim(1500, true)).toEqual({ x: 470, y: 100 })
+    expect(aim(1501, true)).toEqual({ x: 470, y: 100 })
+    cam = 300 // ya caducado: la dirección se queda como estaba
+    expect(aim(1600, true)).toEqual({ x: 470, y: 100 })
+  })
+})

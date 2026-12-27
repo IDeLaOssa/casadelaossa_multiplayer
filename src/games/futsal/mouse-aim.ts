@@ -20,8 +20,6 @@ export function createMouseAim() {
   let movedAt = 0
   let travel = 0
   let pressed = false
-  /** Se ha movido desde la última lectura. */
-  let moved = false
   let wasCharging = false
   /** Dirección (del jugador al punto, en el mundo) con la que va la carga, y cuándo se soltó. */
   let held: Vec | null = null
@@ -36,7 +34,6 @@ export function createMouseAim() {
 
   function touch(now: number) {
     active = true
-    moved = true
     movedAt = now
     travel = 0
   }
@@ -66,23 +63,22 @@ export function createMouseAim() {
     /** El ratón sale del campo: se olvida todo. */
     leave(): void {
       at = null
-      active = pressed = moved = wasCharging = false
+      active = pressed = wasCharging = false
       travel = 0
       held = null
     },
     /**
      * Punto del mundo al que apuntar, o null. Cargando (`charging`), si el ratón caduca se sigue
-     * apuntando en la dirección que tenía al empezar la carga (o la última que dio al moverse).
+     * apuntando en la última dirección que dio mientras estaba vivo (la cámara puede haberse movido).
      */
     aim(now: number, charging: boolean, player: Vec | null, toWorld: (local: Vec) => Vec | null): Vec | null {
       expire(now)
       const live = active ? toWorld(local) : null
       if (charging) {
         if (!wasCharging) held = null
-        if (live && player && (!wasCharging || moved)) held = { x: live.x - player.x, y: live.y - player.y }
+        if (live && player) held = { x: live.x - player.x, y: live.y - player.y }
       } else if (wasCharging) releasedAt = now
       wasCharging = charging
-      moved = false
       if (live) return live
       if (!charging && now - releasedAt > RELEASE_MS) held = null
       return held && player ? { x: player.x + held.x, y: player.y + held.y } : null
