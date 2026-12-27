@@ -29,12 +29,18 @@ export const HIT_PUCK_SPEED = 380
 export const HIT_PUCK_SPEED_STEP = 60
 /** Velocidad mínima (u/s) del mazo hacia el disco para que el contacto cuente como golpe. */
 export const HIT_MIN_SPEED = 30
+/** Solo un golpe de verdad (mazo a esta velocidad hacia el disco) fuerza la velocidad mínima. */
+export const HIT_BOOST_MIN_SPEED = 150
 /** El disco tiene que separarse esto (u) del mazo para que otro contacto sea otro golpe. */
 export const CONTACT_GAP = 4
 
 export const rallyLevel = (rally: number) => Math.min(RALLY_MAX_LEVEL, Math.floor(rally / RALLY_HITS_PER_LEVEL))
 export const puckMaxSpeed = (level: number) => PUCK_MAX_SPEED * (1 + RALLY_SPEED_STEP * level)
 export const minHitSpeed = (level: number) => HIT_PUCK_SPEED + HIT_PUCK_SPEED_STEP * level
+
+// ---- Orientación ----
+/** La mesa se dibuja en horizontal si la vista es más ancha que alta por más de esta proporción. */
+export const LANDSCAPE_RATIO = 1.2
 
 // ---- Mazo táctil ----
 /** Con el dedo, el mazo se dibuja estos px por encima (hacia la portería rival) para no taparlo. */
@@ -53,6 +59,16 @@ export const JUICE = {
 /** Cuánto se ve «¡Más rápido!» y el destello de la banda (ms). */
 export const FASTER_MS = 900
 export const FLASH_MS = 200
+/** Rebote en banda que se ve: rapidez mínima hacia ella (u/s) y distancia máxima a ella ya de vuelta (u). */
+export const BAND_MIN_SPEED = 80
+export const BAND_NEAR = PUCK_R + 30
+/** Un salto mayor (u) entre dos fotogramas es un saque o una recolocación. */
+export const JUMP = 150
+/** Estela: separación entre sus círculos (u) y cuánto pasado se guarda (ms). */
+export const TRAIL_STEP = 8
+export const TRAIL_KEEP_MS = 400
+/** Opacidad del rótulo mientras el disco o un mazo pasan por encima. */
+export const BANNER_COVERED_ALPHA = 0.35
 
 export const WIN_GOALS = 7
 

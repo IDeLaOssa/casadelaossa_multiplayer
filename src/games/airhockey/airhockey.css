@@ -1,4 +1,5 @@
-/* A pantalla completa: la mesa (5:9) lo más grande que quepa, centrada, y el marcador encima. */
+/* A pantalla completa: la mesa (5:9, o 9:5 girada en apaisado) lo más grande que quepa, centrada.
+   En vertical el marcador va encima; en apaisado, en una banda propia arriba. */
 .ah-root {
   position: relative;
   box-sizing: border-box;
@@ -148,3 +149,31 @@
   }
   .ah-root .ah-net { top: calc(52px + env(safe-area-inset-top, 0px)); }
 }
+
+/* Apaisado (la mesa girada, mi portería a la izquierda): banda superior estrecha para el marcador,
+   el estado de la conexión, los emojis y el menú, que así no tapan ni las porterías ni el disco. */
+.ah-root[data-orient='landscape'] {
+  --ah-band: 52px;
+  padding-top: calc(var(--ah-band) + env(safe-area-inset-top, 0px));
+}
+.ah-root[data-orient='landscape'] .ah-table { width: min(100cqw, 100cqh * 9 / 5); }
+.ah-root[data-orient='landscape'] .ah-stage { aspect-ratio: 9 / 5; }
+.ah-root[data-orient='landscape'] .ah-score {
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  flex-direction: row;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: min(300px, 100% - 230px);
+  height: 40px;
+  padding: 2px 0.6rem;
+}
+.ah-root[data-orient='landscape'] .ah-board { flex: none; font-size: 1.4rem; }
+.ah-root[data-orient='landscape'] .ah-net {
+  top: calc(21px + env(safe-area-inset-top, 0px));
+  left: calc(8px + env(safe-area-inset-left, 0px));
+  transform: none;
+}
+/* Las burbujas de las reacciones y los avisos también salen de la banda, no sobre la mesa. */
+.screen-match.is-immersive:has(.ah-root[data-orient='landscape']) { --under-score: 4px; }

@@ -1219,3 +1219,42 @@ describe('startAirHockey: el peloteo viaja con el disco', () => {
     expect(host.last().world.puck.vy).toBeGreaterThan(1300)
   })
 })
+
+describe('startAirHockey: un golpe no se cuenta dos veces al cambiar de dueño', () => {
+  it('el mazo rival que acompaña al disco tras el traspaso no suma otro golpe', () => {
+    const clock = fakeClock()
+    const { pair, guest } = setup()
+    start(guest, clock)
+    // El anfitrión estaba un poco más atrás; golpea, cede el disco y sigue hasta junto a la línea.
+    pair.inject('host', hostSt(1, 'e1', { m: { x: 250, y: MID + 64 } }))
+    clock.advance(500)
+    pair.inject('host', hostSt(2, 'e1', { m: { x: 250, y: MID + MALLET_R }, hseq: 1, own: 'guest', p: { x: 250, y: MID - 8, vx: 0, vy: -100 }, rally: 1 }))
+    for (let i = 0; i < 10; i++) {
+      clock.advance(TICK)
+      expect(guest.last().world.rally).toBe(1)
+    }
+  })
+
+  it.each([0, 40, 120])('con dos lados de verdad y %i ms de red, el golpe cuenta una vez en los dos', (latency) => {
+    const clock = fakeClock()
+    const { host, guest } = setup('p2p', { clock, latency })
+    const y0 = MID + 4
+    host.aim = { x: 250, y: y0 + MALLET_R + PUCK_R + 2 }
+    guest.aim = { x: 60, y: 60 }
+    const world = liveWorld({ x: 250, y: y0, vx: 0, vy: 0 })
+    world.mallets.host = { ...host.aim, vx: 0, vy: 0 }
+    start(host, clock, world)
+    start(guest, clock)
+    clock.advance(latency * 2 + 300)
+    // Empujón suave y, justo después, el mazo lo acompaña hasta la línea.
+    for (let i = 0; i < 2; i++) {
+      host.aim = { x: 250, y: host.aim.y - 2 }
+      clock.advance(TICK)
+    }
+    host.aim = { x: 250, y: MID + MALLET_R }
+    // El tiempo de que viaje y se simule, sin llegar a la portería (el gol pondría el contador a 0).
+    clock.advance(latency * 2 + 150)
+    expect(host.last().world.rally).toBe(1)
+    expect(guest.last().world.rally).toBe(1)
+  })
+})

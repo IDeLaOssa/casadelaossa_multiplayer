@@ -6,9 +6,21 @@
 import type * as PhaserNS from 'phaser'
 import { prefersReducedMotion } from '../../ui/motion'
 import { createJuice } from '../court/juice'
-import { FASTER_MS, FLASH_MS, GOAL_W, JUICE, MALLET_R, PUCK_R, TABLE_H, TABLE_W, rallyLevel } from './config'
+import {
+  BANNER_COVERED_ALPHA,
+  FASTER_MS,
+  FLASH_MS,
+  GOAL_W,
+  JUICE,
+  MALLET_R,
+  PUCK_R,
+  TABLE_H,
+  TABLE_W,
+  rallyLevel,
+} from './config'
 import type { View } from './controller'
 import { createTrail, tableEvents } from './feel'
+import { worldToView } from './orient'
 import type { Side, Vec, World } from './physics'
 
 type PhaserLib = typeof PhaserNS
@@ -35,12 +47,26 @@ const C = TABLE_COLORS
 const RAIL = 16
 const GOAL_L = (TABLE_W - GOAL_W) / 2
 
-export type TableRenderer = { draw(v: View): void; destroy(): void }
+export type TableRenderer = {
+  draw(v: View): void
+  /** Gira la mesa (móvil girado, ventana redimensionada). */
+  setLandscape(landscape: boolean): void
+  destroy(): void
+}
 
 /** `onReady` se llama una vez, cuando la escena ya ha creado su lienzo y la mesa se puede dibujar. */
-export function createTableRenderer(Phaser: PhaserLib, parent: HTMLElement, mySide: Side, onReady?: () => void): TableRenderer {
-  // El invitado ve la mesa girada 180°: su portería queda abajo.
-  const flip = (p: Vec): Vec => (mySide === 'guest' ? { x: TABLE_W - p.x, y: TABLE_H - p.y } : p)
+export function createTableRenderer(
+  Phaser: PhaserLib,
+  parent: HTMLElement,
+  mySide: Side,
+  onReady?: () => void,
+  startLandscape = false,
+): TableRenderer {
+  let landscape = startLandscape
+  // El invitado ve la mesa girada 180°: su portería queda abajo. Se dibuja siempre en vertical
+  // y, en horizontal, se giran enteras las capas (`orientLayers`).
+  const flip = (p: Vec): Vec => worldToView(p, mySide, false)
+  const size = () => (landscape ? { w: TABLE_H, h: TABLE_W } : { w: TABLE_W, h: TABLE_H })
   /** La mesa y los destellos van debajo del rótulo; el disco y los mazos, encima. */
   let ground: PhaserNS.GameObjects.Graphics | null = null
   let g: PhaserNS.GameObjects.Graphics | null = null
@@ -102,18 +128,50 @@ export function createTableRenderer(Phaser: PhaserLib, parent: HTMLElement, mySi
     }
   }
 
+  /** Girada 90° (no reflejada): mi portería, a la izquierda. */
+  function orientLayers() {
+    for (const t of [ground, g]) t?.setPosition(landscape ? TABLE_H : 0, 0).setAngle(landscape ? 90 : 0)
+  }
+
+  /** En el extremo de la línea central que deja libre el marcador: derecha en vertical, abajo en horizontal. */
+  function placeBanner() {
+    const { w, h } = size()
+    if (landscape) banner?.setOrigin(0.5, 1).setPosition(w / 2, h - RAIL - 4)
+    else banner?.setOrigin(1, 0.5).setPosition(w - RAIL - 4, h / 2)
+  }
+
+  /** ¿El disco o un mazo están donde va el rótulo? */
+  function bannerCovered(v: View): boolean {
+    if (!banner) return false
+    const { w, h } = size()
+    const x0 = landscape ? w / 2 - banner.width / 2 : w - RAIL - 4 - banner.width
+    const y0 = landscape ? h - RAIL - 4 - banner.height : h / 2 - banner.height / 2
+    const bodies = [
+      { at: v.world.puck, r: PUCK_R },
+      { at: v.world.mallets.host, r: MALLET_R },
+      { at: v.world.mallets.guest, r: MALLET_R },
+    ]
+    return bodies.some(({ at, r }) => {
+      const p = worldToView(at, mySide, landscape)
+      const dx = p.x - Math.max(x0, Math.min(x0 + banner!.width, p.x))
+      const dy = p.y - Math.max(y0, Math.min(y0 + banner!.height, p.y))
+      return Math.hypot(dx, dy) < r
+    })
+  }
+
   /** La sacudida es de pantalla: se pasa a unidades de la mesa según lo que mide el lienzo. */
   function shakeCamera(now: number) {
-    const k = TABLE_W / (parent.querySelector('canvas')?.clientWidth || TABLE_W)
+    const k = size().w / (parent.querySelector('canvas')?.clientWidth || size().w)
     const off = juice.offset(now)
     scene?.cameras.main.setScroll(off.x * k, off.y * k)
   }
 
-  /** «¡Más rápido!» pintado en el hielo: el disco y los mazos pasan por encima. */
-  function showBanner(now: number) {
+  /** «¡Más rápido!» pintado en el hielo: el disco y los mazos pasan por encima y entonces se transparenta. */
+  function showBanner(v: View, now: number) {
     const age = now - fasterAt
     banner?.setVisible(age < FASTER_MS)
-    if (age < FASTER_MS) banner?.setAlpha(Math.min(1, (FASTER_MS - age) / 250))
+    if (age >= FASTER_MS) return
+    banner?.setAlpha(Math.min(1, (FASTER_MS - age) / 250) * (bannerCovered(v) ? BANNER_COVERED_ALPHA : 1))
   }
 
   function paint(v: View) {
@@ -122,7 +180,7 @@ export function createTableRenderer(Phaser: PhaserLib, parent: HTMLElement, mySi
     ground.clear()
     drawTable(ground)
     drawFlashes(ground, now)
-    showBanner(now)
+    showBanner(v, now)
     shakeCamera(now)
     g.clear()
     const rival: Side = mySide === 'host' ? 'guest' : 'host'
@@ -140,8 +198,8 @@ export function createTableRenderer(Phaser: PhaserLib, parent: HTMLElement, mySi
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent,
-    width: TABLE_W,
-    height: TABLE_H,
+    width: size().w,
+    height: size().h,
     // Color de la banda: es lo que asoma por el borde al sacudir la cámara.
     backgroundColor: '#17402a',
     banner: false,
@@ -154,16 +212,17 @@ export function createTableRenderer(Phaser: PhaserLib, parent: HTMLElement, mySi
         scene = this
         ground = this.add.graphics()
         banner = this.add
-          .text(TABLE_W / 2, TABLE_H / 2, '¡Más rápido!', {
+          .text(0, 0, '¡Más rápido!', {
             fontFamily: "'Casa Rótulo', system-ui, sans-serif",
-            fontSize: '40px',
+            fontSize: '24px',
             color: '#3b2500',
             backgroundColor: '#ffd23f',
-            padding: { x: 14, y: 6 },
+            padding: { x: 8, y: 3 },
           })
-          .setOrigin(0.5)
           .setVisible(false)
         g = this.add.graphics()
+        placeBanner()
+        orientLayers()
         if (pending) paint(pending)
         else drawTable(ground)
         onReady?.()
@@ -176,6 +235,18 @@ export function createTableRenderer(Phaser: PhaserLib, parent: HTMLElement, mySi
       pending = v
       if (g) feel(v, performance.now())
       paint(v)
+    },
+    setLandscape(next) {
+      if (next === landscape) return
+      landscape = next
+      // Antes de crear la escena basta con recordarlo.
+      if (!g) return
+      // Phaser mide el contenedor cada medio segundo: aquí ya ha cambiado.
+      game.scale.getParentBounds()
+      game.scale.setGameSize(size().w, size().h)
+      placeBanner()
+      orientLayers()
+      if (pending) paint(pending)
     },
     destroy() {
       g = null

@@ -4,7 +4,10 @@
  * desplazamiento del mazo táctil. No toca la simulación.
  */
 import {
+  BAND_MIN_SPEED,
+  BAND_NEAR,
   GOAL_W,
+  JUMP,
   HARD_HIT_SPEED,
   PUCK_R,
   TABLE_H,
@@ -12,6 +15,8 @@ import {
   TOUCH_LIFT_PX,
   TOUCH_LIFT_RAMP_PX,
   TOUCH_LIFT_ZERO_PX,
+  TRAIL_KEEP_MS,
+  TRAIL_STEP,
   rallyLevel,
 } from './config'
 import type { Side, Vec, World } from './physics'
@@ -23,13 +28,6 @@ export type AhEvent =
   | { kind: 'band'; at: Vec }
 
 const GOAL_L = (TABLE_W - GOAL_W) / 2
-/** Rapidez mínima (u/s) hacia la banda para contar el rebote. */
-const BAND_MIN_SPEED = 80
-/** A esta distancia (u) de la banda como mucho se ve ya de vuelta el disco que ha rebotado. */
-const BAND_NEAR = PUCK_R + 30
-/** Un salto mayor (u) entre dos fotogramas es un saque o una recolocación. */
-const JUMP = 150
-
 export function tableEvents(prev: World | null, w: World): AhEvent[] {
   if (!prev) return []
   // Gol: un solo tanto más (varios a la vez es un marcador recuperado tras recargar).
@@ -66,10 +64,6 @@ export function tableEvents(prev: World | null, w: World): AhEvent[] {
 
 /** Cuánto pasado enseña la estela y con qué opacidad, por nivel del peloteo. */
 export const trailStyle = (level: number) => ({ ms: 110 + 45 * level, alpha: 0.28 + 0.1 * level })
-
-/** Separación (u) entre los círculos de la estela: sin huecos aunque el disco vuele. */
-const TRAIL_STEP = 8
-const TRAIL_KEEP_MS = 400
 
 export type TrailDot = { x: number; y: number; r: number; alpha: number }
 

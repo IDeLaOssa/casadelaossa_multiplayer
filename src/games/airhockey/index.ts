@@ -1,7 +1,6 @@
 import type { GameInstance, GameModule, MatchSession } from '../../core/contracts'
-import { TABLE_H, TABLE_W } from './config'
 import { startAirHockey, type View } from './controller'
-import { touchLift } from './feel'
+import { isLandscape, pointerToWorld } from './orient'
 import { initialWorld, type Side, type Vec } from './physics'
 import type { TableRenderer } from './render'
 import './airhockey.css'
@@ -56,6 +55,24 @@ export function mountAirHockey(container: HTMLElement, session: MatchSession): G
   root.append(score, netInfo, tableBox)
   container.append(root)
 
+  // ---- orientación ----
+  let landscape = isLandscape(root.clientWidth, root.clientHeight)
+  root.dataset.orient = landscape ? 'landscape' : 'portrait'
+  /** La mesa ha girado y aún no hay un puntero nuevo: el último apunta a otro sitio. */
+  let stalePointer = false
+  const resize =
+    typeof ResizeObserver === 'function'
+      ? new ResizeObserver(() => {
+          const next = isLandscape(root.clientWidth, root.clientHeight)
+          if (next === landscape) return
+          landscape = next
+          stalePointer = true
+          root.dataset.orient = landscape ? 'landscape' : 'portrait'
+          table?.setLandscape(landscape)
+        })
+      : null
+  resize?.observe(root)
+
   const setScore = (mine: number, theirs: number) => {
     myGoals.textContent = String(mine)
     rivalGoals.textContent = String(theirs)
@@ -64,26 +81,24 @@ export function mountAirHockey(container: HTMLElement, session: MatchSession): G
 
   // ---- puntero → mundo ----
   const home = initialWorld().mallets[mySide]
-  // Con el dedo, el mazo va un poco por encima para que se vea. La mesa del invitado se ve girada,
-  // así que «arriba» en pantalla es la portería rival para los dos.
+  // Con el dedo, el mazo va un poco por encima (en pantalla) para que se vea.
   let touch = false
   const notePointer = (e: Event) => {
     touch = (e as PointerEvent).pointerType === 'touch'
+    stalePointer = false
   }
   container.addEventListener('pointerdown', notePointer)
   container.addEventListener('pointermove', notePointer)
 
   /** `px` llega en px de `container`; el lienzo puede estar escalado (FIT) y desplazado dentro. */
-  function toWorld(px: Vec): Vec {
+  function toWorld(px: Vec): Vec | null {
+    if (stalePointer) return null
     const canvas = stage.querySelector('canvas')
     const cr = canvas?.getBoundingClientRect()
     if (!cr || cr.width <= 0 || cr.height <= 0) return { x: home.x, y: home.y }
     const kr = container.getBoundingClientRect()
-    const x = ((px.x - (cr.left - kr.left)) / cr.width) * TABLE_W
-    let screenY = px.y - (cr.top - kr.top)
-    if (touch) screenY -= touchLift(cr.height - screenY)
-    const y = (screenY / cr.height) * TABLE_H
-    return mySide === 'guest' ? { x: TABLE_W - x, y: TABLE_H - y } : { x, y }
+    const onTable = { x: px.x - (cr.left - kr.left), y: px.y - (cr.top - kr.top) }
+    return pointerToWorld(onTable, { w: cr.width, h: cr.height }, mySide, landscape, touch)
   }
 
   // Solo para la e2e: con emuladores, el transporte en uso queda en `data-transport`.
@@ -118,9 +133,15 @@ export function mountAirHockey(container: HTMLElement, session: MatchSession): G
     .then(([Phaser, { createTableRenderer }]) => {
       if (destroyed) return
       stage.replaceChildren()
-      table = createTableRenderer(Phaser, stage, mySide, () => {
-        if (!destroyed) controller.ready()
-      })
+      table = createTableRenderer(
+        Phaser,
+        stage,
+        mySide,
+        () => {
+          if (!destroyed) controller.ready()
+        },
+        landscape,
+      )
     })
     .catch((err) => {
       console.error('air hockey: no se pudo cargar la mesa', err)
@@ -133,6 +154,7 @@ export function mountAirHockey(container: HTMLElement, session: MatchSession): G
       if (destroyed) return
       destroyed = true
       controller.stop()
+      resize?.disconnect()
       container.removeEventListener('pointerdown', notePointer)
       container.removeEventListener('pointermove', notePointer)
       table?.destroy()

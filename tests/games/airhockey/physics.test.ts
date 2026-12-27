@@ -11,6 +11,7 @@ import {
   TABLE_H,
   TABLE_W,
   WALL_E,
+  RALLY_HITS_PER_LEVEL,
   WIN_GOALS,
   puckMaxSpeed,
   rallyLevel,
@@ -30,7 +31,7 @@ const GOAL_L = (TABLE_W - GOAL_W) / 2
 const GOAL_R = GOAL_L + GOAL_W
 
 /** Mundo sin pausa y con el disco donde se pida. */
-function live(puck: Partial<World['puck']>, mallets?: Partial<Record<Side, Partial<World['puck']>>>): World {
+function liveBase(puck: Partial<World['puck']>, mallets?: Partial<Record<Side, Partial<World['puck']>>>): World {
   const w = initialWorld()
   w.pauseMs = 0
   Object.assign(w.puck, puck)
@@ -38,6 +39,7 @@ function live(puck: Partial<World['puck']>, mallets?: Partial<Record<Side, Parti
   if (mallets?.guest) Object.assign(w.mallets.guest, mallets.guest)
   return w
 }
+const live = liveBase
 const stay = (w: World): Record<Side, Vec> => ({
   host: { x: w.mallets.host.x, y: w.mallets.host.y },
   guest: { x: w.mallets.guest.x, y: w.mallets.guest.y },
@@ -220,10 +222,14 @@ function rng(seed: number) {
   }
 }
 
+/** Niveles del peloteo y el contador con el que se entra en cada uno. */
+const LEVELS = [0, 1, 2, 3, 4]
+const atLevel = (w: World, level: number) => ({ ...w, rally: level * RALLY_HITS_PER_LEVEL })
+
 describe('robustez', () => {
-  it('10 000 ticks con objetivos aleatorios: sin NaN, dentro de la mesa y con velocidades acotadas', () => {
+  it.each(LEVELS)('10 000 ticks con objetivos aleatorios desde el nivel %i: sin NaN, dentro de la mesa y con velocidades acotadas', (level) => {
     const rand = rng(20261217)
-    let w = initialWorld()
+    let w = atLevel(initialWorld(), level)
     const targets: Record<Side, Vec> = { host: { ...w.mallets.host }, guest: { ...w.mallets.guest } }
     let goals = 0
     const finite = (b: { x: number; y: number; vx: number; vy: number }) =>
@@ -272,6 +278,8 @@ describe('robustez', () => {
       if (w.over) {
         w = initialWorld()
       }
+      // El contador no baja del nivel que se prueba (un gol lo pone a 0).
+      if (r.goal) w = atLevel(w, level)
     }
     // La simulación se ha movido de verdad: hubo goles.
     expect(goals).toBeGreaterThan(0)
@@ -330,7 +338,8 @@ function throughViolations(w0: World, targets: (i: number, w: World) => Record<S
       const r1 = { x: w.puck.x - m1.x, y: w.puck.y - m1.y }
       const d1 = Math.hypot(r1.x, r1.y)
       if (d1 < SUM_R - 1) out.push(`tick ${i} ${side}: distancia ${d1.toFixed(1)}`)
-      if (Math.hypot(r0.x, r0.y) < SUM_R + 30 && r0.x * r1.x + r0.y * r1.y < 0)
+      // (Un estado de partida con el disco ya dentro del mazo no tiene «lado» del que cruzar.)
+      if (Math.hypot(r0.x, r0.y) >= SUM_R - 1 && Math.hypot(r0.x, r0.y) < SUM_R + 30 && r0.x * r1.x + r0.y * r1.y < 0)
         out.push(`tick ${i} ${side}: el disco pasa al otro lado (${r0.x.toFixed(1)},${r0.y.toFixed(1)}) → (${r1.x.toFixed(1)},${r1.y.toFixed(1)})`)
     }
   }
@@ -341,23 +350,25 @@ const ANGLES = Array.from({ length: 24 }, (_, k) => k * 15)
 const C = { x: 250, y: 700 }
 const dirOf = (deg: number) => ({ x: Math.cos((deg * Math.PI) / 180), y: Math.sin((deg * Math.PI) / 180) })
 
-describe('el disco nunca atraviesa un mazo (sin red)', () => {
+describe.each(LEVELS)('el disco nunca atraviesa un mazo (sin red), nivel %i', (level) => {
+  const MAX = puckMaxSpeed(level)
+  const live = (puck: Partial<World['puck']>, mallets?: Parameters<typeof liveBase>[1]) => atLevel(liveBase(puck, mallets), level)
   it.each(ANGLES)('mazo a MALLET_MAX_SPEED contra el disco parado, desde %i°', (deg) => {
     const u = dirOf(deg)
     const w = live({ x: C.x, y: C.y, vx: 0, vy: 0 }, { host: { x: C.x - u.x * 150, y: C.y - u.y * 150 } })
     expect(throughViolations(w, hostTo({ x: C.x + u.x * 600, y: C.y + u.y * 600 }), 40)).toEqual([])
   })
-  it.each(ANGLES)('mazo a MALLET_MAX_SPEED contra el disco a PUCK_MAX_SPEED de frente, desde %i°', (deg) => {
+  it.each(ANGLES)('mazo a MALLET_MAX_SPEED contra el disco a MAX de frente, desde %i°', (deg) => {
     const u = dirOf(deg)
     const w = live(
-      { x: C.x + u.x * 60, y: C.y + u.y * 60, vx: -u.x * PUCK_MAX_SPEED, vy: -u.y * PUCK_MAX_SPEED },
+      { x: C.x + u.x * 60, y: C.y + u.y * 60, vx: -u.x * MAX, vy: -u.y * MAX },
       { host: { x: C.x - u.x * 100, y: C.y - u.y * 100 } },
     )
     expect(throughViolations(w, hostTo({ x: C.x + u.x * 600, y: C.y + u.y * 600 }), 40)).toEqual([])
   })
-  it.each(ANGLES)('disco a PUCK_MAX_SPEED contra un mazo quieto, desde %i°', (deg) => {
+  it.each(ANGLES)('disco a MAX contra un mazo quieto, desde %i°', (deg) => {
     const u = dirOf(deg)
-    const w = live({ x: C.x - u.x * 150, y: C.y - u.y * 150, vx: u.x * PUCK_MAX_SPEED, vy: u.y * PUCK_MAX_SPEED }, { host: { ...C } })
+    const w = live({ x: C.x - u.x * 150, y: C.y - u.y * 150, vx: u.x * MAX, vy: u.y * MAX }, { host: { ...C } })
     expect(throughViolations(w, hostTo(C), 30)).toEqual([])
   })
   it.each(ANGLES)('mazo que persigue al disco en su misma dirección, %i°', (deg) => {
@@ -397,7 +408,7 @@ describe('el disco nunca atraviesa un mazo (sin red)', () => {
     const bad: string[] = []
     for (let g = 0; g < 400 && bad.length === 0; g++) {
       const a = rand() * 2 * Math.PI
-      const s = rand() * PUCK_MAX_SPEED
+      const s = rand() * MAX
       const w = live({ x: 30 + rand() * 440, y: 470 + rand() * 400, vx: Math.cos(a) * s, vy: Math.sin(a) * s })
       let tgt: Vec = { x: rand() * TABLE_W, y: TABLE_H / 2 + (rand() * TABLE_H) / 2 }
       const pick = (_i: number, cur: World): Record<Side, Vec> => {

@@ -79,8 +79,9 @@ function parseSt(x: Obj): StMsg | null {
     out.age = x.age
   }
   if (x.rally !== undefined) {
-    if (!seqOk(x.rally) || x.rally > RALLY_MAX || !out.p) return null
-    out.rally = x.rally
+    if (!Number.isInteger(x.rally) || (x.rally as number) < 0 || !out.p) return null
+    // Un contador pasado de vueltas se acota: no merece perder el resto del estado.
+    out.rally = Math.min(RALLY_MAX, x.rally as number)
   }
   if (x.g !== undefined) {
     if (!seqOk(x.g)) return null

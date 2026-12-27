@@ -1,7 +1,7 @@
 import type { MatchSession } from '../../core/contracts'
-import { CONTACT_GAP, HIT_MIN_SPEED, MALLET_R, PUCK_R, START_PAUSE_MS, TABLE_H, TABLE_W, TICK_HZ, winGoals } from './config'
+import { CONTACT_GAP, HIT_MIN_SPEED, START_PAUSE_MS, TABLE_H, TABLE_W, TICK_HZ, winGoals } from './config'
 import { createTrack, RIVAL_DELAY_MS } from './interp'
-import { clampToHalf, drift, initialWorld, step, type Body, type Side, type Vec, type World } from './physics'
+import { SUM_R, clampToHalf, drift, initialWorld, step, type Body, type Side, type Vec, type World } from './physics'
 import { parseMsg, stWire, type AhMsg, type StMsg } from './protocol'
 import { createAhStats } from './stats'
 
@@ -41,7 +41,7 @@ const MAX_LATENCY_MS = 250
 /** El disco del otro se dibuja corrigiendo el error poco a poco; si es mayor, de golpe. */
 const SMOOTH = 0.25
 /** Distancia de contacto disco-mazo (con un pequeño margen) para contar un golpe. */
-const HIT_DIST = PUCK_R + MALLET_R + 1
+const HIT_DIST = SUM_R + 1
 const SNAP_ERR = 80
 
 // sessionStorage puede no existir o fallar (modo privado): entonces se sigue sin él.
@@ -119,7 +119,8 @@ const defaultClock: Clock = {
  */
 export function startAirHockey(
   session: MatchSession,
-  toWorld: (px: Vec) => Vec,
+  /** null: el puntero que hay ya no vale (la mesa acaba de girar). */
+  toWorld: (px: Vec) => Vec | null,
   onFrame: (v: View) => void,
   clock: Clock = defaultClock,
   opts?: { world?: World },
@@ -324,8 +325,15 @@ export function startAirHockey(
 
   /**
    * Recibo el disco en un traspaso: lo adelanto lo que tardó en llegar (y lo que ya
-   * llevaba repitiéndose), con los mazos quietos donde están como obstáculo. Si al
-   * adelantarlo vuelve a la mitad rival, el siguiente paso lo devuelve.
+   * llevaba repitiéndose), con los mazos quietos como obstáculo. Si al adelantarlo vuelve
+   * a la mitad rival, el siguiente paso lo devuelve.
+   *
+   * El mazo rival se pone ya donde dice el último st: si se dejara donde iba, «repetiría»
+   * contra el disco un acercamiento que el otro ya ha simulado y el golpe contaría dos veces.
+   *
+   * Un choque con MI mazo durante el adelanto solo desvía el disco: no cuenta golpe ni fuerza
+   * la velocidad mínima. Ese tramo se reconstruye con mi mazo de ahora, no con el de entonces;
+   * si sigo golpeando, el golpe lo cuenta el siguiente paso.
    */
   function takeOver(p: Body, rally: number, ageMs: number, shownBase: Vec) {
     // El disco llega a mi mitad por un traspaso: cuento un golpe del rival con la velocidad que trae.
@@ -335,11 +343,14 @@ export function startAirHockey(
     touching.host = false
     touching.guest = false
     const ms = Math.min(MAX_TAKEOVER_MS, latencyMs() + ageMs)
-    const puck = drift(p, ms / 1000, [world.mallets.host, world.mallets.guest], rally)
+    const at = rivalAim ?? world.mallets[rival]
+    const m: Body = { x: at.x, y: at.y, vx: 0, vy: 0 }
+    const mallets = { ...world.mallets, [rival]: m }
+    const puck = drift(p, ms / 1000, [mallets.host, mallets.guest], rally)
     // Si el mazo rival sigue pegado al disco, ese golpe ya está contado.
-    const m = world.mallets[rival]
-    const contact = { host: false, guest: false, [rival]: Math.hypot(puck.x - m.x, puck.y - m.y) < HIT_DIST - 1 + CONTACT_GAP }
-    world = { ...world, puck, rally, contact, pauseMs: 0 }
+    const contact = { host: false, guest: false, [rival]: Math.hypot(puck.x - m.x, puck.y - m.y) < SUM_R + CONTACT_GAP }
+    touching[rival] = contact[rival]
+    world = { ...world, puck, mallets, rally, contact, pauseMs: 0 }
     carryCorrection(shownBase, puck)
   }
 

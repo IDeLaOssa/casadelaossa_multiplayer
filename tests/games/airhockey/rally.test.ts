@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  HIT_BOOST_MIN_SPEED,
   MALLET_R,
   PUCK_MAX_SPEED,
   PUCK_R,
@@ -25,11 +26,13 @@ const live = (puck: Partial<World['puck']>, rally = 0, host: Vec = { x: 250, y: 
 }
 const at = (w: World, host: Vec): Record<Side, Vec> => ({ host, guest: { x: w.mallets.guest.x, y: w.mallets.guest.y } })
 const speed = (b: { vx: number; vy: number }) => Math.hypot(b.vx, b.vy)
-/** El mazo del anfitrión sube despacio (60 u/s) contra un disco parado justo encima. */
-const softHit = (rally: number) => {
+/** El mazo del anfitrión sube a `v` u/s contra un disco parado justo encima. */
+const hitAt = (v: number, rally = 0) => {
   const w = live({ x: 250, y: 700 - SUM_R - 0.2, vx: 0, vy: 0 }, rally)
-  return step(w, at(w, { x: 250, y: 699 }), DT).world
+  return step(w, at(w, { x: 250, y: 700 - v * DT }), DT).world
 }
+/** Golpe de verdad, pero tan justo que sin la velocidad mínima el disco saldría más lento. */
+const softHit = (rally: number) => hitAt(HIT_BOOST_MIN_SPEED + 10, rally)
 
 describe('niveles del peloteo', () => {
   it('sube un nivel cada 6 golpes, como mucho 4', () => {
@@ -52,6 +55,15 @@ describe('contador de golpes', () => {
     expect(r.rally).toBe(1)
     expect(speed(r.puck)).toBeCloseTo(380, -1) // menos la fricción de lo que queda de tick
     expect(r.puck.vy).toBeLessThan(0)
+  })
+  it('un empujón suave cuenta, pero el disco sale con la física normal', () => {
+    for (const v of [60, 100, HIT_BOOST_MIN_SPEED - 10]) {
+      const r = hitAt(v)
+      expect(r.rally).toBe(1)
+      // v · (1 + restitución), menos la fricción de lo que queda de tick.
+      expect(speed(r.puck)).toBeLessThanOrEqual(v * 1.95 + 1e-6)
+      expect(speed(r.puck)).toBeGreaterThan(v * 1.9)
+    }
   })
   it('el 6.º golpe ya sale con la mínima del nivel 1; el 24.º, con la del 4', () => {
     expect(speed(softHit(5).puck)).toBeCloseTo(440, -1)

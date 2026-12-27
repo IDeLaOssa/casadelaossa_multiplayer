@@ -119,8 +119,11 @@ describe('rally (golpes seguidos sin gol)', () => {
     for (const rally of [0, 1, 999]) expect(parseMsg({ ...guestSt(), p, rally })).toEqual({ ...guestSt(), p, rally })
     expect(parseMsg({ ...guestSt(), p })).toEqual({ ...guestSt(), p })
   })
+  it('un entero mayor que 999 se acota: no se pierde el resto del estado', () => {
+    for (const rally of [1000, 5000, 1e20]) expect(parseMsg({ ...guestSt(), p, rally })).toEqual({ ...guestSt(), p, rally: 999 })
+  })
   it('mal formado o sin disco, se rechaza el mensaje', () => {
-    for (const rally of [-1, 1000, 1.5, NaN, Infinity, '3', null]) expect(parseMsg({ ...guestSt(), p, rally })).toBeNull()
+    for (const rally of [-1, 1.5, NaN, Infinity, '3', null]) expect(parseMsg({ ...guestSt(), p, rally })).toBeNull()
     const noP: Record<string, unknown> = { ...guestSt() }
     delete noP.p
     expect(parseMsg({ ...noP, rally: 3 })).toBeNull()

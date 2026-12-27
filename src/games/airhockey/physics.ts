@@ -3,6 +3,7 @@ import {
   FRICTION_PER_S,
   GOAL_PAUSE_MS,
   GOAL_W,
+  HIT_BOOST_MIN_SPEED,
   HIT_MIN_SPEED,
   MALLET_E,
   MALLET_MAX_SPEED,
@@ -46,7 +47,8 @@ const POSTS: Vec[] = [
   { x: GOAL_L, y: TABLE_H },
   { x: GOAL_R, y: TABLE_H },
 ]
-const SUM_R = PUCK_R + MALLET_R
+/** Distancia entre centros con el disco y un mazo tocándose. */
+export const SUM_R = PUCK_R + MALLET_R
 const SIDES: Side[] = ['host', 'guest']
 
 const other = (s: Side): Side => (s === 'host' ? 'guest' : 'host')
@@ -216,26 +218,29 @@ function resolvePuck(p: Body, mallets: Body[], maxSpeed: number, sides?: Side[])
 /**
  * Cuenta los golpes de este subpaso (antes de resolver el choque): un mazo que llega al disco
  * moviéndose hacia él, sin estar ya pegado desde el golpe anterior. Un disco que rebota en un
- * mazo parado no es un golpe. Devuelve si ha habido alguno.
+ * mazo parado no es un golpe. Devuelve si alguno ha sido un golpe de verdad (no un empujón
+ * suave), que es lo que fuerza la velocidad mínima.
  */
 function countHits(w: World, mallets: Body[]): boolean {
-  let hit = false
+  let hard = false
   SIDES.forEach((side, k) => {
     const m = mallets[k]
     const dx = w.puck.x - m.x
     const dy = w.puck.y - m.y
     const d = Math.hypot(dx, dy)
     if (d >= SUM_R + CONTACT_GAP) w.contact[side] = false
-    else if (d < SUM_R && d > 0 && !w.contact[side] && (m.vx * dx + m.vy * dy) / d > HIT_MIN_SPEED) {
+    else if (d < SUM_R && d > 0 && !w.contact[side]) {
+      const toward = (m.vx * dx + m.vy * dy) / d
+      if (toward <= HIT_MIN_SPEED) return
       w.contact[side] = true
       w.rally = Math.min(RALLY_MAX, w.rally + 1)
-      hit = true
+      if (toward >= HIT_BOOST_MIN_SPEED) hard = true
     }
   })
-  return hit
+  return hard
 }
 
-/** Tras un golpe, el disco sale al menos a `min` u/s, en la dirección que lleva. */
+/** Tras un golpe de verdad, el disco sale al menos a `min` u/s, en la dirección que lleva. */
 function boost(p: Body, min: number) {
   const s = Math.hypot(p.vx, p.vy)
   if (s > 1e-9 && s < min) {
@@ -364,6 +369,9 @@ export function step(
       m.y = sub[k].y
       m.vx = (m.x - from[side].x) / dt
       m.vy = (m.y - from[side].y) / dt
+      // Al retroceder ante un disco puede recorrer en el tick algo más de lo que anda: la
+      // velocidad que se declara (la que usan los choques y las estadísticas) no pasa del tope.
+      limitSpeed(m, MALLET_MAX_SPEED)
     })
   for (let i = 1; i <= SUBSTEPS; i++) {
     const left = SUBSTEPS - i + 1
@@ -375,10 +383,10 @@ export function step(
     p.y += p.vy * h
     p.vx *= friction
     p.vy *= friction
-    const hit = countHits(next, sub)
+    const hard = countHits(next, sub)
     const level = rallyLevel(next.rally)
     resolvePuck(p, sub, puckMaxSpeed(level), SIDES)
-    if (hit) boost(p, minHitSpeed(level))
+    if (hard) boost(p, minHitSpeed(level))
 
     const scorer: Side | null = p.y < -PUCK_R ? 'host' : p.y > TABLE_H + PUCK_R ? 'guest' : null
     if (scorer) {

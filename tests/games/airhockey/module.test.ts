@@ -6,10 +6,10 @@ import { initialWorld, type Vec } from '../../../src/games/airhockey/physics'
 import { createLocalSession } from '../../../src/games/local-session'
 
 // Phaser no se carga en jsdom: la capa de dibujo y la librería van mockeadas.
-const renderer = { draw: vi.fn(), destroy: vi.fn() }
+const renderer = { draw: vi.fn(), destroy: vi.fn(), setLandscape: vi.fn() }
 /** onReady de la última mesa creada: la escena de Phaser lo llama al dibujar la mesa. */
 let tableReady: (() => void) | null = null
-const createTableRenderer = vi.fn((_phaser: unknown, parent: HTMLElement, _side: string, onReady: () => void) => {
+const createTableRenderer = vi.fn((_phaser: unknown, parent: HTMLElement, _side: string, onReady: () => void, _landscape?: boolean) => {
   parent.append(document.createElement('canvas'))
   tableReady = onReady
   return renderer
@@ -265,6 +265,71 @@ describe('módulo del air hockey', () => {
     expect(ctl.toWorld!({ x: 100, y: 445 })).toEqual(world({ x: 100, y: 445 }))
     pointer(canvas, 'mouse')
     expect(ctl.toWorld!({ x: 100, y: 300 })).toEqual(world({ x: 100, y: 300 }))
+  })
+
+  /** Finge el tamaño de la vista y devuelve cómo cambiarlo (como al girar el móvil). */
+  function sized(w: number, h: number) {
+    const size = { w, h }
+    let notify = () => {}
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { notify = cb }
+      observe() {}
+      disconnect() {}
+    })
+    const spies = [
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => size.w),
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => size.h),
+    ]
+    return {
+      turn(w2: number, h2: number) {
+        Object.assign(size, { w: w2, h: h2 })
+        notify()
+      },
+      restore() {
+        spies.forEach((s) => s.mockRestore())
+        vi.unstubAllGlobals()
+      },
+    }
+  }
+
+  it.each(['host', 'guest'] as const)('apaisado: la mesa de %s se dibuja en horizontal y la entrada se gira con ella', async (side) => {
+    const view = sized(664, 340)
+    const { container } = setup(side)
+    await flush()
+    const root = container.querySelector<HTMLElement>('.ah-root')!
+    expect(root.dataset.orient).toBe('landscape')
+    expect(createTableRenderer.mock.calls[0]![4]).toBe(true)
+    const canvas = container.querySelector('canvas')!
+    container.getBoundingClientRect = () => rect(0, 0, 450, 250)
+    canvas.getBoundingClientRect = () => rect(0, 0, 450, 250)
+    // La esquina de arriba a la izquierda está junto a mi portería.
+    expect(ctl.toWorld!({ x: 0, y: 0 })).toEqual(side === 'host' ? { x: 0, y: TABLE_H } : { x: TABLE_W, y: 0 })
+    view.restore()
+  })
+
+  it('girar el móvil a mitad de partida cambia la mesa y no reinterpreta el último puntero', async () => {
+    const view = sized(390, 664)
+    const { container } = setup('host')
+    await flush()
+    const root = container.querySelector<HTMLElement>('.ah-root')!
+    expect(root.dataset.orient).toBe('portrait')
+    const canvas = container.querySelector('canvas')!
+    container.getBoundingClientRect = () => rect(0, 0, 450, 450)
+    canvas.getBoundingClientRect = () => rect(0, 0, 250, 450)
+    pointer(canvas, 'mouse')
+    expect(ctl.toWorld!({ x: 100, y: 300 })).toEqual({ x: 200, y: 600 })
+    view.turn(664, 390)
+    expect(root.dataset.orient).toBe('landscape')
+    expect(renderer.setLandscape).toHaveBeenLastCalledWith(true)
+    // Sin un puntero nuevo, el mazo se queda donde está.
+    expect(ctl.toWorld!({ x: 100, y: 300 })).toBeNull()
+    canvas.getBoundingClientRect = () => rect(0, 0, 450, 250)
+    pointer(canvas, 'mouse')
+    expect(ctl.toWorld!({ x: 0, y: 0 })).toEqual({ x: 0, y: TABLE_H })
+    view.turn(390, 664)
+    expect(root.dataset.orient).toBe('portrait')
+    expect(renderer.setLandscape).toHaveBeenLastCalledWith(false)
+    view.restore()
   })
 
   it('destroy() antes de que termine la carga diferida no llega a crear la mesa', async () => {
