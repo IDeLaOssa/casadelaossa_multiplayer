@@ -94,6 +94,7 @@ function fakePhaser() {
   const log: Call[] = []
   let config: { width: number; height: number; scene: { create(this: unknown): void } } | null = null
   const destroy = vi.fn()
+  const resize = vi.fn()
   const scene = {
     add: {
       graphics: () => fakeGraphics(log),
@@ -132,9 +133,9 @@ function fakePhaser() {
   const Phaser = {
     AUTO: 0,
     Scale: { FIT: 1, CENTER_BOTH: 1 },
-    Game: vi.fn(function (this: unknown, c: typeof config) { config = c; return { destroy } }),
+    Game: vi.fn(function (this: unknown, c: typeof config) { config = c; return { destroy, scale: { resize } } }),
   }
-  return { Phaser, textures, images, texts, log, destroy, create: () => config!.scene.create.call(scene), config: () => config! }
+  return { Phaser, textures, images, resize, texts, log, destroy, create: () => config!.scene.create.call(scene), config: () => config! }
 }
 
 describe('createCourtRenderer con Phaser simulado', () => {
@@ -143,11 +144,31 @@ describe('createCourtRenderer con Phaser simulado', () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
-  it('el lienzo sigue el tamaño del contenedor (800 × 500 si aún no mide)', () => {
+  it('el lienzo mide lo que su contenedor y se redimensiona con él (800 × 500 si aún no mide)', () => {
+    let notify = () => {}
+    const disconnect = vi.fn()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { notify = cb }
+      observe() {}
+      disconnect = disconnect
+    })
+    const unsized = fakePhaser()
+    createCourtRenderer(unsized.Phaser as never, document.createElement('div'), 'host')
+    expect([unsized.config().width, unsized.config().height]).toEqual([800, 500])
+
+    const parent = document.createElement('div')
+    let size = { w: 390, h: 664 }
+    Object.defineProperty(parent, 'clientWidth', { get: () => size.w })
+    Object.defineProperty(parent, 'clientHeight', { get: () => size.h })
     const f = fakePhaser()
-    createCourtRenderer(f.Phaser as never, document.createElement('div'), 'host')
-    expect(f.config().width).toBe(800)
-    expect(f.config().height).toBe(500)
+    const renderer = createCourtRenderer(f.Phaser as never, parent, 'host')
+    expect([f.config().width, f.config().height]).toEqual([390, 664])
+    size = { w: 664, h: 390 }
+    notify()
+    expect(f.resize).toHaveBeenLastCalledWith(664, 390)
+    renderer.destroy()
+    expect(disconnect).toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
 
   it('crea una textura por postura de cada avatar (2 jugadores) y una imagen de pie para cada uno', () => {

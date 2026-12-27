@@ -3,8 +3,11 @@ import {
   FIT_PAD,
   cameraFocus,
   courtCamera,
+  coveredControls,
   courtViewport,
   edgeArrow,
+  goalMarker,
+  leadFocus,
   fieldToScreen,
   screenToField,
   type CourtCameraInput,
@@ -95,13 +98,13 @@ describe('courtCamera: seguimiento', () => {
     }
   })
 
-  it('en el lado de los mandos puede enseñar hasta su altura: el campo sube por encima de ellos', () => {
-    const i = phone({ focus: { x: 500, y: 600 } })
-    const c = courtCamera(i)
-    // La banda de abajo del campo queda por encima de los botones.
-    expect(fieldToScreen(c, i.view, { x: 500, y: 600 }).y).toBeLessThanOrEqual(664 - 176)
-    // Y debajo se ve más allá de las 60 u.
-    expect(screenToField(c, i.view, { x: 195, y: 664 }).y).toBeGreaterThan(660)
+  it('en el lado de los mandos puede enseñar hasta su altura: la línea de banda queda por encima de ellos', () => {
+    // Mi jugador en la banda de abajo (y = 600 es la línea).
+    const i = phone({ focus: { x: 500, y: 578 }, keep: { x: 500, y: 578 } })
+    const line = (cam: ReturnType<typeof courtCamera>) => fieldToScreen(cam, i.view, { x: 500, y: field.h }).y
+    expect(line(courtCamera(i))).toBeLessThanOrEqual(i.view.h - i.insets.bottom)
+    // Sin reservar el sitio de los mandos, la línea quedaría debajo de ellos.
+    expect(line(courtCamera({ ...i, insets: { ...i.insets, bottom: 0 } }))).toBeGreaterThan(i.view.h - i.insets.bottom)
   })
 })
 
@@ -182,5 +185,78 @@ describe('edgeArrow', () => {
     const a = edgeArrow(cam, view, insets, { x: 500, y: 540 })!
     expect(a.y).toBeCloseTo(488 - 22, 6)
     expect(a.angle).toBeCloseTo(Math.PI / 2, 6)
+  })
+})
+
+describe('leadFocus', () => {
+  it('adelanta el foco 90 u hacia el objetivo', () => {
+    expect(leadFocus({ x: 500, y: 300 }, { x: 1000, y: 300 })).toEqual({ x: 590, y: 300 })
+    expect(leadFocus({ x: 500, y: 300 }, { x: 0, y: 300 })).toEqual({ x: 410, y: 300 })
+    const d = leadFocus({ x: 700, y: 100 }, { x: 1000, y: 500 })
+    expect(d.x).toBeCloseTo(754, 6)
+    expect(d.y).toBeCloseTo(172, 6)
+  })
+  it('sin pasarse del objetivo cuando está cerca', () => {
+    expect(leadFocus({ x: 970, y: 300 }, { x: 1000, y: 300 })).toEqual({ x: 1000, y: 300 })
+    expect(leadFocus({ x: 1000, y: 300 }, { x: 1000, y: 300 })).toEqual({ x: 1000, y: 300 })
+  })
+  it('el cambio de sentido llega suave a la cámara, con la misma constante de tiempo', () => {
+    const me = { x: 500, y: 300 }
+    const attack = courtCamera(phone({ focus: leadFocus(me, { x: 1000, y: 300 }), keep: me }))
+    const goal = courtCamera(phone({ focus: leadFocus(me, { x: 0, y: 300 }), keep: me }))
+    const next = courtCamera(phone({ focus: leadFocus(me, { x: 0, y: 300 }), keep: me, prev: attack, dtMs: 180 }))
+    expect(attack.x - goal.x).toBeCloseTo(180, 6)
+    expect(attack.x - next.x).toBeCloseTo(180 * (1 - Math.exp(-1)), 6)
+  })
+})
+
+describe('goalMarker', () => {
+  const view = { w: 390, h: 664 }
+  const insets = { top: 56, right: 0, bottom: 176, left: 0 }
+  const cam = { x: 500, y: 300, zoom: 0.75 }
+  const goal = { x: 1000, y0: 210, y1: 390 }
+
+  it('nada si la portería se ve', () => {
+    expect(goalMarker({ ...cam, x: 850 }, view, insets, goal)).toBeNull()
+  })
+  it('fuera por la derecha: en ese borde, a la altura de la portería', () => {
+    const m = goalMarker(cam, view, insets, goal)!
+    expect(m.x).toBeCloseTo(390 - 20, 6)
+    expect(m.y).toBeCloseTo(fieldToScreen(cam, view, { x: 1000, y: 300 }).y, 6)
+    expect(m.side).toBe('right')
+  })
+  it('fuera por la izquierda: en el borde izquierdo', () => {
+    const m = goalMarker(cam, view, insets, { ...goal, x: 0 })!
+    expect(m.x).toBeCloseTo(20, 6)
+    expect(m.side).toBe('left')
+  })
+  it('no se mete bajo el marcador ni bajo los mandos', () => {
+    expect(goalMarker({ ...cam, y: 900 }, view, insets, goal)!.y).toBeCloseTo(56 + 26, 6)
+    expect(goalMarker({ ...cam, y: -300 }, view, insets, goal)!.y).toBeCloseTo(664 - 176 - 26, 6)
+  })
+  it('se aparta de la flecha del balón', () => {
+    const alone = goalMarker(cam, view, insets, goal)!
+    const moved = goalMarker(cam, view, insets, goal, { x: alone.x - 2, y: alone.y + 4 })!
+    expect(Math.abs(moved.y - (alone.y + 4))).toBeGreaterThanOrEqual(40)
+  })
+})
+
+describe('coveredControls', () => {
+  const stick = { x: 72, y: 310, r: 56 }
+  const button = { x: 616, y: 342, r: 40 }
+  const at = (x: number, y: number) => ({ x0: x - 10, y0: y - 10, x1: x + 10, y1: y + 10 })
+
+  it('tapado: dentro del círculo o a menos de 16 px de él', () => {
+    expect(coveredControls([stick, button], [at(72, 310)])).toEqual([true, false])
+    // Borde de la caja a 15 px del círculo del botón.
+    expect(coveredControls([stick, button], [at(616 - 40 - 15 - 10, 342)])).toEqual([false, true])
+    expect(coveredControls([stick, button], [at(616 - 40 - 17 - 10, 342)])).toEqual([false, false])
+  })
+  it('cuenta cualquiera de los cuerpos (mi jugador o el balón)', () => {
+    expect(coveredControls([stick, button], [at(300, 100), at(610, 340)])).toEqual([false, true])
+  })
+  it('las esquinas de la caja no cuentan de más', () => {
+    // A 45°: la distancia real a la esquina es mayor que el radio más el margen.
+    expect(coveredControls([button], [at(616 - 62, 342 - 62)])).toEqual([false])
   })
 })

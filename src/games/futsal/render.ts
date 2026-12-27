@@ -163,6 +163,9 @@ export function createPitchRenderer(
 ): PitchRenderer {
   const rival: Side = mySide === 'host' ? 'guest' : 'host'
   const view = createCourtView(parent, { w: SCREEN_W, h: SCREEN_H }, { x: MX, y: MT }, viewport)
+  // Cada uno ataca hacia la derecha: mi portería es la de la izquierda.
+  const myGoal = { x: 0, y0: GOAL_T, y1: GOAL_T + GOAL_W }
+  const rivalGoal = { x: SCREEN_W, y0: GOAL_T, y1: GOAL_T + GOAL_W }
   let scene: PhaserNS.Scene | null = null
   let pitchG: G | null = null
   let ground: G | null = null
@@ -388,7 +391,19 @@ export function createPitchRenderer(
     const now = performance.now()
     const w = v.world
     const l = sceneLayout(v, mySide)
-    const cam = view.follow(scene, l.players.mine, l.ball)
+    // La cámara mira hacia la portería que ataco, o hacia la mía si el balón lo lleva el rival.
+    const toward = w.owner === rival ? myGoal : rivalGoal
+    const me = l.players.mine
+    const cam = view.follow(scene, {
+      me,
+      ball: l.ball,
+      toward: { x: toward.x, y: SCREEN_H / 2 },
+      goal: rivalGoal,
+      bodies: [
+        { x0: me.x - RING_RX, y0: me.y - AVATAR_H, x1: me.x + RING_RX, y1: me.y + RING_RY },
+        { x0: l.ball.x - BALL_R, y0: l.ball.y - BALL_R, x1: l.ball.x + BALL_R, y1: l.ball.y + BALL_R },
+      ],
+    })
     // El rótulo del gol, siempre en lo que se está viendo.
     goalText?.setPosition(MX + cam.x, MT + cam.y - 60)
     ground.clear()

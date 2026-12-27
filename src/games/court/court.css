@@ -37,7 +37,7 @@
   background: rgba(0, 0, 0, 0.3);
   border: 2px solid rgba(255, 255, 255, 0.7);
   opacity: 0.55;
-  transition: opacity 80ms linear;
+  transition: opacity 120ms linear;
   pointer-events: none;
 }
 .ct-touchpad .ct-stick.ct-pressed .ct-stick-base { opacity: 0.95; }
@@ -63,25 +63,33 @@
   height: 160px;
 }
 .ct-touchpad .ct-btn {
+  --ct-alpha: 0.55;
   position: absolute;
   width: 64px;
   height: 64px;
   /* Un poco de aire a los lados para que «Crossover» quepa entero. */
   padding: 0 2px;
-  border: 2px solid rgba(0, 0, 0, 0.45);
+  /* La transparencia va solo en el fondo: el texto, blanco y opaco, se lee sobre cualquier suelo. */
+  background: rgb(var(--ct-rgb) / var(--ct-alpha));
+  border: 2px solid rgba(255, 255, 255, 0.85);
   border-radius: 999px;
-  font: 700 0.72rem var(--font, system-ui, sans-serif);
-  color: #0b1220;
-  opacity: 0.55;
-  transition: opacity 80ms linear;
+  font: 800 0.75rem var(--font, system-ui, sans-serif);
+  color: #fff;
+  text-shadow: 0 1px 2px #000, 0 0 3px #000, 0 0 6px rgba(0, 0, 0, 0.7);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  transition: opacity 120ms linear, background-color 80ms linear;
   pointer-events: auto;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }
-.ct-touchpad .ct-btn.ct-pressed { opacity: 0.95; }
-.ct-touchpad .ct-btn-action1 { right: 0; bottom: 0; width: 80px; height: 80px; background: #f97316; }
-.ct-touchpad .ct-btn-dribble { right: 94px; bottom: 20px; background: #38bdf8; }
-.ct-touchpad .ct-btn-steal { right: 20px; bottom: 94px; background: #a3e635; }
+.ct-touchpad .ct-btn.ct-pressed { --ct-alpha: 0.95; }
+.ct-touchpad .ct-btn-action1 { --ct-rgb: 194 65 12; right: 0; bottom: 0; width: 80px; height: 80px; font-size: 0.85rem; }
+.ct-touchpad .ct-btn-dribble { --ct-rgb: 3 105 161; right: 94px; bottom: 20px; }
+.ct-touchpad .ct-btn-steal { --ct-rgb: 63 98 18; right: 20px; bottom: 94px; }
+
+/* Horizontal: un mando que tapa a mi jugador o al balón se aparta a la vista (salvo pulsado). */
+.ct-touchpad .ct-btn.ct-dim:not(.ct-pressed),
+.ct-touchpad .ct-stick:not(.ct-pressed) .ct-stick-base.ct-dim { opacity: 0.2; }
 
 @media (pointer: coarse) {
   .ct-touchpad { display: block; }
@@ -100,3 +108,48 @@
   pointer-events: none;
 }
 .ct-ball-arrow[hidden] { display: none; }
+
+/* Adonde ataco, cuando no se ve: una portería (palos y red) o un aro, pegados a ese borde. */
+.ct-goal-marker {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.9));
+}
+.ct-goal-marker[data-kind='goal'] {
+  width: 18px;
+  height: 44px;
+  border: 4px solid #fff;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 5px, rgba(255, 255, 255, 0.7) 5px 6px),
+    repeating-linear-gradient(90deg, transparent 0 4px, rgba(255, 255, 255, 0.7) 4px 5px),
+    #0b1220;
+}
+/* La boca mira al campo. */
+.ct-goal-marker[data-kind='goal'][data-side='right'] { border-left-width: 0; }
+.ct-goal-marker[data-kind='goal'][data-side='left'] { border-right-width: 0; }
+.ct-goal-marker[data-kind='hoop'] {
+  width: 30px;
+  height: 30px;
+  border: 5px solid #ea580c;
+  border-radius: 50%;
+  background:
+    repeating-linear-gradient(45deg, transparent 0 4px, rgba(255, 255, 255, 0.8) 4px 5px),
+    repeating-linear-gradient(-45deg, transparent 0 4px, rgba(255, 255, 255, 0.8) 4px 5px),
+    #1f2937;
+  box-shadow: 0 0 0 2px #fff;
+}
+/* Punta hacia fuera: es una señal de «por ahí», no una portería dibujada en el campo. */
+.ct-goal-marker::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  border: 7px solid transparent;
+  transform: translateY(-50%);
+}
+.ct-goal-marker[data-side='right']::after { left: calc(100% + 4px); border-left-color: #fff; border-right-width: 0; }
+.ct-goal-marker[data-side='left']::after { right: calc(100% + 4px); border-right-color: #fff; border-left-width: 0; }
+.ct-goal-marker[data-kind='goal'][data-side='right']::after { left: 100%; margin-left: 4px; }
+.ct-goal-marker[hidden] { display: none; }

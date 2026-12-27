@@ -45,7 +45,11 @@ export function mountBasketball(container: HTMLElement, session: MatchSession): 
   // Línea de conexión bajo los nombres, dentro del marcador. Sin aria-live: cambia a menudo
   // y no debe interrumpir al lector de pantalla.
   const net = el('p', 'bc-net', '— ms')
-  score.append(el('span', 'bc-name bc-me', session.me.name), middle, el('span', 'bc-name bc-rival', session.opponent.name), net)
+  const myName = el('span', 'bc-name bc-me', session.me.name)
+  const rivalName = el('span', 'bc-name bc-rival', session.opponent.name)
+  myName.dataset.player = 'me'
+  rivalName.dataset.player = 'opponent'
+  score.append(myName, middle, rivalName, net)
   const wait = el('p', 'bc-wait', 'Esperando al rival…')
   wait.setAttribute('role', 'status')
   wait.hidden = true

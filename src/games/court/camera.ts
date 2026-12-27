@@ -25,6 +25,14 @@ const ME_WEIGHT = 0.7
 /** En táctil vertical, lo que se ve (u) en el lado corto. */
 export const TOUCH_MIN_SPAN = 520
 const ARROW_MARGIN = 22
+/** Cuánto se adelanta el foco (u) hacia la portería o el aro que importa. */
+const LEAD = 90
+/** Medio tamaño (px) del indicador de portería: separación de los bordes. */
+const MARKER = { x: 20, y: 26 }
+/** Separación vertical mínima (px) entre el indicador de portería y la flecha del balón. */
+const MARKER_GAP = 44
+/** Un mando se atenúa con algo que importa a menos de esto (px). */
+const COVER_MARGIN = 16
 
 export type CourtCameraInput = {
   view: Size
@@ -83,6 +91,48 @@ export function courtCamera({ view, field, focus, keep = focus, prev, dtMs, inse
 /** Entre mi jugador (70 %) y el balón (30 %). */
 export function cameraFocus(me: Point, ball: Point): Point {
   return { x: me.x * ME_WEIGHT + ball.x * (1 - ME_WEIGHT), y: me.y * ME_WEIGHT + ball.y * (1 - ME_WEIGHT) }
+}
+
+/** El foco, adelantado hacia `target` (la portería o el aro), sin pasarse de él. */
+export function leadFocus(focus: Point, target: Point): Point {
+  const dx = target.x - focus.x
+  const dy = target.y - focus.y
+  const d = Math.hypot(dx, dy)
+  if (d <= LEAD) return { x: target.x, y: target.y }
+  return { x: focus.x + (dx / d) * LEAD, y: focus.y + (dy / d) * LEAD }
+}
+
+/** La boca de una portería (o el aro, con `y0 = y1`) en coordenadas del campo. */
+export type Goal = { x: number; y0: number; y1: number }
+
+/**
+ * Indicador en el borde de la zona útil, a la altura de la portería, cuando esta no se ve; null si
+ * se ve. `avoid` es la flecha del balón, para no ponerse encima.
+ */
+export function goalMarker(cam: Cam, view: Size, insets: Insets, goal: Goal, avoid?: Point | null): (Point & { side: 'left' | 'right' }) | null {
+  const a = fieldToScreen(cam, view, { x: goal.x, y: goal.y0 })
+  const b = fieldToScreen(cam, view, { x: goal.x, y: goal.y1 })
+  const x1 = view.w - insets.right
+  const y1 = view.h - insets.bottom
+  if (a.x >= insets.left && a.x <= x1 && b.y >= insets.top && a.y <= y1) return null
+  const lo = insets.top + MARKER.y
+  const hi = y1 - MARKER.y
+  const x = clamp(a.x, insets.left + MARKER.x, x1 - MARKER.x)
+  let y = clamp((a.y + b.y) / 2, lo, hi)
+  if (avoid && Math.abs(avoid.x - x) < MARKER_GAP && Math.abs(avoid.y - y) < MARKER_GAP) {
+    y = avoid.y - MARKER_GAP >= lo ? avoid.y - MARKER_GAP : avoid.y + MARKER_GAP
+  }
+  return { x, y, side: a.x > (insets.left + x1) / 2 ? 'right' : 'left' }
+}
+
+export type Circle = { x: number; y: number; r: number }
+export type Rect = { x0: number; y0: number; x1: number; y1: number }
+
+/** Qué mandos (círculos) tienen debajo, o casi, alguna de las cajas que importan. Todo en px. */
+export function coveredControls(controls: Circle[], bodies: Rect[]): boolean[] {
+  return controls.map((c) =>
+    bodies.some((b) => Math.hypot(c.x - clamp(c.x, b.x0, b.x1), c.y - clamp(c.y, b.y0, b.y1)) <= c.r + COVER_MARGIN),
+  )
 }
 
 /** Campo → px de la vista. */

@@ -126,6 +126,7 @@ function fakePhaser() {
   const log: Call[] = []
   let config: { width: number; height: number; scene: { create(this: unknown): void } } | null = null
   const destroy = vi.fn()
+  const resize = vi.fn()
   const scene = {
     add: {
       graphics: () => {
@@ -168,9 +169,9 @@ function fakePhaser() {
   const Phaser = {
     AUTO: 0,
     Scale: { FIT: 1, CENTER_BOTH: 1 },
-    Game: vi.fn(function (this: unknown, c: typeof config) { config = c; return { destroy } }),
+    Game: vi.fn(function (this: unknown, c: typeof config) { config = c; return { destroy, scale: { resize } } }),
   }
-  return { Phaser, textures, images, texts, graphics: () => graphicsCount, log, scene, destroy, create: () => config!.scene.create.call(scene), config: () => config! }
+  return { Phaser, textures, images, resize, centerOn: scene.cameras.main.centerOn, texts, graphics: () => graphicsCount, log, scene, destroy, create: () => config!.scene.create.call(scene), config: () => config! }
 }
 
 describe('createPitchRenderer con Phaser simulado', () => {
@@ -179,11 +180,31 @@ describe('createPitchRenderer con Phaser simulado', () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
-  it('el lienzo sigue el tamaño del contenedor (800 × 500 si aún no mide) y no usa FIT', () => {
+  it('el lienzo mide lo que su contenedor y se redimensiona con él (800 × 500 si aún no mide)', () => {
+    let notify = () => {}
+    const disconnect = vi.fn()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { notify = cb }
+      observe() {}
+      disconnect = disconnect
+    })
+    const unsized = fakePhaser()
+    createPitchRenderer(unsized.Phaser as never, document.createElement('div'), 'host')
+    expect([unsized.config().width, unsized.config().height]).toEqual([800, 500])
+
+    const parent = document.createElement('div')
+    let size = { w: 390, h: 664 }
+    Object.defineProperty(parent, 'clientWidth', { get: () => size.w })
+    Object.defineProperty(parent, 'clientHeight', { get: () => size.h })
     const f = fakePhaser()
-    createPitchRenderer(f.Phaser as never, document.createElement('div'), 'host')
-    expect(f.config().width).toBe(800)
-    expect(f.config().height).toBe(500)
+    const renderer = createPitchRenderer(f.Phaser as never, parent, 'host')
+    expect([f.config().width, f.config().height]).toEqual([390, 664])
+    size = { w: 664, h: 390 }
+    notify()
+    expect(f.resize).toHaveBeenLastCalledWith(664, 390)
+    renderer.destroy()
+    expect(disconnect).toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
 
   it('crea las posturas de cada avatar (2 jugadores y 2 porteros) y una imagen de pie para cada uno', () => {
@@ -399,4 +420,21 @@ describe('createPitchRenderer con Phaser simulado', () => {
 
 it('FIELD_H > FIELD_W (el mundo sigue siendo vertical)', () => {
   expect(FIELD_H).toBeGreaterThan(FIELD_W)
+})
+
+describe('cámara según quién lleva el balón', () => {
+  it('mira hacia la portería rival con el balón suelto o mío, y hacia la mía si lo lleva el rival', () => {
+    const centerX = (owner: Side | null) => {
+      const f = fakePhaser()
+      const r = createPitchRenderer(f.Phaser as never, document.createElement('div'), 'host', undefined, undefined, () => ({
+        insets: { top: 0, right: 0, bottom: 0, left: 0 },
+        minSpan: 520,
+      }))
+      f.create()
+      r.draw(view('host', (w) => { w.players.host = { ...w.players.host, x: FIELD_W / 2, y: FIELD_H / 2 }; w.ball = { x: FIELD_W / 2, y: FIELD_H / 2, vx: 0, vy: 0 }; w.owner = owner }))
+      return f.centerOn.mock.calls.at(-1)![0] as number
+    }
+    expect(centerX(null) - centerX('guest')).toBeCloseTo(180, 0)
+    expect(centerX('host')).toBeCloseTo(centerX(null), 0)
+  })
 })

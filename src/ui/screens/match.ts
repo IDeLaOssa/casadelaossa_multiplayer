@@ -271,6 +271,15 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
       status.hidden = false
       status.textContent = 'El juego no se ha podido cargar. Recarga la página.'
     }
+    // A pantalla completa no hay tarjetas: el trofeo va en los nombres que pinta el juego
+    // (`data-player`), como marca que dibuja el CSS; el nombre no cambia.
+    if (module.immersive) {
+      unChampion = watchChampion((c) => {
+        for (const [side, player] of [['me', me], ['opponent', opp]] as const) {
+          stage.querySelectorAll(`[data-player="${side}"]`).forEach((e) => e.toggleAttribute('data-champion', c === player.uid))
+        }
+      })
+    }
 
     // Rival desconectado más de 30 s seguidos → victoria por abandono.
     unPresence = watchPresence((pres: Record<string, PresenceState>) => {

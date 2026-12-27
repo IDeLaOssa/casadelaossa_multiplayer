@@ -4,8 +4,6 @@ import type { CourtViewport } from './view'
 
 /** El rótulo de los controles se enseña este rato y desaparece (ms). */
 export const HELP_MS = 5000
-/** Cada cuánto se vuelve a medir qué tapa la pantalla (ms): medir en cada fotograma fuerza el diseño. */
-const MEASURE_MS = 500
 
 /** El indicador pasa a «aviso» a partir de este ping (ms). */
 const NET_WARN_MS = 120
@@ -34,22 +32,32 @@ export function netLevel(rttMs: number | null): 'ok' | 'warn' | 'bad' {
   return rttMs === null || rttMs < NET_WARN_MS ? 'ok' : rttMs < NET_BAD_MS ? 'warn' : 'bad'
 }
 
-/** Qué tapan el marcador y los botones táctiles sobre `stage`, medido en el DOM. */
+/**
+ * Qué tapan el marcador y los botones táctiles sobre `stage`, medido en el DOM. Solo mide cuando
+ * cambia el tamaño de la vista (no en cada fotograma, que forzaría el diseño).
+ */
 export function measureViewport(stage: HTMLElement, score: HTMLElement, pad: HTMLElement): CourtViewport {
-  let cache: { at: number; key: string; value: ReturnType<CourtViewport> } | null = null
+  let cache: { key: string; value: ReturnType<CourtViewport> } | null = null
   return (view) => {
-    const at = performance.now()
     const key = `${view.w}×${view.h}`
-    if (cache && cache.key === key && at - cache.at < MEASURE_MS) return cache.value
-    const top = stage.getBoundingClientRect().top
+    if (cache?.key === key) return cache.value
+    const at = stage.getBoundingClientRect()
+    const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
     const actions = pad.querySelector('.ct-actions')?.getBoundingClientRect()
-    const value = courtViewport({
+    const value: ReturnType<CourtViewport> = courtViewport({
       view,
-      touch: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
-      scoreBottom: score.getBoundingClientRect().bottom - top,
-      controlsTop: actions && actions.height > 0 ? actions.top - top - 8 : null,
+      touch,
+      scoreBottom: score.getBoundingClientRect().bottom - at.top,
+      controlsTop: actions && actions.height > 0 ? actions.top - at.top - 8 : null,
     })
-    cache = { at, key, value }
+    // En horizontal los mandos van sobre el campo entero: se atenúan cuando tapan algo.
+    if (touch && view.w >= view.h) {
+      value.controls = [...pad.querySelectorAll('.ct-stick-base, .ct-btn')].map((el) => {
+        const r = el.getBoundingClientRect()
+        return { el, x: r.left - at.left + r.width / 2, y: r.top - at.top + r.height / 2, r: r.width / 2 }
+      })
+    } else pad.querySelectorAll('.ct-dim').forEach((el) => el.classList.remove('ct-dim'))
+    cache = { key, value }
     return value
   }
 }

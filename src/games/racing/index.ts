@@ -71,7 +71,9 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
   const nameRow = (side: string, name: string, cls: string) => {
     const li = el('li', `rc-name ${cls}`)
     li.dataset.side = side
-    li.append(el('span', 'rc-dot'), el('span', 'rc-name-text', name))
+    const text = el('span', 'rc-name-text', name)
+    text.dataset.player = side === mySide ? 'me' : 'opponent'
+    li.append(el('span', 'rc-dot'), text)
     return li
   }
   const mySide = session.isHost ? 'host' : 'guest'

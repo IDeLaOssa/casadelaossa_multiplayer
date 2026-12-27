@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   preload: vi.fn(async () => ({})),
   mode: 'turns' as 'turns' | 'realtime' | 'racing',
   immersive: false,
+  champion: null as string | null,
   setPlaying: vi.fn(async () => {}),
   reactions: undefined as undefined | { send: () => boolean; on: () => () => void },
 }))
@@ -46,6 +47,13 @@ vi.mock('../../src/games/registry', async () => {
           : { id: 'airhockey', name: 'Air hockey', mode: 'realtime', mount: h.mount, preload: h.preload, immersive: h.immersive },
   }
 })
+vi.mock('../../src/ui/champion', async (original) => ({
+  ...(await original<typeof import('../../src/ui/champion')>()),
+  watchChampion: (cb: (uid: string | null) => void) => {
+    cb(h.champion)
+    return () => {}
+  },
+}))
 vi.mock('../../src/input/keyboard-mouse', () => ({
   createKeyboardMouseInput: () => ({ get: () => 0, destroy() {} }),
 }))
@@ -508,6 +516,27 @@ describe('pantalla de partida: modo inmersivo', () => {
     expect(host.querySelector('.match-anchor.match-me')).not.toBeNull()
     expect(host.querySelector('.match-anchor.match-opponent')).not.toBeNull()
     stop()
+  })
+
+  it('el campeón lleva el trofeo también en el marcador del juego, sin cambiar su nombre', () => {
+    h.champion = 'b'
+    h.mount.mockReset().mockImplementation((stage: HTMLElement) => {
+      for (const [side, name] of [['me', 'Ana'], ['opponent', 'Bea']]) {
+        const e = document.createElement('span')
+        e.dataset.player = side
+        e.textContent = name!
+        stage.append(e)
+      }
+      return { destroy() {} }
+    })
+    const stop = open()
+    const me = host.querySelector('[data-player="me"]')!
+    const opp = host.querySelector('[data-player="opponent"]')!
+    expect(opp.hasAttribute('data-champion')).toBe(true)
+    expect(me.hasAttribute('data-champion')).toBe(false)
+    expect(opp.textContent).toBe('Bea')
+    stop()
+    h.champion = null
   })
 
   it('«Abandonar» del menú pide confirmación antes de rendirse', async () => {

@@ -169,7 +169,9 @@ export function createCourtRenderer(
   viewport?: CourtViewport,
 ): CourtRenderer {
   const rival: Side = mySide === 'host' ? 'guest' : 'host'
-  const view = createCourtView(parent, { w: COURT_W, h: COURT_H }, { x: MX, y: MT }, viewport)
+  const view = createCourtView(parent, { w: COURT_W, h: COURT_H }, { x: MX, y: MT }, viewport, 'hoop')
+  // Media pista: los dos atacan el mismo aro, así que la cámara mira siempre hacia él.
+  const hoop = { x: RIM.x, y0: RIM.y, y1: RIM.y }
   let scene: PhaserNS.Scene | null = null
   let courtG: G | null = null
   let ground: G | null = null
@@ -373,7 +375,20 @@ export function createCourtRenderer(
     const now = performance.now()
     const w = v.world
     const l = sceneLayout(v, mySide)
-    const cam = view.follow(scene, l.players.mine, l.ball)
+    const me = l.players.mine
+    // El balón se dibuja elevado según su altura.
+    const by = l.ball.y - l.ball.z * LIFT
+    const br = BALL_R * ballScale(l.ball.z)
+    const cam = view.follow(scene, {
+      me,
+      ball: l.ball,
+      toward: RIM,
+      goal: hoop,
+      bodies: [
+        { x0: me.x - RING_RX, y0: me.y - AVATAR_H, x1: me.x + RING_RX, y1: me.y + RING_RY },
+        { x0: l.ball.x - br, y0: by - br, x1: l.ball.x + br, y1: by + br },
+      ],
+    })
     ground.clear()
     overlay!.clear()
     drawPlayer('rival', w, rival, l.players.rival, now, w.owner === rival)

@@ -38,7 +38,11 @@ export function mountAirHockey(container: HTMLElement, session: MatchSession): G
   const goals = el('span', 'ah-board')
   goals.setAttribute('aria-live', 'polite')
   goals.append(myGoals, el('span', 'ah-dash', ' – '), rivalGoals)
-  score.append(el('span', 'ah-name ah-me', session.me.name), goals, el('span', 'ah-name ah-rival', session.opponent.name))
+  const myName = el('span', 'ah-name ah-me', session.me.name)
+  const rivalName = el('span', 'ah-name ah-rival', session.opponent.name)
+  myName.dataset.player = 'me'
+  rivalName.dataset.player = 'opponent'
+  score.append(myName, goals, rivalName)
   // Estado de la conexión: transporte y ida y vuelta. Sin aria-live (cambia a menudo).
   const netInfo = el('p', 'ah-net', 'Conectando…')
   const wait = el('p', 'ah-wait', 'Esperando al rival…')

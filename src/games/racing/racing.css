@@ -210,25 +210,28 @@
   height: 120px;
 }
 .rc-root .rc-btn {
+  --rc-alpha: 0.55;
   width: 64px;
   height: 64px;
-  border: 2px solid rgba(0, 0, 0, 0.45);
+  /* La transparencia va solo en el fondo: el texto, blanco y opaco, se lee sobre asfalto o hierba. */
+  background: rgb(var(--rc-rgb, 30 41 59) / var(--rc-alpha));
+  border: 2px solid rgba(255, 255, 255, 0.85);
   border-radius: 999px;
-  font: 700 0.72rem var(--font, system-ui, sans-serif);
-  color: #0b1220;
-  background: #e5e7eb;
-  opacity: 0.55;
-  transition: opacity 80ms linear, transform 80ms linear;
+  font: 800 0.75rem var(--font, system-ui, sans-serif);
+  color: #fff;
+  text-shadow: 0 1px 2px #000, 0 0 3px #000, 0 0 6px rgba(0, 0, 0, 0.7);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  transition: background-color 80ms linear, transform 80ms linear;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }
 .rc-root .rc-pad-pedals .rc-btn { position: absolute; pointer-events: auto; }
 .rc-root .rc-btn-left,
-.rc-root .rc-btn-right { width: 72px; height: 72px; font-size: 1.6rem; background: #facc15; }
+.rc-root .rc-btn-right { --rc-rgb: 161 98 7; width: 72px; height: 72px; font-size: 1.6rem; }
 /* En arco: derrapar (la acción principal) en la esquina y frenar a su lado, algo más arriba. */
-.rc-root .rc-btn-drift { right: 0; bottom: 0; width: 80px; height: 80px; background: #38bdf8; }
-.rc-root .rc-btn-brake { right: 88px; bottom: 36px; background: #f87171; }
-.rc-root .rc-btn.rc-pressed { opacity: 0.95; transform: scale(0.94); }
+.rc-root .rc-btn-drift { --rc-rgb: 3 105 161; right: 0; bottom: 0; width: 80px; height: 80px; font-size: 0.85rem; }
+.rc-root .rc-btn-brake { --rc-rgb: 185 28 28; right: 88px; bottom: 36px; }
+.rc-root .rc-btn.rc-pressed { --rc-alpha: 0.95; transform: scale(0.94); }
 
 /* Volante en pantalla: se gira con un dedo en círculo; el SVG rota con transform. */
 .rc-root .rc-wheel {

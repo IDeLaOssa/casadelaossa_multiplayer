@@ -1275,6 +1275,9 @@ body:has(.screen-match.is-immersive) { overflow: hidden; overscroll-behavior: no
   overflow-y: auto;
 }
 
+/* El campeón, en el marcador o el HUD del juego (delante: el nombre se puede recortar). */
+.screen-match.is-immersive [data-champion]::before { content: '🏆 '; }
+
 /* Puntos (invisibles) de las burbujas: yo a la izquierda y el rival a la derecha. */
 .match-anchor {
   position: absolute;
