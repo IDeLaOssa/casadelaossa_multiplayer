@@ -4,7 +4,7 @@ import type { CircuitId } from '../games/racing/tracks'
 
 export type Avatar = {
   skin: 0 | 1 | 2 | 3 | 4 | 5
-  hair: 0 | 1 | 2 | 3 | 4 | 5
+  hair: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13
   hairColor: string
   shirt: string
   shorts: string

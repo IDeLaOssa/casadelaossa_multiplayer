@@ -105,7 +105,7 @@ service cloud.firestore {
       return a is map
         && hasExactly(a, ['skin', 'hair', 'hairColor', 'shirt', 'shorts', 'number', 'shoes'])
         && intIn(a.skin, 0, 5)
-        && intIn(a.hair, 0, 5)
+        && intIn(a.hair, 0, 13)
         && hexColor(a.hairColor)
         && hexColor(a.shirt)
         && hexColor(a.shorts)

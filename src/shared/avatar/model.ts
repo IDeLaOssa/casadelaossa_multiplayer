@@ -10,7 +10,11 @@ export const AVATAR_OPTIONS = {
   /** Tonos de piel, de claro a oscuro (índice = Avatar.skin). */
   skins: ['#f7dbc6', '#ecc19c', '#d6a077', '#b27b52', '#8a5a3b', '#5c3a26'],
   /** Peinados (índice = Avatar.hair). */
-  hairStyles: ['Rapado', 'Corto', 'Cresta', 'Rizos', 'Melena', 'Coleta'],
+  hairStyles: [
+    'Rapado', 'Corto', 'Cresta', 'Rizos', 'Melena', 'Coleta',
+    // De futbolistas. Al añadir uno: dibujo en hair.ts y tope en firestore.rules.
+    'Nazário', 'Nico', 'Lamine', 'Neymar', 'Pibe', 'Dinho', 'Haaland', 'Cucurella',
+  ],
   hairColors: ['#1f1a17', '#4b2e1e', '#8c5a2b', '#e0b04a', '#efe1b0', '#c2461f', '#9aa1aa', '#e86fa8'],
   shirts: [
     '#e63946', '#f28c28', '#f4c430', '#3fae5a', '#1f8a70', '#2bb5c9',
@@ -55,7 +59,7 @@ export function randomAvatar(rand: () => number = Math.random): Avatar {
   const shortsChoices = AVATAR_OPTIONS.shorts.filter((c) => c !== shirt)
   return {
     skin: pick(6) as Avatar['skin'],
-    hair: pick(6) as Avatar['hair'],
+    hair: pick(AVATAR_OPTIONS.hairStyles.length) as Avatar['hair'],
     hairColor: AVATAR_OPTIONS.hairColors[pick(AVATAR_OPTIONS.hairColors.length)],
     shirt,
     shorts: shortsChoices[pick(shortsChoices.length)],

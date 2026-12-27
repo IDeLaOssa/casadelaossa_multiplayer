@@ -35,12 +35,12 @@ export function avatarCanvas(
     const k = px / 100
     ctx.save()
     ctx.scale(k, k)
-    ctx.lineWidth = 1.7
-    ctx.strokeStyle = '#1c2129'
+    ctx.lineWidth = 2.1
+    ctx.strokeStyle = '#1b2028'
     ctx.fillStyle = '#f6f4ee'
-    for (const hx of [26.5, 73.5]) {
+    for (const hx of [27.5, 72.5]) {
       ctx.beginPath()
-      ctx.arc(hx, 66, 4.8, 0, Math.PI * 2)
+      ctx.arc(hx, 68.5, 5, 0, Math.PI * 2)
       ctx.fill()
       ctx.stroke()
     }
