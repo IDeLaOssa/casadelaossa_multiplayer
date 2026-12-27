@@ -204,7 +204,7 @@ export function createTableRenderer(
     if (!art || !sc) return
     const piece = (id: 'mine' | 'rival' | 'puck', w: number) => {
       sc.textures.addCanvas(`ah-${id}`, fitArt(art[id], w))
-      return sc.add.image(0, 0, `ah-${id}`).setDisplaySize(w, w)
+      return sc.add.image(-1000, -1000, `ah-${id}`).setDisplaySize(w, w)
     }
     pieces = { puck: piece('puck', PUCK_ART), rival: piece('rival', MALLET_ART), mine: piece('mine', MALLET_ART) }
     top = sc.add.graphics()

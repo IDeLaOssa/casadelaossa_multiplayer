@@ -410,10 +410,12 @@ export function createRaceRenderer(
   function useCarArt() {
     if (!scene) return
     const sc = scene
+    const old = [carTexture(sc, 'mine'), carTexture(sc, 'rival'), ghostTexture(sc)]
     artKey = '-art'
     mineCar?.setTexture(carTexture(sc, 'mine')).setDisplaySize(CAR_ART_W, CAR_ART_H)
     for (const img of rivalCars) img?.setTexture(carTexture(sc, 'rival')).setDisplaySize(CAR_ART_W, CAR_ART_H)
     ghostCar?.setTexture(ghostTexture(sc)).setDisplaySize(CAR_ART_W + 2 * GHOST_PAD, CAR_ART_H + 2 * GHOST_PAD)
+    for (const key of old) sc.textures.remove(key)
   }
 
   /** Una textura por equipo y estilo de circuito: se crea la primera vez y se reutiliza. */
