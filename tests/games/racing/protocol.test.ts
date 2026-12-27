@@ -99,3 +99,40 @@ describe('stWire', () => {
     expect(parseMsg(w)).toEqual(w)
   })
 })
+
+describe('turbo y rebufo por la red', () => {
+  it('charge y boost son opcionales: con ellos o sin ellos, ida y vuelta', () => {
+    expect(parseMsg(st())).toEqual(st())
+    const extra = st({ car: { ...car, charge: 0.6, boost: 0.9 } })
+    expect(parseMsg(JSON.parse(JSON.stringify(extra)))).toEqual(extra)
+  })
+
+  it.each([
+    ['charge infinita', { charge: Infinity }],
+    ['charge negativo', { charge: -0.1 }],
+    ['charge NaN', { charge: NaN }],
+    ['charge texto', { charge: '1' }],
+    ['boost negativo', { boost: -1 }],
+    ['boost infinito', { boost: Infinity }],
+    ['boost null', { boost: null }],
+  ])('%s: se rechaza el mensaje', (_n, extra) => {
+    expect(parseMsg(st({ car: { ...car, ...extra } }))).toBeNull()
+  })
+
+  it('una carga o un turbo por encima del tope se acotan, sin tirar el estado', () => {
+    expect(parseMsg(st({ car: { ...car, charge: 1.1, boost: 2 } }))).toMatchObject({ car: { charge: 1, boost: 1.1 } })
+  })
+
+  it('stWire solo los manda cuando hay algo, sin el estado local del rebufo', () => {
+    const base = { seq: 1, lap: 0, dist: 0 }
+    const off = stWire({ ...base, car: { ...car, charge: 0, boost: 0, draft: 0, slip: 0 } })
+    expect(Object.keys(off.car as object).sort()).toEqual(['angle', 'skid', 'vx', 'vy', 'x', 'y'])
+    const on = stWire({ ...base, car: { ...car, charge: 0.456, boost: 0.789, draft: 1, slip: 1, hit: 100 } })
+    expect(on.car).toMatchObject({ charge: 0.46, boost: 0.79 })
+    expect(Object.keys(on.car as object)).toHaveLength(8)
+  })
+
+  it('un coche con turbo y rebufo (731 u/s) no se rechaza', () => {
+    expect(parseMsg(st({ car: { ...car, vx: 731, boost: 1.1 } }))).not.toBeNull()
+  })
+})

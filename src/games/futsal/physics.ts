@@ -1,5 +1,9 @@
 import {
   AIM_MAX_DEG,
+  AIM_TOUCH_MAX_DEG,
+  CURVE_ACCEL,
+  SPIN_HALF_LIFE_MS,
+  SPIN_MIN,
   BALL_FRICTION_PER_S,
   BALL_HIST_MAX,
   BALL_MAX_SPEED,
@@ -274,13 +278,13 @@ function limitSpeed(b: Body, max: number) {
   }
 }
 
-/** Saca el balón de un círculo y refleja su velocidad relativa. */
-function collideCircle(p: Body, c: Obstacle, e: number) {
+/** Saca el balón de un círculo y refleja su velocidad relativa. Devuelve si lo tocaba. */
+function collideCircle(p: Body, c: Obstacle, e: number): boolean {
   const r = c.r + BALL_R
   let dx = p.x - c.x
   let dy = p.y - c.y
   let d = Math.hypot(dx, dy)
-  if (d >= r) return
+  if (d >= r) return false
   if (d < 1e-9) {
     const rl = Math.hypot(p.vx, p.vy)
     if (rl > 1e-9) {
@@ -307,40 +311,65 @@ function collideCircle(p: Body, c: Obstacle, e: number) {
     if (c.exitVy < 0 && p.vy > c.exitVy) p.vy = c.exitVy
     else if (c.exitVy > 0 && p.vy < c.exitVy) p.vy = c.exitVy
   }
+  return true
 }
 
-/** Bandas; las de fondo solo existen fuera de la boca de gol. */
-function collideWalls(p: Body) {
+/** Bandas; las de fondo solo existen fuera de la boca de gol. Devuelve si lo tocaba alguna. */
+function collideWalls(p: Body): boolean {
+  let hit = false
   if (p.x < BALL_R) {
+    hit = true
     p.x = BALL_R
     if (p.vx < 0) p.vx = -p.vx * WALL_E
   } else if (p.x > FIELD_W - BALL_R) {
+    hit = true
     p.x = FIELD_W - BALL_R
     if (p.vx > 0) p.vx = -p.vx * WALL_E
   }
   if (p.x < GOAL_L || p.x > GOAL_R) {
     if (p.y < BALL_R) {
+      hit = true
       p.y = BALL_R
       if (p.vy < 0) p.vy = -p.vy * WALL_E
     } else if (p.y > FIELD_H - BALL_R) {
+      hit = true
       p.y = FIELD_H - BALL_R
       if (p.vy > 0) p.vy = -p.vy * WALL_E
     }
   }
+  return hit
 }
 
 function resolveBall(p: Body, obstacles: Obstacle[]) {
+  let hit = false
   for (let i = 0; i < 3; i++) {
-    for (const o of obstacles) collideCircle(p, o, KEEPER_E)
-    for (const post of POSTS) collideCircle(p, { ...post, r: 0 }, WALL_E)
-    collideWalls(p)
+    for (const o of obstacles) hit = collideCircle(p, o, KEEPER_E) || hit
+    for (const post of POSTS) hit = collideCircle(p, { ...post, r: 0 }, WALL_E) || hit
+    hit = collideWalls(p) || hit
   }
+  // Un rebote quita el efecto.
+  if (hit) delete p.spin
   limitSpeed(p, BALL_MAX_SPEED)
+}
+
+/** Curva el balón según su efecto y lo va gastando. Sin efecto no toca nada. */
+function curve(p: Body, h: number) {
+  if (!p.spin) return
+  const v = Math.hypot(p.vx, p.vy)
+  if (v > 1e-9) {
+    const a = (CURVE_ACCEL * p.spin * h) / v
+    const { vx, vy } = p
+    p.vx -= vy * a
+    p.vy += vx * a
+  }
+  p.spin *= 0.5 ** ((h * 1000) / SPIN_HALF_LIFE_MS)
+  if (Math.abs(p.spin) < SPIN_MIN) delete p.spin
 }
 
 function substep(p: Body, h: number, friction: number, obstacles: Obstacle[]) {
   p.x += p.vx * h
   p.y += p.vy * h
+  curve(p, h)
   p.vx *= friction
   p.vy *= friction
   resolveBall(p, obstacles)
@@ -417,6 +446,7 @@ function carryBall(w: World, side: Side) {
   w.ball.y = p.y + p.fy * CARRY_DIST
   w.ball.vx = p.vx
   w.ball.vy = p.vy
+  delete w.ball.spin
 }
 
 /** Cuenta atrás de los temporizadores de un jugador (estado, recargas). */
@@ -464,32 +494,43 @@ function startActions(w: World, side: Side, input: PlayerInput, dtMs: number) {
       p.charging = true
       p.charge = Math.min(1, p.charge + dtMs / CHARGE_MS)
     } else if (p.charging) {
-      kick(w, side, input.aim)
+      kick(w, side, input)
     }
   }
 }
 
-/**
- * Dirección del chute: el encare, desviado hacia el puntero hasta `AIM_MAX_DEG`. Sin puntero,
- * con el puntero sobre el jugador o a 90° o más del encare, sale recto. Vector unitario.
- */
-export function shotDir(p: { x: number; y: number; fx: number; fy: number }, aim: Vec | null): Vec {
-  const straight = { x: p.fx, y: p.fy }
-  if (!aim) return straight
-  const dx = aim.x - p.x
-  const dy = aim.y - p.y
-  const dot = dx * p.fx + dy * p.fy
-  if (Math.hypot(dx, dy) < 1e-9 || dot <= 1e-9) return straight
-  const max = (AIM_MAX_DEG * Math.PI) / 180
-  const a = Math.max(-max, Math.min(max, Math.atan2(p.fx * dy - p.fy * dx, dot)))
+/** El encare girado hacia (dx, dy), como mucho `maxDeg`. Vector unitario. */
+function turnedFacing(p: { fx: number; fy: number }, dx: number, dy: number, maxDeg: number): Vec {
+  const max = (maxDeg * Math.PI) / 180
+  const a = Math.max(-max, Math.min(max, Math.atan2(p.fx * dy - p.fy * dx, p.fx * dx + p.fy * dy)))
   const c = Math.cos(a)
   const s = Math.sin(a)
   return { x: p.fx * c - p.fy * s, y: p.fx * s + p.fy * c }
 }
 
-function kick(w: World, side: Side, aim: Vec | null) {
+/**
+ * Dirección del chute. Con `dir` (arrastre táctil): el encare girado hacia ella hasta
+ * `AIM_TOUCH_MAX_DEG`. Si no, hacia el puntero hasta `AIM_MAX_DEG`; sin puntero, con el puntero
+ * sobre el jugador o a 90° o más del encare, sale recto. Vector unitario.
+ */
+export function shotDir(p: { x: number; y: number; fx: number; fy: number }, aim: Vec | null, dir?: Vec | null): Vec {
+  const straight = { x: p.fx, y: p.fy }
+  if (dir && Math.hypot(dir.x, dir.y) > 1e-9) return turnedFacing(p, dir.x, dir.y, AIM_TOUCH_MAX_DEG)
+  if (!aim) return straight
+  const dx = aim.x - p.x
+  const dy = aim.y - p.y
+  const dot = dx * p.fx + dy * p.fy
+  if (Math.hypot(dx, dy) < 1e-9 || dot <= 1e-9) return straight
+  return turnedFacing(p, dx, dy, AIM_MAX_DEG)
+}
+
+function kick(w: World, side: Side, input: PlayerInput) {
   const p = w.players[side]
-  const dir = shotDir(p, aim)
+  const dir = shotDir(p, input.aim, input.aimDir)
+  // Efecto: cuánto se mueve de lado respecto al tiro.
+  const spin = clamp((dir.x * p.vy - dir.y * p.vx) / PLAYER_SPEED, -1, 1)
+  if (Math.abs(spin) >= SPIN_MIN) w.ball.spin = spin
+  else delete w.ball.spin
   const speed = SHOT_MIN + (SHOT_MAX - SHOT_MIN) * p.charge
   w.ball.vx = dir.x * speed + p.vx
   w.ball.vy = dir.y * speed + p.vy

@@ -1,11 +1,14 @@
 import type { GameInstance, InputSource, GameModule, MatchSession } from '../../core/contracts'
+import { practiceMatchSession } from '../court/practice'
 import { matchMs } from './config'
 import { startFutsal, type FsView } from './controller'
+import { createMouseAim } from './mouse-aim'
+import { startFutsalPractice, withHeadroom } from './practice'
 import type { PitchRenderer } from './render'
 import { createTouchPad, mergeInputs } from '../court/touch'
-import { formatClock, netLevel, netText } from '../court/hud'
-import { PITCH_MARGIN, SCREEN_H, SCREEN_W } from './screen'
-import type { Side } from './types'
+import { screenToField } from '../court/camera'
+import { HELP_MS, formatClock, measureViewport, netLevel, netText } from '../court/hud'
+import type { Side, Vec } from './types'
 import '../court/court.css'
 import './futsal.css'
 
@@ -22,7 +25,10 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
   return e
 }
 
-export function mountFutsal(container: HTMLElement, session: MatchSession): GameInstance {
+/** En el entrenamiento, el bucle local que sustituye al controlador de la partida. */
+type PracticeStart = (input: InputSource, onFrame: (v: FsView) => void, touchAim: () => Vec | null) => { ready(): void; stop(): void }
+
+export function mountFutsal(container: HTMLElement, session: MatchSession, practice?: PracticeStart): GameInstance {
   // Lo primero: pedir Phaser y la capa de dibujo, en paralelo con el montaje del DOM.
   const loading = Promise.all([loadPhaser(), import('./render')])
   const mySide: Side = session.isHost ? 'host' : 'guest'
@@ -46,7 +52,20 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
   // Línea de conexión bajo los nombres, dentro del marcador. Sin aria-live: cambia a menudo
   // y no debe interrumpir al lector de pantalla.
   const net = el('p', 'fs-net', '— ms')
-  score.append(el('span', 'fs-name fs-me', session.me.name), middle, el('span', 'fs-name fs-rival', session.opponent.name), net)
+  const myName = el('span', 'fs-name fs-me', session.me.name)
+  const rivalName = el('span', 'fs-name fs-rival', session.opponent.name)
+  myName.dataset.player = 'me'
+  rivalName.dataset.player = 'opponent'
+  score.append(myName, middle, rivalName, net)
+  if (practice) {
+    score.classList.add('is-practice')
+    // Solo cuentan mis goles; sin rival, reloj ni conexión.
+    rivalName.textContent = 'Entrenamiento'
+    delete rivalName.dataset.player
+    goals.replaceChildren(myGoals)
+    clock.textContent = 'goles'
+    net.hidden = true
+  }
   const wait = el('p', 'fs-wait', 'Esperando al rival…')
   wait.setAttribute('role', 'status')
   wait.hidden = true
@@ -61,36 +80,53 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
   }
   pitchBox.addEventListener('pointerdown', onPitchDown)
 
-  // Apuntado con el ratón: el último punto sobre el campo, en coordenadas de pantalla del campo
-  // (sin márgenes), calculado con el rectángulo del <canvas> en el momento del evento (el canvas
-  // se escala con Scale.FIT). Solo ratón: un dedo no apunta.
-  const aimBox = { x: 0, y: 0, has: false }
+  // Apuntado con el ratón: el último punto del ratón sobre el lienzo, solo si se mueve o hace clic
+  // (mouse-aim.ts). Pasa a coordenadas del campo al leerlo, con la inversa de la cámara (que se
+  // mueve aunque el ratón esté quieto). Solo ratón: un dedo no apunta.
+  const mouseAim = createMouseAim()
+  /** Mi jugador en el último fotograma (para conservar la dirección de una carga). */
+  let myPlayer: { x: number; y: number } | null = null
+  /** Si se está cargando el chute (lo pone la entrada, más abajo). */
+  let shooting = () => false
+  const aimPoint = () => {
+    const c = pitch?.camera()
+    return mouseAim.aim(performance.now(), shooting(), myPlayer, (p) => (c ? screenToField(c.cam, c.view, p) : null))
+  }
   const onPitchAim = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse') return
     const canvas = stage.querySelector('canvas')
     if (!canvas) return
     const r = canvas.getBoundingClientRect()
     if (r.width <= 0 || r.height <= 0) return
-    aimBox.x = ((e.clientX - r.left) / r.width) * (SCREEN_W + 2 * PITCH_MARGIN.x) - PITCH_MARGIN.x
-    aimBox.y = ((e.clientY - r.top) / r.height) * (SCREEN_H + PITCH_MARGIN.top + PITCH_MARGIN.bottom) - PITCH_MARGIN.top
-    aimBox.has = true
+    const client = { x: e.clientX, y: e.clientY }
+    const local = { x: e.clientX - r.left, y: e.clientY - r.top }
+    if (e.type === 'pointerdown') mouseAim.press(client, local, performance.now(), e.button === 0)
+    else mouseAim.move(client, local, performance.now())
   }
+  const onMouseRelease = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse') mouseAim.release(performance.now())
+  }
+  window.addEventListener('pointerup', onMouseRelease)
+  window.addEventListener('pointercancel', onMouseRelease)
   // Al salir el ratón del campo el apuntado caduca: los chutes con solo teclado vuelven a ir rectos.
   const onPitchLeave = (e: PointerEvent) => {
-    if (e.pointerType === 'mouse') aimBox.has = false
+    if (e.pointerType === 'mouse') mouseAim.leave()
   }
   pitchBox.addEventListener('pointerleave', onPitchLeave)
   pitchBox.addEventListener('pointermove', onPitchAim)
   pitchBox.addEventListener('pointerdown', onPitchAim)
-  // Controles, en una línea bajo el campo: el de teclado en escritorio y el táctil en el móvil (CSS).
+
+  // Controles, en un rótulo sobre el campo durante los primeros segundos: el de teclado en
+  // escritorio y el táctil en el móvil (CSS).
   const help = el('p', 'fs-help')
   help.append(
-    el('span', 'fs-help-keys', 'Mover: WASD o flechas · Chutar: Espacio (mantén para cargar) · Apuntar: ratón · Regate / Robar: Shift'),
-    el('span', 'fs-help-touch', 'Arrastra a la izquierda para moverte · Mantén Chutar para cargar el tiro'),
+    el('span', 'fs-help-keys', `Mover: WASD o flechas · Chutar: Espacio (mantén para cargar) · Apuntar: ratón · ${practice ? 'Regate' : 'Regate / Robar'}: Shift`),
+    el('span', 'fs-help-touch', 'Arrastra a la izquierda para moverte · Mantén Chutar para cargar y arrástralo para apuntar'),
   )
-  const pad = createTouchPad({ action1: 'Chutar', dribble: 'Regate', steal: 'Robar' })
-  root.append(score, pitchBox, help, pad.el)
+  const pad = createTouchPad({ action1: 'Chutar', dribble: 'Regate', steal: practice ? undefined : 'Robar' })
+  root.append(pitchBox, score, help, pad.el)
   container.append(root)
+  const helpTimer = setTimeout(() => (help.hidden = true), HELP_MS)
 
   const setScore = (mine: number, theirs: number) => {
     myGoals.textContent = String(mine)
@@ -115,11 +151,14 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
   function onFrame(v: FsView) {
     if (destroyed) return
     const w = v.world
+    myPlayer = w.players[mySide]
     setScore(w.score[mySide], w.score[rival])
-    clock.textContent = w.golden ? 'GOL DE ORO' : formatClock(w.clockMs)
-    clock.classList.toggle('fs-golden', w.golden)
+    if (!practice) {
+      clock.textContent = w.golden ? 'GOL DE ORO' : formatClock(w.clockMs)
+      clock.classList.toggle('fs-golden', w.golden)
+      showNet(v)
+    }
     wait.hidden = !v.waiting
-    showNet(v)
     if (exposeTransport) {
       root.dataset.transport = v.transport
       ;(window as unknown as { __fsView?: FsView }).__fsView = v
@@ -137,12 +176,14 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
     destroy: () => session.input.destroy(),
   }
   const merged = mergeInputs(keys, pad)
+  shooting = () => merged.get('action1') > 0
   const input: InputSource = {
-    get: (a) => (a === 'aimX' ? aimBox.x : a === 'aimY' ? aimBox.y : merged.get(a)),
-    hasPointer: () => aimBox.has,
+    get: (a) => (a === 'aimX' ? (aimPoint()?.x ?? 0) : a === 'aimY' ? (aimPoint()?.y ?? 0) : merged.get(a)),
+    hasPointer: () => aimPoint() !== null,
     destroy: () => merged.destroy(),
   }
-  const controller = startFutsal({ ...session, input }, onFrame)
+  const touchAim = () => pad.aimDir()
+  const controller = practice ? practice(input, onFrame, touchAim) : startFutsal({ ...session, input }, onFrame, undefined, { touchAim })
 
   // ---- Phaser, de forma diferida ----
   // Con el campo dibujado, el controlador empieza a saludar al rival.
@@ -158,6 +199,7 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
           if (!destroyed) controller.ready()
         },
         { mine: session.me.avatar, rival: session.opponent.avatar },
+        practice ? withHeadroom(measureViewport(stage, score, pad.el)) : measureViewport(stage, score, pad.el),
       )
     })
     .catch((err) => {
@@ -171,6 +213,7 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
       if (destroyed) return
       destroyed = true
       controller.stop()
+      clearTimeout(helpTimer)
       // Solo el pad: la entrada de la sesión es de quien la creó.
       pad.destroy()
       pitch?.destroy()
@@ -179,6 +222,8 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
       pitchBox.removeEventListener('pointerleave', onPitchLeave)
       pitchBox.removeEventListener('pointermove', onPitchAim)
       pitchBox.removeEventListener('pointerdown', onPitchAim)
+      window.removeEventListener('pointerup', onMouseRelease)
+      window.removeEventListener('pointercancel', onMouseRelease)
       if (exposeTransport) delete (window as unknown as { __fsView?: FsView }).__fsView
       root.remove()
     },
@@ -202,5 +247,10 @@ export const futsalModule: GameModule = {
     },
   ],
   preload: loadPhaser,
-  mount: mountFutsal,
+  mount: (container, session) => mountFutsal(container, session),
+  practice: (container, session) =>
+    mountFutsal(container, practiceMatchSession('futsal', session, 'Portero'), (input, onFrame, touchAim) =>
+      startFutsalPractice(input, onFrame, undefined, { touchAim }),
+    ),
+  immersive: true,
 }

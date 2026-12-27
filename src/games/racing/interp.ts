@@ -35,7 +35,12 @@ export function createCarTrack() {
       const a = buf[0]!
       const b = buf[1]!
       const f = (at - a.at) / (b.at - a.at)
+      // La carga y el turbo, solo si los trae (sin valor es 0).
+      const extra: Pick<Car, 'charge' | 'boost'> = {}
+      if (b.c.charge) extra.charge = lerp(a.c.charge ?? 0, b.c.charge, f)
+      if (b.c.boost) extra.boost = b.c.boost
       return {
+        ...extra,
         x: lerp(a.c.x, b.c.x, f),
         y: lerp(a.c.y, b.c.y, f),
         vx: lerp(a.c.vx, b.c.vx, f),

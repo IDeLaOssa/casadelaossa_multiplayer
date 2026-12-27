@@ -12,9 +12,16 @@
  */
 import type * as PhaserNS from 'phaser'
 import type { Avatar } from '../../core/types'
+import { fitArt, loadArt } from '../court/art'
+import { createJuice } from '../court/juice'
+import ballArt from './assets/ball.webp'
+import goalArt from './assets/goal.webp'
 import { createStrideAnimator, FRAMES, POSES, type Frame, type StrideAnimator } from '../court/anim'
 import { avatarCanvas, defaultAvatar, type Team } from '../court/avatars'
-import { BALL_R, DRIBBLE_CD_MS, GOAL_W, PLAYER_R, SHOT_MIN, keeperY } from './config'
+import type { Cam, Size } from '../court/camera'
+import { createCourtView, type CourtViewport } from '../court/view'
+import { BALL_R, DRIBBLE_CD_MS, GOAL_W, JUICE, PLAYER_R, SHOT_MIN, keeperY } from './config'
+import { matchEvents } from './events'
 import { prefersReducedMotion } from '../../ui/motion'
 import type { FsView } from './controller'
 import { PITCH_MARGIN, SCREEN_H, SCREEN_W, worldDirToScreen, worldToScreen } from './screen'
@@ -28,7 +35,6 @@ export type { Team }
 export { defaultAvatar }
 
 export const PITCH_COLORS = {
-  surround: 0x14532d,
   court: 0x1d6fa5,
   plank: 0x2179b3,
   area: 0x1a5f8f,
@@ -60,9 +66,16 @@ export const TRAIL_MAX = 12
 /** Velocidad (u/s) del balón suelto a partir de la cual deja estela. */
 const TRAIL_SPEED = SHOT_MIN * 0.8
 const GOAL_POP_MS = 260
+/** Tanto tiempo sin fotograma es que la partida ya no dibuja (ms). */
+const STALE_MS = 50
 const GOAL_FADE_MS = 400
 const GOAL_T_COLORS = { mine: '#facc15', rival: '#f87171' }
 const GOAL_DEPTH = 26
+/** Dibujos de Blender: ancho (u) del balón con su contorno y sus fotogramas de una vuelta; portería con márgenes. */
+const BALL_ART = 22
+const BALL_FRAMES = 12
+const BALL_TURN = 2 * Math.PI * BALL_R
+const GOAL_ART = { w: 40, h: 200 }
 const GOAL_T = (SCREEN_H - GOAL_W) / 2
 const AREA_R = GOAL_W / 2 + 60
 const CENTER_R = 80
@@ -138,7 +151,15 @@ export function shotArrow(at: Vec, dir: Vec, charge: number): Vec[] | null {
   return [at2(start, -sw), at2(start + shaft, -sw), at2(start + shaft, -hw), at2(start + shaft + head, 0), at2(start + shaft, hw), at2(start + shaft, sw), at2(start, sw)]
 }
 
-export type PitchRenderer = { draw(v: FsView): void; destroy(): void }
+/** Cuánto parqué se pinta más allá de las bandas (u): el fondo de la pantalla sigue siendo suelo. */
+const FLOOR_PAD = 1200
+
+export type PitchRenderer = {
+  draw(v: FsView): void
+  /** La cámara del último fotograma y el tamaño de la vista (para apuntar con el ratón). */
+  camera(): { cam: Cam; view: Size } | null
+  destroy(): void
+}
 
 /**
  * `onReady` se llama una vez, cuando la escena ya ha creado su lienzo y el campo se puede dibujar.
@@ -150,8 +171,14 @@ export function createPitchRenderer(
   mySide: Side,
   onReady?: () => void,
   avatars: Record<Team, Avatar | null> = { mine: null, rival: null },
+  viewport?: CourtViewport,
 ): PitchRenderer {
   const rival: Side = mySide === 'host' ? 'guest' : 'host'
+  const view = createCourtView(parent, { w: SCREEN_W, h: SCREEN_H }, { x: MX, y: MT }, viewport)
+  // Cada uno ataca hacia la derecha: mi portería es la de la izquierda.
+  const myGoal = { x: 0, y0: GOAL_T, y1: GOAL_T + GOAL_W }
+  const rivalGoal = { x: SCREEN_W, y0: GOAL_T, y1: GOAL_T + GOAL_W }
+  let scene: PhaserNS.Scene | null = null
   let pitchG: G | null = null
   let ground: G | null = null
   let ballG: G | null = null
@@ -183,6 +210,11 @@ export function createPitchRenderer(
       .setDepth(at.depth)
   }
   let pending: FsView | null = null
+  /** Sensación de gol, robo y poste; `seen` es el fotograma anterior, para detectarlos. */
+  const juice = createJuice(prefersReducedMotion)
+  let seen: FsView | null = null
+  let sparks: G | null = null
+  let drawnAt = 0
   /** Rótulo «¡GOL!» (un único objeto, reutilizado), último gol mostrado y cuándo empezó. */
   let goalText: PhaserNS.GameObjects.Text | null = null
   let goalSeen = 0
@@ -192,14 +224,53 @@ export function createPitchRenderer(
   /** Últimas posiciones de cada jugador mientras regatea (estela). */
   const trails: Record<Team, Vec[]> = { mine: [], rival: [] }
 
+  /** Balón y porterías de Blender, cuando llegan. */
+  let ballImg: Img | null = null
+  let rolledAt: Vec | null = null
+  let rolled = 0
+
+  async function useArt() {
+    const art = await loadArt({ ball: ballArt, goal: goalArt })
+    if (!art || !scene || !pitchG) return
+    const sheet = fitArt(art.ball, BALL_ART, BALL_FRAMES)
+    const tex = scene.textures.addCanvas('fs-ball', sheet)
+    for (let i = 0; i < BALL_FRAMES; i++) tex?.add(i, 0, i * sheet.height, 0, sheet.height, sheet.height)
+    scene.textures.addCanvas('fs-goal', fitArt(art.goal, GOAL_ART.w))
+    ballImg = scene.add.image(-1000, -1000, 'fs-ball', 0).setDisplaySize(BALL_ART, BALL_ART)
+    for (const left of [true, false])
+      scene.add
+        .image(MX + (left ? -GOAL_DEPTH / 2 : SCREEN_W + GOAL_DEPTH / 2), MT + SCREEN_H / 2, 'fs-goal')
+        .setDisplaySize(GOAL_ART.w, GOAL_ART.h)
+        .setFlipX(!left)
+        .setDepth(1)
+    pitchG.clear()
+    drawPitch(pitchG)
+    if (pending) paint(pending)
+  }
+
+  /** El balón rueda: el fotograma sale de lo recorrido y el giro, de hacia dónde va. */
+  function rollBall(b: Placed) {
+    const img = ballImg!
+    const d = rolledAt ? Math.hypot(b.x - rolledAt.x, b.y - rolledAt.y) : 0
+    if (!rolledAt || d > 0.4) {
+      if (rolledAt && d < 200) {
+        img.setRotation(Math.atan2(b.y - rolledAt.y, b.x - rolledAt.x))
+        // Muy rápido, los fotogramas parecerían ir hacia atrás: como mucho, un tercio de vuelta por fotograma.
+        rolled += Math.min(d, BALL_TURN / 3)
+      }
+      rolledAt = { x: b.x, y: b.y }
+    }
+    img.setFrame(Math.floor((rolled / BALL_TURN) * BALL_FRAMES) % BALL_FRAMES, false, false)
+    img.setPosition(b.x + MX, b.y + MT).setDepth(b.depth + 0.01)
+  }
+
   function drawPitch(t: G) {
     const W = SCREEN_W
     const H = SCREEN_H
-    t.fillStyle(C.surround).fillRect(-MX, -MT, W + 2 * MX, H + MT + PITCH_MARGIN.bottom)
-    // Parqué: tablas verticales alternas.
-    t.fillStyle(C.court).fillRect(0, 0, W, H)
+    // Parqué: tablas verticales alternas, también fuera de las bandas. El color de base es el del
+    // fondo del juego (`backgroundColor`): pintarlo aquí otra vez costaba una pantalla por fotograma.
     t.fillStyle(C.plank)
-    for (let x = 0; x < W; x += 40) t.fillRect(x, 0, 20, H)
+    for (let x = -FLOOR_PAD; x < W + FLOOR_PAD; x += 40) t.fillRect(x, -FLOOR_PAD, 20, H + 2 * FLOOR_PAD)
     // Áreas (semicírculo apoyado en la línea de gol) con su punto de penalti.
     t.fillStyle(C.area, 0.9)
     t.beginPath().arc(0, H / 2, AREA_R, -Math.PI / 2, Math.PI / 2).closePath().fillPath()
@@ -213,6 +284,7 @@ export function createPitchRenderer(
     t.strokeCircle(W / 2, H / 2, CENTER_R)
     t.fillCircle(W / 2, H / 2, 5)
     t.strokeRect(0, 0, W, H)
+    if (ballImg) return // las porterías son imágenes
     // Porterías, por detrás de la línea de gol, con red.
     for (const x0 of [-GOAL_DEPTH, W]) {
       t.fillStyle(C.goalBack).fillRect(x0, GOAL_T, GOAL_DEPTH, GOAL_W)
@@ -250,7 +322,7 @@ export function createPitchRenderer(
     t.fillStyle(C.star).fillPoints(pts, true)
   }
 
-  function drawPlayer(team: Team, p: Player, at: Placed, now: number, hasBall: boolean, aim: Vec | null) {
+  function drawPlayer(team: Team, p: Player, at: Placed, now: number, hasBall: boolean, aim: Vec | null, aimDir: Vec | null = null) {
     const fill = team === 'mine' ? C.mine : C.rival
     const dark = team === 'mine' ? C.mineDark : C.rivalDark
     const t = ground!
@@ -295,7 +367,7 @@ export function createPitchRenderer(
     }
     // Flecha de chute (solo la mía): hacia donde encaro, más larga cuanto más cargo.
     if (team === 'mine' && p.charging) {
-      const dir = shotDir(p, aim)
+      const dir = shotDir(p, aim, aimDir)
       const arrow = shotArrow(at, worldDirToScreen(dir.x, dir.y, mySide), p.charge)
       if (arrow) {
         const hot = Math.max(0, Math.min(1, p.charge))
@@ -326,6 +398,7 @@ export function createPitchRenderer(
     const t = ballG!
     t.clear().setDepth(b.depth)
     t.fillStyle(C.shadow, 0.3).fillEllipse(b.x + 3, b.y + 5, BALL_R * 2.2, BALL_R * 1.5)
+    if (ballImg) return rollBall(b)
     t.fillStyle(C.ball).fillCircle(b.x, b.y, BALL_R)
     t.fillStyle(C.ballMark).fillCircle(b.x, b.y, BALL_R * 0.35)
     t.lineStyle(1.5, C.ballMark, 0.8).strokeCircle(b.x, b.y, BALL_R)
@@ -372,11 +445,51 @@ export function createPitchRenderer(
     goalText.setAlpha(age > GOAL_TEXT_MS - GOAL_FADE_MS ? (GOAL_TEXT_MS - age) / GOAL_FADE_MS : 1)
   }
 
+  /** Lo que ocupa en pantalla quien está de pie en `at`. */
+  const bodyBox = (at: Vec) => ({ x0: at.x - RING_RX, y0: at.y - AVATAR_H, x1: at.x + RING_RX, y1: at.y + RING_RY })
+
+  function feel(v: FsView, now: number) {
+    for (const e of matchEvents(seen, v)) {
+      const fx = JUICE[e.kind]
+      const color = e.kind === 'post' ? C.line : e.by === mySide ? C.mine : C.rival
+      juice.add({ ...fx, burst: { ...worldToScreen(e.at, mySide), color, count: fx.particles } }, now)
+    }
+    seen = v
+  }
+
+  function drawSparks(now: number) {
+    sparks!.clear()
+    for (const p of juice.particles(now)) sparks!.fillStyle(p.color, p.alpha).fillCircle(p.x, p.y, p.r)
+  }
+
   function paint(v: FsView) {
-    if (!ground) return
+    if (!ground || !scene) return
     const now = performance.now()
+    drawnAt = now
     const w = v.world
+    feel(v, now)
+    // Micropausa: se queda el fotograma anterior (la partida sigue por debajo).
+    if (juice.frozen(now)) {
+      view.nudge(scene, juice.offset(now))
+      drawSparks(now)
+      drawGoalText(v, now)
+      return
+    }
     const l = sceneLayout(v, mySide)
+    // La cámara mira hacia la portería que ataco, o hacia la mía si el balón lo lleva el rival.
+    const toward = w.owner === rival ? myGoal : rivalGoal
+    const me = l.players.mine
+    const cam = view.follow(scene, {
+      me,
+      ball: l.ball,
+      toward: { x: toward.x, y: SCREEN_H / 2 },
+      goal: rivalGoal,
+      bodies: [bodyBox(me), { x0: l.ball.x - BALL_R, y0: l.ball.y - BALL_R, x1: l.ball.x + BALL_R, y1: l.ball.y + BALL_R }],
+      others: [bodyBox(l.players.rival), bodyBox(l.keepers.mine), bodyBox(l.keepers.rival)],
+    })
+    view.nudge(scene, juice.offset(now))
+    // El rótulo del gol, siempre en lo que se está viendo.
+    goalText?.setPosition(MX + cam.x, MT + cam.y - 60)
     ground.clear()
     overlay!.clear()
     drawFootRing(ground, l.keepers.mine, C.mine)
@@ -384,26 +497,27 @@ export function createPitchRenderer(
     placeBody('kMine', l.keepers.mine, now)
     placeBody('kRival', l.keepers.rival, now)
     drawPlayer('rival', w.players[rival], l.players.rival, now, w.owner === rival, null)
-    drawPlayer('mine', w.players[mySide], l.players.mine, now, w.owner === mySide, v.aim)
+    drawPlayer('mine', w.players[mySide], l.players.mine, now, w.owner === mySide, v.aim, v.aimDir)
     drawCooldown(w.players[mySide], l.players.mine)
     drawTrail(v, l.ball)
     drawBall(l.ball)
+    drawSparks(now)
     drawGoalText(v, now)
   }
 
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent,
-    width: SCREEN_W + 2 * MX,
-    height: SCREEN_H + MT + PITCH_MARGIN.bottom,
-    backgroundColor: '#14532d',
+    ...view.config(),
+    backgroundColor: '#1d6fa5',
     banner: false,
     audio: { noAudio: true },
     // La entrada la lee el InputSource de la partida, no Phaser.
     input: { keyboard: false, mouse: false, touch: false, gamepad: false },
-    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+    scale: { mode: Phaser.Scale.NONE },
     scene: {
       create(this: PhaserNS.Scene) {
+        scene = this
         const layer = (depth: number) => this.add.graphics().setPosition(MX, MT).setDepth(depth)
         pitchG = layer(0)
         ground = layer(50)
@@ -422,6 +536,7 @@ export function createPitchRenderer(
         marks.rival = layer(0)
         ballG = layer(0)
         overlay = layer(5000)
+        sparks = layer(5500)
         goalText = this.add
           .text(MX + SCREEN_W / 2, MT + SCREEN_H * 0.4, '¡GOL!', {
             fontFamily: '"Casa Rótulo", sans-serif',
@@ -435,8 +550,20 @@ export function createPitchRenderer(
           .setVisible(false)
         if (pending) paint(pending)
         onReady?.()
+        void useArt()
+      },
+      // Sin fotogramas nuevos (partido acabado), la sacudida y las partículas terminan solas.
+      update() {
+        const now = performance.now()
+        if (!scene || now - drawnAt < STALE_MS) return
+        view.nudge(scene, juice.offset(now))
+        drawSparks(now)
       },
     },
+  })
+
+  view.watch(game, () => {
+    if (pending) paint(pending)
   })
 
   return {
@@ -444,9 +571,14 @@ export function createPitchRenderer(
       pending = v
       paint(v)
     },
+    camera: view.camera,
     destroy() {
-      pitchG = ground = ballG = overlay = null
+      view.destroy()
+      scene = null
+      pitchG = ground = ballG = overlay = sparks = null
+      seen = null
       goalText = null
+      ballImg = null
       ballTrail.length = 0
       pending = null
       game.destroy(true)

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FRAMES } from '../../../src/games/court/anim'
+import { PARTICLE_R } from '../../../src/games/court/juice'
 import type { Avatar } from '../../../src/core/types'
 import { FIELD_H, FIELD_W, PLAYER_R, keeperY } from '../../../src/games/futsal/config'
 import type { FsView } from '../../../src/games/futsal/controller'
@@ -16,7 +17,7 @@ import {
   GOAL_TEXT_MS,
   TRAIL_MAX,
 } from '../../../src/games/futsal/render'
-import { SCREEN_H, SCREEN_W, worldToScreen } from '../../../src/games/futsal/screen'
+import { SCREEN_W, worldToScreen } from '../../../src/games/futsal/screen'
 import type { Side } from '../../../src/games/futsal/types'
 
 const view = (side: Side, f: (w: FsView['world']) => void = () => {}): FsView => {
@@ -126,6 +127,7 @@ function fakePhaser() {
   const log: Call[] = []
   let config: { width: number; height: number; scene: { create(this: unknown): void } } | null = null
   const destroy = vi.fn()
+  const resize = vi.fn()
   const scene = {
     add: {
       graphics: () => {
@@ -163,14 +165,14 @@ function fakePhaser() {
       },
     },
     textures: { addCanvas: (key: string) => { textures.push(key) } },
-    cameras: { main: { setScroll: vi.fn() } },
+    cameras: { main: { setZoom: vi.fn(), centerOn: vi.fn() } },
   }
   const Phaser = {
     AUTO: 0,
     Scale: { FIT: 1, CENTER_BOTH: 1 },
-    Game: vi.fn(function (this: unknown, c: typeof config) { config = c; return { destroy } }),
+    Game: vi.fn(function (this: unknown, c: typeof config) { config = c; return { destroy, scale: { resize } } }),
   }
-  return { Phaser, textures, images, texts, graphics: () => graphicsCount, log, scene, destroy, create: () => config!.scene.create.call(scene), config: () => config! }
+  return { Phaser, textures, images, resize, centerOn: scene.cameras.main.centerOn, texts, graphics: () => graphicsCount, log, scene, destroy, create: () => config!.scene.create.call(scene), config: () => config! }
 }
 
 describe('createPitchRenderer con Phaser simulado', () => {
@@ -179,12 +181,31 @@ describe('createPitchRenderer con Phaser simulado', () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
-  it('el lienzo es horizontal: el campo de 1000 × 600 más el margen', () => {
+  it('el lienzo mide lo que su contenedor y se redimensiona con él (800 × 500 si aún no mide)', () => {
+    let notify = () => {}
+    const disconnect = vi.fn()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { notify = cb }
+      observe() {}
+      disconnect = disconnect
+    })
+    const unsized = fakePhaser()
+    createPitchRenderer(unsized.Phaser as never, document.createElement('div'), 'host')
+    expect([unsized.config().width, unsized.config().height]).toEqual([800, 500])
+
+    const parent = document.createElement('div')
+    let size = { w: 390, h: 664 }
+    Object.defineProperty(parent, 'clientWidth', { get: () => size.w })
+    Object.defineProperty(parent, 'clientHeight', { get: () => size.h })
     const f = fakePhaser()
-    createPitchRenderer(f.Phaser as never, document.createElement('div'), 'host')
-    expect(f.config().width).toBe(SCREEN_W + 2 * PITCH_MARGIN.x)
-    expect(f.config().height).toBe(SCREEN_H + PITCH_MARGIN.top + PITCH_MARGIN.bottom)
-    expect(f.config().width).toBeGreaterThan(f.config().height)
+    const renderer = createPitchRenderer(f.Phaser as never, parent, 'host')
+    expect([f.config().width, f.config().height]).toEqual([390, 664])
+    size = { w: 664, h: 390 }
+    notify()
+    expect(f.resize).toHaveBeenLastCalledWith(664, 390)
+    renderer.destroy()
+    expect(disconnect).toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
 
   it('crea las posturas de cada avatar (2 jugadores y 2 porteros) y una imagen de pie para cada uno', () => {
@@ -389,6 +410,98 @@ describe('createPitchRenderer con Phaser simulado', () => {
     expect(maxTrail).toBeLessThanOrEqual(TRAIL_MAX)
   })
 
+  it.each(['host', 'guest'] as const)('%s: la flecha sigue el apuntado táctil hasta 35°', (side) => {
+    const f = fakePhaser()
+    const r = createPitchRenderer(f.Phaser as never, document.createElement('div'), side, undefined, { mine: null, rival: null })
+    f.create()
+    const base = view(side, (w) => {
+      w.players[side] = { ...w.players[side], x: 300, y: 500, charging: true, charge: 0.6 }
+      w.owner = side
+    })
+    const angle = (v: FsView) => {
+      f.log.length = 0
+      r.draw(v)
+      const pts = fills(f)[0]![1] as { x: number; y: number }[]
+      const at = worldToScreen({ x: 300, y: 500 }, side)
+      const tip = pts.reduce((a, b) => (Math.hypot(b.x - at.x, b.y - at.y) > Math.hypot(a.x - at.x, a.y - at.y) ? b : a))
+      return (Math.atan2(tip.y - at.y, tip.x - at.x) * 180) / Math.PI
+    }
+    const straight = angle(base)
+    // Arrastre hacia abajo en pantalla: el mundo de cada lado es distinto, la flecha baja en ambos.
+    const aimDir = side === 'host' ? { x: 1, y: 0 } : { x: -1, y: 0 }
+    expect(angle({ ...base, aimDir }) - straight).toBeCloseTo(35, 4)
+  })
+
+  describe('sensación (sacudida, micropausa y partículas)', () => {
+    const setup = () => {
+      const f = fakePhaser()
+      const r = createPitchRenderer(f.Phaser as never, document.createElement('div'), 'host', undefined, { mine: null, rival: null })
+      f.create()
+      const now = vi.spyOn(performance, 'now').mockReturnValue(0)
+      return { f, r, now }
+    }
+    const center = (f: ReturnType<typeof fakePhaser>) => vi.mocked(f.centerOn).mock.calls.at(-1) as unknown as [number, number]
+    const scored: FsView = { ...view('host'), lastGoal: { n: 1, by: 'host' } }
+
+    it('un gol congela el dibujo 90 ms y sacude la cámara sin moverla de sitio', () => {
+      const { f, r, now } = setup()
+      r.draw(view('host'))
+      const cam = { ...r.camera()!.cam }
+      const at = center(f)
+      now.mockReturnValue(100)
+      r.draw(scored)
+      const player = () => ({ ...f.images.find((i) => i.id === 'fs-avatar-mine')! })
+      const frozen = player()
+      now.mockReturnValue(130)
+      r.draw({ ...scored, world: { ...scored.world, players: { ...scored.world.players, host: { ...scored.world.players.host, y: 600 } } } })
+      expect(player()).toEqual(frozen)
+      expect(center(f)).not.toEqual(at)
+      // La cámara que usa el apuntado no se sacude.
+      expect(r.camera()!.cam).toEqual(cam)
+      now.mockReturnValue(1000)
+      r.draw(scored)
+      expect(center(f)[0]).toBeCloseTo(r.camera()!.cam.x + PITCH_MARGIN.x, 6)
+      expect(center(f)[1]).toBeCloseTo(r.camera()!.cam.y + PITCH_MARGIN.top, 6)
+    })
+
+    it('si dejan de llegar fotogramas (gol de oro), la sacudida y las partículas terminan solas', () => {
+      const { f, r, now } = setup()
+      r.draw(view('host'))
+      now.mockReturnValue(100)
+      r.draw(scored)
+      const update = (f.config().scene as unknown as { update(): void }).update
+      now.mockReturnValue(1000)
+      f.log.length = 0
+      update()
+      expect(center(f)[0]).toBeCloseTo(r.camera()!.cam.x + PITCH_MARGIN.x, 6)
+      expect(f.log.map((c) => c[0])).toEqual(['clear'])
+    })
+
+    it('un gol suelta partículas, como mucho 24', () => {
+      const { f, r, now } = setup()
+      r.draw(view('host'))
+      now.mockReturnValue(100)
+      f.log.length = 0
+      r.draw(scored)
+      const dots = () => f.log.filter((c) => c[0] === 'fillCircle' && c[3] === PARTICLE_R).length
+      expect(dots()).toBeGreaterThan(0)
+      expect(dots()).toBeLessThanOrEqual(24)
+    })
+
+    it('con movimiento reducido no hay nada de eso', () => {
+      vi.stubGlobal('matchMedia', () => ({ matches: true }))
+      const { f, r, now } = setup()
+      r.draw(view('host'))
+      const at = center(f)
+      now.mockReturnValue(100)
+      f.log.length = 0
+      r.draw(scored)
+      expect(center(f)[0]).toBeCloseTo(at[0], 6)
+      expect(f.log.filter((c) => c[0] === 'fillCircle' && c[3] === PARTICLE_R)).toHaveLength(0)
+      vi.unstubAllGlobals()
+    })
+  })
+
   it('destroy() destruye el juego', () => {
     const f = fakePhaser()
     const r = createPitchRenderer(f.Phaser as never, document.createElement('div'), 'host')
@@ -400,4 +513,21 @@ describe('createPitchRenderer con Phaser simulado', () => {
 
 it('FIELD_H > FIELD_W (el mundo sigue siendo vertical)', () => {
   expect(FIELD_H).toBeGreaterThan(FIELD_W)
+})
+
+describe('cámara según quién lleva el balón', () => {
+  it('mira hacia la portería rival con el balón suelto o mío, y hacia la mía si lo lleva el rival', () => {
+    const centerX = (owner: Side | null) => {
+      const f = fakePhaser()
+      const r = createPitchRenderer(f.Phaser as never, document.createElement('div'), 'host', undefined, undefined, () => ({
+        insets: { top: 0, right: 0, bottom: 0, left: 0 },
+        minSpan: 520,
+      }))
+      f.create()
+      r.draw(view('host', (w) => { w.players.host = { ...w.players.host, x: FIELD_W / 2, y: FIELD_H / 2 }; w.ball = { x: FIELD_W / 2, y: FIELD_H / 2, vx: 0, vy: 0 }; w.owner = owner }))
+      return f.centerOn.mock.calls.at(-1)![0] as number
+    }
+    expect(centerX(null) - centerX('guest')).toBeCloseTo(180, 0)
+    expect(centerX('host')).toBeCloseTo(centerX(null), 0)
+  })
 })

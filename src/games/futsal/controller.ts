@@ -48,6 +48,8 @@ export type FsView = {
   lastGoal?: { n: number; by: Side } | null
   /** Mi apuntado con el ratón (punto del mundo); null sin ratón. Solo para la flecha de chute. */
   aim: Vec | null
+  /** Dirección (mundo) fijada arrastrando el botón de chutar; null o ausente sin arrastre. */
+  aimDir?: Vec | null
 }
 
 export type Clock = { now(): number; every(ms: number, fn: () => void): () => void }
@@ -135,14 +137,14 @@ export function startFutsal(
   session: MatchSession,
   onFrame: (v: FsView) => void,
   clock: Clock = defaultClock,
-  opts?: { world?: World },
+  opts?: { world?: World; touchAim?: () => Vec | null },
 ): { ready(): void; stop(): void } {
   const isHost = session.isHost
   const me: Side = isHost ? 'host' : 'guest'
   const rival = other(me)
   const net = session.net
   const transport = (): FsView['transport'] => net.transport?.() ?? 'p2p'
-  const readInput = createInputReader(session.input, me)
+  const readInput = createInputReader(session.input, me, opts?.touchAim)
 
   let stopped = false
   let finished = false
@@ -206,6 +208,7 @@ export function startFutsal(
   let running = false
   /** Último apuntado leído (mundo); la flecha de chute lo usa. */
   let lastAim: Vec | null = null
+  let lastAimDir: Vec | null = null
 
   // ---- latencia ----
   let rtt: number | null = null
@@ -617,6 +620,7 @@ export function startFutsal(
       } else acc = Math.max(0, acc - n * TICK_MS)
       const input = readInput()
       lastAim = input.aim
+      lastAimDir = input.aimDir ?? null
       for (let i = 0; i < n && !role.ended(); i++) stepOnce(input)
       role.afterSteps()
       if (!role.ended() && ++frames % SEND_EVERY[transport()] === 0) {
@@ -637,7 +641,7 @@ export function startFutsal(
       }
       seenScore = { ...shown.score }
     }
-    onFrame({ aim: lastAim, world: shown, lastGoal, mySide: me, waiting: waiting(), transport: transport(), rttMs: rtt === null ? null : Math.round(rtt) })
+    onFrame({ aim: lastAim, aimDir: lastAimDir, world: shown, lastGoal, mySide: me, waiting: waiting(), transport: transport(), rttMs: rtt === null ? null : Math.round(rtt) })
     role.afterFrame()
   })
   cancels.push(cancelTick)

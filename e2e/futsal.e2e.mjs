@@ -208,7 +208,7 @@ const transportOf = (page) => page.evaluate(() => document.querySelector('.fs-ro
 const worldOf = (page) =>
   page.evaluate(() => {
     const w = window.__fsView?.world
-    return w ? { ball: w.ball, owner: w.owner, host: { x: w.players.host.x, y: w.players.host.y, fx: w.players.host.fx, fy: w.players.host.fy }, guest: w.players.guest, keeperGuest: w.keepers.guest, pauseMs: w.pauseMs, score: w.score, golden: w.golden } : null
+    return w ? { ball: w.ball, owner: w.owner, host: { x: w.players.host.x, y: w.players.host.y, fx: w.players.host.fx, fy: w.players.host.fy, stealCd: w.players.host.stealCd }, guest: w.players.guest, keeperGuest: w.keepers.guest, pauseMs: w.pauseMs, score: w.score, golden: w.golden } : null
   })
 
 /** Mantiene pulsadas exactamente las teclas de `want`. */
@@ -241,7 +241,12 @@ function dirKeys(dx, dy, dead = 12) {
 }
 
 const LANE_Y = 420 // y a la que Ana llega antes de subir por su columna
-const SHOOT_Y = 150 // y a la que se para a cargar el chute (con el giro, el tiro cae junto al poste lejano)
+// y a la que empieza a frenar para cargar. El tiro sale a 45°, así que cruza la línea de gol en x ≈ col + y al
+// chutar (unas 15 u menos que SHOOT_Y): ~374 con el palo en 390, a unas 60 u del portero. Más cerca de la
+// portería el tiro pasaba a 2 u de él y marcar dependía de la suerte.
+const SHOOT_Y = 237
+/** Alcance del robo entre jugadores (2·PLAYER_R + STEAL_REACH = 74 u en config.ts), con algo de margen. */
+const STEAL_DIST = 70
 const CHARGE_HOLD_MS = 1000 // carga máxima
 const TURN_MS = 130 // giro de 45° con Espacio aún pulsado
 
@@ -256,6 +261,7 @@ async function hostPlays(a, maxMs, onShot) {
   let chargeStart = 0
   let inLane = false
   let side = -1
+  let stealing = false
   try {
     while (Date.now() < end) {
       if ((await a.locator('.result-card').count()) > 0) return shots
@@ -273,7 +279,7 @@ async function hostPlays(a, maxMs, onShot) {
         // y = SHOOT_Y y, quieta mirando arriba, carga el chute; al soltar gira 45° hacia la portería
         // (pulsando también A/D, con Espacio aún pulsado) y suelta: tiro diagonal con el portero
         // fuera de sitio. Con el teclado solo hay 8 direcciones, de ahí los 45°.
-        const col = side < 0 ? 225 : 375
+        const col = side < 0 ? 152 : 448
         if (!inLane && Math.abs(me.x - col) < 12 && me.y <= LANE_Y + 10) inLane = true
         let want
         if (!inLane) {
@@ -302,7 +308,12 @@ async function hostPlays(a, maxMs, onShot) {
       } else {
         chargeStart = 0
         inLane = false
-        await keys.set(dirKeys(w.ball.x - me.x, w.ball.y - me.y))
+        const want = dirKeys(w.ball.x - me.x, w.ball.y - me.y)
+        // Con el balón en los pies de la rival no basta con correr hacia él: hay que robarlo (Shift).
+        // Cuenta la pulsación, no mantenerlo: si ya estaba pulsado, en esta vuelta se suelta.
+        stealing = !stealing && w.owner === 'guest' && me.stealCd <= 0 && Math.hypot(w.guest.x - me.x, w.guest.y - me.y) < STEAL_DIST
+        if (stealing) want.add('ShiftLeft')
+        await keys.set(want)
       }
       await sleep(40)
     }

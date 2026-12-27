@@ -34,7 +34,7 @@ import {
 } from './physics'
 import { parseMsg, stWire, type BcMsg, type StMsg, type WirePlayer } from './protocol'
 import { createGuestRole, createHostRole, type Role, type RoleContext } from './roles'
-import { BLOCK_REACH, BLOCK_WINDOW_MS, advanceShot, blockShot } from './shot'
+import { BLOCK_REACH, advanceShot, blockShot, blockWindow } from './shot'
 
 export { createInputReader }
 
@@ -75,7 +75,7 @@ const SNAP_ERR = 320
 const TOUCH_TOL = 40
 /** Puntos del recorrido del balón que se guardan para juzgar un grab (40 ticks ≈ 670 ms). */
 const PATH_MAX = 40
-/** Margen (jitter) para aceptar un tapón a un tiro ya soltado: vale hasta BLOCK_WINDOW_MS + latencia + este margen. */
+/** Margen (jitter) para aceptar un tapón a un tiro ya soltado: vale hasta `blockWindow` + latencia + este margen. */
 const BLOCK_GRACE_MS = 100
 /** El taponador no tapona en local un tiro al que le quede menos de latencia + este margen: entraría antes de que llegue el aviso. */
 const BLOCK_LAND_MARGIN_MS = 50
@@ -196,6 +196,8 @@ export function startBasketball(
   let lastStealDecided = -1
   /** Último crossover propio (instantes de mi reloj), para decidir un robo con la latencia. */
   let dribble: { from: number; to: number } | null = null
+  /** Última finta propia (hasta cuándo duró, en mi reloj): quien salte a ella queda descolocado. */
+  let fakedAt: number | null = null
   /**
    * Recorrido reciente de mi balón suelto siendo su dueño (instantes de mi reloj). Un grab llega
    * una latencia tarde: se juzga con dónde estuvo el balón, no solo con dónde está.
@@ -554,6 +556,7 @@ export function startBasketball(
     const mp = world.players[me]
     const was = prev.players[me]
     if (mp.state === 'dribble') dribble = was.state === 'dribble' && dribble ? { ...dribble, to: now } : { from: now, to: now }
+    if (mp.state === 'fake') fakedAt = now
     let touched = false
     if (world.shot && world.shot.by === me && prev.shot?.n !== world.shot.n) {
       // Acabo de soltar: el tiro (decidido ya) sale en el acto.
@@ -661,7 +664,9 @@ export function startBasketball(
    * Tapón del rival a mi tiro (`n`) o a mi carga (`n = -1`): decido yo, el tirador. Vale si
    * llega mientras cargo, o con el tiro aún en el aire hasta BLOCK_WINDOW_MS + latencia +
    * BLOCK_GRACE_MS tras soltar (todo lo que el taponador pudo ver dentro de su ventana, más lo
-   * que tarda el aviso), con el rival a su alcance. Así un tapón visto no se deshace («tapones
+   * que tarda el aviso; la ventana depende del tipo de tiro), con el rival a su alcance. Un tapón a
+   * la carga que en realidad era una finta descoloca al que salta, salvo que ya esté cargando otra
+   * vez: con la carga en marcha manda la carga. Así un tapón visto no se deshace («tapones
    * fantasma»); una canasta ya sumada no se anula (el tiro ya no existe o el hseq cambió). Uno de
    * otra posesión (hseq distinto) se ignora; si no vale, reafirmo.
    */
@@ -671,12 +676,18 @@ export function startBasketball(
     const lat = latencyMs()
     const sh = world.shot
     const mp = world.players[me]
-    const fresh = sh !== null && sh.by === me && myShot?.n === sh.n && now - myShot.at <= BLOCK_WINDOW_MS + lat + BLOCK_GRACE_MS
+    const blockFor = sh ? blockWindow(sh) : -1
+    const fresh = sh !== null && sh.by === me && blockFor >= 0 && myShot?.n === sh.n && now - myShot.at <= blockFor + lat + BLOCK_GRACE_MS
     const charging = world.owner === me && !sh && mp.state === 'shooting'
     const target = msg.n === -1 ? charging || fresh : fresh && sh.n === msg.n
     const from = sh ? sh.from : mp
     const reach = dist(world.players[rival], from) < BLOCK_REACH + TOUCH_TOL + (lat / 1000) * PLAYER_SPEED
-    if (target && reach) {
+    // El taponador vio mi estado con una latencia de retraso y su aviso tarda otra: ¿saltó a mi finta?
+    if (msg.n === -1 && !sh && !charging && reach && fakedAt !== null && fakedAt >= now - 2 * lat - 2 * TICK_MS) {
+      stunRival(now)
+      hseq += 1
+      sendSt()
+    } else if (target && reach) {
       const shownBefore = visualBall(now)
       world = blockShot(world, rival)
       handOff(false)
@@ -687,7 +698,13 @@ export function startBasketball(
     }
   }
 
-  /** Robo del rival: decido yo (la víctima). Contra mi crossover, falla y queda descolocado. */
+  /** El rival queda descolocado (saltó a mi crossover o a mi finta). */
+  function stunRival(now: number) {
+    stunOut = { n: ++stunN, at: now }
+    send({ t: 'stun', n: stunN })
+  }
+
+  /** Robo del rival: decido yo (la víctima). Contra mi crossover o mi finta, falla y queda descolocado. */
   function onSteal(n: number) {
     if (n <= lastStealDecided || own !== me || world.owner !== me || world.shot || world.over) return
     const now = clock.now()
@@ -695,12 +712,13 @@ export function startBasketball(
     const mp = world.players[me]
     const tol = 2 * PLAYER_R + STEAL_REACH + TOUCH_TOL + (lat / 1000) * PLAYER_SPEED
     if (dist(world.players[rival], mp) >= tol) return
-    const dribbling = mp.state === 'dribble' || (dribble !== null && dribble.to >= now - lat - 2 * TICK_MS)
+    const recent = (at: number | null) => at !== null && at >= now - lat - 2 * TICK_MS
+    // Una finta reciente ya no cuenta con otra carga en marcha.
+    const justFaked = mp.state !== 'shooting' && recent(fakedAt)
+    const beaten = mp.state === 'dribble' || mp.state === 'fake' || recent(dribble?.to ?? null) || justFaked
     lastStealDecided = n
-    if (dribbling) {
-      stunOut = { n: ++stunN, at: now }
-      send({ t: 'stun', n: stunN })
-    } else {
+    if (beaten) stunRival(now)
+    else {
       const shownBefore = visualBall(now)
       giveBall(true)
       carryCorrection(shownBefore, visualBall(now))
@@ -726,7 +744,7 @@ export function startBasketball(
     if (dist(mp, r) >= BLOCK_REACH) return false
     const sh = world.shot
     // Misma regla que el tapón local en `step` (blockMarginMs).
-    if (sh) return sh.by === rival && sh.t <= BLOCK_WINDOW_MS && sh.t + latencyMs() + BLOCK_LAND_MARGIN_MS <= sh.T
+    if (sh) return sh.by === rival && sh.t <= blockWindow(sh) && sh.t + latencyMs() + BLOCK_LAND_MARGIN_MS <= sh.T
     return world.owner === rival && r.state === 'shooting'
   }
 

@@ -60,3 +60,26 @@ export function raceLaps(): number {
 
 /** Paso (u) de la traza de progreso con la que se calculan las diferencias en segundos. */
 export const TRACE_STEP = 50
+
+// Turbo por derrape: con el freno de mano, deslizando y deprisa, se acumula carga; al soltarlo, turbo.
+export const DRIFT_MIN_SLIP = (12 * Math.PI) / 180 // ángulo entre la velocidad y el morro (rad)
+export const DRIFT_MIN_SPEED = 220 // u/s
+export const DRIFT_FILL_S = 1.0 // s de derrape para llenar la carga (0..1)
+export const BOOST_MIN_CHARGE = 0.35
+export const BOOST_MIN_S = 0.5 // turbo con la carga mínima…
+export const BOOST_MAX_S = 1.1 // …y con la carga llena
+export const BOOST_ACCEL = 260 // u/s² de más
+export const BOOST_SPEED_FACTOR = 1.15 // velocidad máxima sobre la pista
+export const BOOST_FADE_S = 0.25 // al final, el tope baja poco a poco (sin frenazo)
+/** Golpe (u/s de velocidad que se pierde contra el muro o el rival) que cuenta como choque; un roce no. */
+export const CRASH_MIN_SPEED = 60
+
+// Rebufo: detrás del rival, en su estela.
+export const DRAFT_MIN_DIST = 40
+export const DRAFT_MAX_DIST = 190
+export const DRAFT_CONE = (14 * Math.PI) / 180
+export const DRAFT_MIN_SPEED = 300 // los dos
+export const DRAFT_HOLD_S = 0.4 // hay que aguantar detrás
+export const DRAFT_SPEED_FACTOR = 1.06
+export const DRAFT_ACCEL = 90 // u/s² de más
+export const DRAFT_FADE_S = 0.3 // al salir de la estela

@@ -12,13 +12,12 @@
       .dev-help a[aria-current] { color: #fff; font-weight: 700; }
       .dev-boards { display: flex; flex-wrap: wrap; gap: 24px; }
       .dev-boards section { flex: 1 1 320px; min-width: 0; }
+      .dev-boards section > div { height: 400px; }
       h2 { font-size: 1rem; margin: 8px 0; }
       .dev-boards + h2 { margin-top: 24px; }
       body.dev-match { padding: 0; background: var(--panel); font-family: var(--font, system-ui, sans-serif); }
-      .dev-hidden { position: absolute; left: -10000px; top: 0; width: 400px; }
+      .dev-hidden { position: absolute; left: -10000px; top: 0; width: 400px; height: 600px; }
       .dev-hidden .rc-pad { display: none !important; }
-      /* Con dos juegos a la vez, el alto no manda: cada uno a lo ancho de su columna. */
-      .dev-boards .rc-root .rc-box { width: 100%; }
       #log { font-family: ui-monospace, monospace; font-size: 0.85rem; }
     </style>
   </head>

@@ -10,16 +10,12 @@
       .dev-help { font-size: 0.85rem; margin: 0 0 8px; opacity: 0.8; }
       .dev-boards { display: flex; flex-wrap: wrap; gap: 24px; }
       .dev-boards section { flex: 1 1 320px; min-width: 0; }
-      .dev-boards .dev-court { min-height: 200px; }
+      .dev-boards .dev-court { height: 480px; }
       h2 { font-size: 1rem; margin: 8px 0; }
       .dev-boards + h2 { margin-top: 24px; }
       body.dev-match { padding: 0; background: var(--panel); font-family: var(--font, system-ui, sans-serif); }
-      .dev-hidden { position: absolute; left: -10000px; top: 0; width: 400px; }
-      /* En la app hay un solo pad. Aquí: el del campo oculto no se ve y, con dos campos, cada
-         pad va bajo el suyo. */
+      .dev-hidden { position: absolute; left: -10000px; top: 0; width: 400px; height: 600px; }
       .dev-hidden .ct-touchpad { display: none !important; }
-      .dev-boards .ct-touchpad { position: relative; inset: auto; height: 240px; }
-      .dev-boards .ct-touchpad .ct-stick { width: 50%; height: 100%; }
       #log { font-family: ui-monospace, monospace; font-size: 0.85rem; }
     </style>
   </head>

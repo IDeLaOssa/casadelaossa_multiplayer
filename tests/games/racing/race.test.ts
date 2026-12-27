@@ -239,3 +239,13 @@ describe('formatGap y raceStats', () => {
     ])
   })
 })
+
+describe('traza sin copias', () => {
+  it('crecer la traza no la copia (en el entrenamiento no hay límite de vueltas)', () => {
+    const t = ring()
+    const p = drive(t, newProgress(t, newCar(t, 0)), -100, t.length, Infinity)
+    const later = drive(t, p, t.length, 2 * t.length, Infinity, 100_000)
+    expect(later.trace.length).toBeGreaterThan(t.length / TRACE_STEP)
+    expect(later.trace).toBe(p.trace)
+  })
+})

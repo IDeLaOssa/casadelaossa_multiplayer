@@ -10,6 +10,8 @@
  * (`localStorage['ah-win-goals']`), el transporte en uso se lee en
  * `.ah-root[data-transport]` y `localStorage['net-force-relay']` desactiva WebRTC.
  * Capturas en e2e/shots/ (fuera de git), escritorio 1280×800 a deviceScaleFactor 2.
+ * A ese tamaño la mesa se dibuja en horizontal (girada, con la portería propia a la
+ * izquierda): `toScreen` y `puckOf` deshacen el giro, y siguen valiendo en vertical.
  */
 import { execSync, spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
@@ -198,7 +200,9 @@ const canvasRect = (page) =>
 function toScreen(rect, side, p) {
   const x = side === 'guest' ? TABLE_W - p.x : p.x
   const y = side === 'guest' ? TABLE_H - p.y : p.y
-  return { x: rect.left + (x / TABLE_W) * rect.width, y: rect.top + (y / TABLE_H) * rect.height }
+  // En horizontal, además, 90°: la portería de abajo queda a la izquierda.
+  const v = rect.width > rect.height ? { x: (TABLE_H - y) / TABLE_H, y: x / TABLE_W } : { x: x / TABLE_W, y: y / TABLE_H }
+  return { x: rect.left + v.x * rect.width, y: rect.top + v.y * rect.height }
 }
 
 /** Lleva el puntero de la página al punto del mundo `p`. */
@@ -209,8 +213,8 @@ async function aim(page, side, p, steps = 1) {
 
 /**
  * Posición del disco en el mundo vista en la mesa del anfitrión (sin girar):
- * centro de los píxeles casi negros y grises del disco, leídos de una captura
- * del lienzo. null si no se ve.
+ * centro de los píxeles grises oscuros del disco (el dibujo o la versión sencilla), leídos de una
+ * captura del lienzo. null si no se ve.
  */
 async function puckOf(host) {
   const rect = await canvasRect(host)
@@ -226,18 +230,26 @@ async function puckOf(host) {
     ctx.drawImage(img, 0, 0)
     const { data } = ctx.getImageData(0, 0, cv.width, cv.height)
     // Fuera de las bandas (16 u de las 900 de alto, con margen): ahí están las bocas negras de las porterías.
-    const y0 = Math.ceil(cv.height * (20 / 900))
-    const y1 = Math.floor(cv.height * (880 / 900))
+    // Las porterías están en los extremos del lado largo.
+    const land = cv.width > cv.height
+    const long = land ? cv.width : cv.height
+    const from = Math.ceil(long * (20 / 900))
+    const to = Math.floor(long * (880 / 900))
+    // Gris oscuro tirando a azul (la banda es verde), con otros iguales a 6 u por los cuatro lados: así no
+    // cuentan los contornos finos de los mazos.
+    const dark = (x, y) => {
+      const i = (y * cv.width + x) * 4
+      const [r, g, b] = [data[i], data[i + 1], data[i + 2]]
+      return Math.max(r, g, b) < 150 && Math.max(r, g, b) - Math.min(r, g, b) < 45 && b >= g
+    }
+    const d = Math.round(long * (6 / 900))
     let sx = 0
     let sy = 0
     let n = 0
-    for (let y = y0; y < y1; y += 2) {
-      for (let x = 0; x < cv.width; x += 2) {
-        const i = (y * cv.width + x) * 4
-        const r = data[i]
-        const g = data[i + 1]
-        const b = data[i + 2]
-        if (r < 45 && g < 45 && b < 45 && Math.max(r, g, b) - Math.min(r, g, b) < 10) {
+    for (let y = land ? 0 : from; y < (land ? cv.height : to); y += 2) {
+      for (let x = land ? from : 0; x < (land ? to : cv.width); x += 2) {
+        if (y < d || y >= cv.height - d) continue
+        if (dark(x, y) && dark(x - d, y) && dark(x + d, y) && dark(x, y - d) && dark(x, y + d)) {
           sx += x
           sy += y
           n++
@@ -246,7 +258,9 @@ async function puckOf(host) {
     }
     return n < 15 ? null : { fx: sx / n / cv.width, fy: sy / n / cv.height }
   }, png.toString('base64'))
-  return c && { x: c.fx * TABLE_W, y: c.fy * TABLE_H }
+  if (!c) return null
+  // En horizontal se deshace el giro de la mesa del anfitrión.
+  return rect.width > rect.height ? { x: c.fy * TABLE_W, y: TABLE_H - c.fx * TABLE_H } : { x: c.fx * TABLE_W, y: c.fy * TABLE_H }
 }
 
 const clampHost = (p) => ({ x: Math.min(TABLE_W - 34, Math.max(34, p.x)), y: Math.min(TABLE_H - 34, Math.max(MID + 34, p.y)) })
@@ -319,6 +333,8 @@ async function hostScores(a, b, onTry) {
 /** Juega una partida a 1 gol con el transporte `want` y comprueba resultado y estado. */
 async function playToOneGoal(a, b, want, shots) {
   const id = await startMatch(a, b)
+  const orient = await a.locator('.ah-root').getAttribute('data-orient')
+  if (orient !== 'landscape') throw new Error(`a 1280×800 la mesa debería ir en horizontal (data-orient=${orient})`)
   if (want === 'p2p') {
     await Promise.all([waitTransport(a, 'p2p', 15_000), waitTransport(b, 'p2p', 15_000)])
   } else {

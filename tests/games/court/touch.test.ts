@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { InputAction, InputSource } from '../../../src/core/contracts'
-import { createTouchPad, mergeInputs } from '../../../src/games/court/touch'
+import { AIM_DRAG_MIN, AIM_HOLD_MS, createTouchPad, mergeInputs } from '../../../src/games/court/touch'
 
 function ptr(type: string, x = 0, y = 0, id = 1): PointerEvent {
   return new PointerEvent(type, { pointerId: id, clientX: x, clientY: y, bubbles: true })
@@ -253,5 +253,71 @@ describe('marca de pulsado', () => {
     btn.dispatchEvent(ptr('pointercancel', 0, 0, 2))
     expect(stick.classList.contains('ct-pressed')).toBe(false)
     expect(btn.classList.contains('ct-pressed')).toBe(false)
+  })
+})
+
+describe('apuntar arrastrando el botón principal', () => {
+  const setup = () => {
+    const pad = mk()
+    return { pad, b: q(pad.el, '.ct-btn-action1') }
+  }
+
+  it('sin arrastrar, o arrastrando 14 px o menos, no hay dirección', () => {
+    const { pad, b } = setup()
+    expect(AIM_DRAG_MIN).toBe(14)
+    expect(pad.aimDir()).toBeNull()
+    b.dispatchEvent(ptr('pointerdown', 100, 100))
+    expect(pad.aimDir()).toBeNull()
+    b.dispatchEvent(ptr('pointermove', 114, 100))
+    expect(pad.aimDir()).toBeNull()
+  })
+
+  it('más de 14 px fija la dirección unitaria y el botón sigue pulsado', () => {
+    const { pad, b } = setup()
+    b.dispatchEvent(ptr('pointerdown', 100, 100))
+    b.dispatchEvent(ptr('pointermove', 130, 60))
+    expect(pad.aimDir()!.x).toBeCloseTo(0.6, 6)
+    expect(pad.aimDir()!.y).toBeCloseTo(-0.8, 6)
+    expect(pad.get('action1')).toBe(1)
+    b.dispatchEvent(ptr('pointermove', 102, 100))
+    expect(pad.aimDir()).toBeNull()
+  })
+
+  it('al soltar la dirección aguanta lo justo para el chute y luego caduca', () => {
+    const { pad, b } = setup()
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000)
+    b.dispatchEvent(ptr('pointerdown', 100, 100))
+    b.dispatchEvent(ptr('pointermove', 100, 60))
+    b.dispatchEvent(ptr('pointerup', 100, 60))
+    expect(pad.get('action1')).toBe(0)
+    now.mockReturnValue(1000 + AIM_HOLD_MS)
+    expect(pad.aimDir()).toEqual({ x: 0, y: -1 })
+    now.mockReturnValue(1001 + AIM_HOLD_MS)
+    expect(pad.aimDir()).toBeNull()
+    now.mockRestore()
+  })
+
+  it('una pulsación nueva empieza sin dirección; otro dedo y los otros botones no apuntan', () => {
+    const { pad, b } = setup()
+    b.dispatchEvent(ptr('pointerdown', 0, 0, 1))
+    b.dispatchEvent(ptr('pointermove', 50, 0, 2))
+    expect(pad.aimDir()).toBeNull()
+    b.dispatchEvent(ptr('pointermove', 50, 0, 1))
+    b.dispatchEvent(ptr('pointerup', 50, 0, 1))
+    b.dispatchEvent(ptr('pointerdown', 0, 0, 3))
+    expect(pad.aimDir()).toBeNull()
+    b.dispatchEvent(ptr('pointerup', 0, 0, 3))
+    const d = q(pad.el, '.ct-btn-dribble')
+    d.dispatchEvent(ptr('pointerdown', 0, 0, 4))
+    d.dispatchEvent(ptr('pointermove', 50, 0, 4))
+    expect(pad.aimDir()).toBeNull()
+  })
+
+  it('destroy olvida la dirección', () => {
+    const { pad, b } = setup()
+    b.dispatchEvent(ptr('pointerdown', 0, 0))
+    b.dispatchEvent(ptr('pointermove', 50, 0))
+    pad.destroy()
+    expect(pad.aimDir()).toBeNull()
   })
 })

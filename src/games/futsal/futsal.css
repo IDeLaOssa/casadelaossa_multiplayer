@@ -1,44 +1,45 @@
+/* A pantalla completa: el lienzo ocupa todo y el marcador, los mandos y los avisos flotan encima. */
 .fs-root {
-  /* Alto que ocupa lo que hay por encima y por debajo del campo (cabecera, marcador, pad…). */
-  --fs-reserve: 372px;
-  /* Proporción del lienzo (ancho / alto): 1068 / 672. */
-  --fs-ar: 1.5893;
-  /* El pad común (court.css) lee estos nombres. */
-  --ct-reserve: var(--fs-reserve);
-  --ct-ar: var(--fs-ar);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
+  position: relative;
   width: 100%;
+  height: 100%;
+  min-height: 200px;
+  overflow: hidden;
   color: var(--chalk, #f3ecdc);
   font-family: var(--font, system-ui, sans-serif);
 }
 
-/* Marcador «Estadio»: fondo negro, nombres en rótulo, goles en ámbar y el reloj debajo. */
+/* Marcador «Estadio» compacto, arriba y centrado, entre los bordes que dejan los botones. */
 .fs-root .fs-score {
+  position: absolute;
+  top: calc(6px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 0.75rem;
-  width: min(100%, 500px);
-  padding: 0.35rem 0.8rem;
+  gap: 0 0.4rem;
+  box-sizing: border-box;
+  /* A cada lado caben los botones de la partida (2 × 44 px y sus huecos). */
+  width: min(420px, calc(100% - 224px - 2 * env(safe-area-inset-right, 0px)));
+  padding: 2px 0.5rem;
   border-radius: 10px;
-  background: var(--board, #000);
-  border: 2px solid var(--board-line, #333);
+  background: rgba(0, 0, 0, 0.62);
+  pointer-events: none;
 }
 .fs-root .fs-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 0.85rem;
   font-family: var(--font-display, sans-serif);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--muted, #b4c4b8);
 }
 .fs-root .fs-me { color: #facc15; }
-.fs-root .fs-rival { text-align: right; color: #ef4444; }
+.fs-root .fs-rival { text-align: right; color: #f87171; }
 .fs-root .fs-middle {
   display: flex;
   flex-direction: column;
@@ -47,54 +48,45 @@
 }
 .fs-root .fs-board {
   font-family: var(--font-display, sans-serif);
-  font-size: 2rem;
+  font-size: 1.35rem;
   color: var(--amber, #ffd23f);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .fs-root .fs-clock {
   font-weight: 700;
-  font-size: 0.95rem;
+  font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.06em;
   white-space: nowrap;
 }
-.fs-root .fs-clock.fs-golden { color: var(--amber, #ffd23f); }
+.fs-root .fs-clock.fs-golden { color: var(--amber, #ffd23f); font-size: 0.65rem; }
 
-/* Indicador de conexión: transporte y latencia; ámbar y rojo cuando sube. */
+/* Indicador de conexión, pequeño bajo el marcador: ámbar y rojo cuando sube. */
 .fs-root .fs-net {
-  grid-column: 1 / -1;
-  margin: -0.3rem 0 0;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin: 1px 0 0;
   text-align: center;
-  font-size: 0.78rem;
+  white-space: nowrap;
+  font-size: 0.66rem;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
-  color: var(--muted, #b4c4b8);
+  text-shadow: 0 1px 3px #000, 0 0 2px #000;
 }
 .fs-root .fs-net[data-level='warn'] { color: #fbbf24; }
 .fs-root .fs-net[data-level='bad'] { color: #f87171; }
 
-/* El campo es horizontal (1068:672, con el margen de las porterías): usa el ancho disponible
-   sin pasar del alto que queda en la ventana. */
-.fs-root .fs-pitch {
-  position: relative;
+.fs-root .fs-pitch,
+.fs-root .fs-stage {
+  position: absolute;
+  inset: 0;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  width: min(100%, 1100px, calc((100dvh - var(--fs-reserve)) * var(--fs-ar)));
-  min-width: 160px;
 }
-.fs-root .fs-stage {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 1068 / 672;
-  border-radius: 12px;
-  overflow: hidden;
-  background: #14532d;
-  box-shadow: 0 0 0 3px var(--board-line, #333), 0 10px 30px rgba(0, 0, 0, 0.45);
-  touch-action: none;
-  user-select: none;
-}
+.fs-root .fs-stage { overflow: hidden; background: #1d6fa5; }
 .fs-root .fs-stage canvas { display: block; }
 .fs-root .fs-loading {
   position: absolute;
@@ -106,10 +98,16 @@
   text-align: center;
   color: #f3ecdc;
   font-weight: 700;
+  background: rgba(0, 0, 0, 0.35);
 }
+.fs-root .fs-net[hidden] { display: none; }
+/* Entrenando no hace falta mi nombre: «Entrenamiento» se tiene que leer entero. */
+.fs-root .fs-score.is-practice { display: flex; align-items: center; justify-content: space-around; gap: 0.6rem; }
+.fs-root .is-practice .fs-me { display: none; }
+.fs-root .is-practice .fs-name { flex: none; font-size: 0.66rem; letter-spacing: 0; }
 .fs-root .fs-wait {
   position: absolute;
-  top: 50%;
+  top: 40%;
   left: 50%;
   transform: translate(-50%, -50%);
   white-space: nowrap;
@@ -122,81 +120,43 @@
 }
 .fs-root .fs-wait[hidden] { display: none; }
 
-/* Pad táctil: estilos base en court/court.css (--ct-reserve y --ct-ar se definen en .fs-root). */
-
-/* Texto de los controles bajo el campo. */
+/* Rótulo de los controles: translúcido, solo al empezar. */
 .fs-root .fs-help {
+  position: absolute;
+  left: 50%;
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 2;
+  width: max-content;
+  max-width: calc(100% - 24px);
   margin: 0;
-  max-width: 100%;
-  font-size: 0.8rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.6);
+  font-size: 0.78rem;
   line-height: 1.3;
   text-align: center;
-  color: var(--muted, #b4c4b8);
+  pointer-events: none;
 }
+.fs-root .fs-help[hidden] { display: none; }
 .fs-root .fs-help-touch { display: none; }
 
-@media (max-width: 640px) {
-  .fs-root .fs-board { font-size: 1.6rem; }
-}
-
 @media (pointer: coarse) {
-  /* Vertical: cabecera de la app, de la partida y marcador; el campo va a todo lo ancho. */
-  .fs-root { --fs-reserve: 272px; gap: 0.35rem; }
-  .fs-root .fs-help { font-size: 0.75rem; }
+  /* Por encima de los botones. */
+  .fs-root .fs-help { bottom: calc(184px + env(safe-area-inset-bottom, 0px)); }
   .fs-root .fs-help-keys { display: none; }
   .fs-root .fs-help-touch { display: inline; }
-  .fs-root .fs-score { width: 100%; padding: 0.1rem 0.6rem 0.15rem; gap: 0 0.5rem; }
-  .fs-root .fs-name { line-height: 1.2; }
-  .fs-root .fs-middle { flex-direction: row; align-items: baseline; gap: 0.5rem; }
-  .fs-root .fs-board { font-size: 1.3rem; }
-  .fs-root .fs-net { margin: 0; font-size: 0.72rem; }
-  .fs-root .fs-pitch { width: 100%; }
-  /* Esto toca clases de la pantalla de partida (src/ui/screens/match.ts y styles.css) desde el
-     CSS del juego: va contra la regla de que un juego no toca nada fuera de su carpeta (spec
-     §11), y se deja así a sabiendas. Solo con el fútbol sala montado en una pantalla táctil:
-     quita el relleno de la página para que el campo use todo el ancho y el pad quepa debajo.
-     Si cambian esas clases, hay que revisarlo. */
-  .app-outlet:has(.fs-root) { padding: 0.25rem 0.5rem 0; }
-  .screen-match:has(.fs-root) .match-head { margin-bottom: 0.3rem; }
 }
 
-/* Horizontal: el alto manda. El marcador pasa a la franja de la izquierda (arriba) y el campo
-   va centrado con todo el alto que deja la cabecera; el joystick ocupa la franja de la
-   izquierda (abajo) y los botones la de la derecha, los dos fuera del campo. */
-@media (pointer: coarse) and (orientation: landscape) {
-  .fs-root {
-    --fs-reserve: 118px;
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    grid-template-rows: auto 1fr;
-    align-items: start;
-    column-gap: 0.5rem;
-  }
-  .fs-root .fs-score {
-    grid-column: 1;
-    grid-row: 1;
-    width: auto;
-    grid-template-columns: 1fr;
-    justify-items: center;
-    text-align: center;
-  }
-  .fs-root .fs-rival { text-align: center; }
-  .fs-root .fs-name { font-size: 0.9rem; }
-  /* En horizontal no cabe: el alto es para el campo. */
-  .fs-root .fs-help { display: none; }
-  .fs-root .fs-middle { flex-direction: column; align-items: center; gap: 0; }
-  .fs-root .fs-pitch {
-    grid-column: 2;
-    grid-row: 1 / 3;
-    align-self: start;
-    width: min(calc(100vw - 2 * 150px), calc((100dvh - var(--fs-reserve)) * var(--fs-ar)));
-  }
-  /* El pad (joystick y botones) se coloca en la rejilla desde court/court.css. */
-  /* Mismo aviso que arriba (toca la pantalla de partida). En horizontal el alto es escaso: se
-     ocultan las tarjetas de jugador (los nombres ya están en el marcador) y «Fútbol sala · VS ·
-     Abandonar» va en una sola fila. */
-  .screen-match:has(.fs-root) .match-player { display: none; }
-  .screen-match:has(.fs-root) .match-head { display: flex; justify-content: center; }
-  .screen-match:has(.fs-root) .match-vs { flex-direction: row; gap: 0.75rem; }
-  .screen-match:has(.fs-root) .match-vs .btn-leave { margin-top: 0; }
+/* Móvil muy estrecho: no cabe entre los botones, baja debajo de ellos. */
+@media (max-width: 360px) {
+  .fs-root .fs-score { top: calc(58px + env(safe-area-inset-top, 0px)); width: min(260px, calc(100% - 16px)); }
+}
+
+/* Horizontal (poco alto): el marcador en una sola fila, y la ayuda entre los dos mandos. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .fs-root .fs-score { width: min(360px, calc(100% - 224px - 2 * env(safe-area-inset-right, 0px))); }
+  .fs-root .fs-middle { flex-direction: row; align-items: baseline; gap: 0.4rem; }
+  .fs-root .fs-board { font-size: 1.15rem; }
+  .fs-root .fs-help { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); max-width: calc(100% - 360px); }
 }

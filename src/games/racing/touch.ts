@@ -183,7 +183,15 @@ function wheelSvg(): SVGSVGElement {
  * primer dato del sensor) y así se queda: con él, el lector de entrada acelera solo mientras
  * no se frena.
  */
-export function createRacePad(opts: { mode?: SteerMode; sensors?: SensorSource; car?: () => Heading | null } = {}): RacePad {
+export function createRacePad(
+  opts: {
+    mode?: SteerMode
+    sensors?: SensorSource
+    car?: () => Heading | null
+    /** Interruptor del fantasma, en el mismo menú. */
+    ghost?: { on(): boolean; toggle(): void }
+  } = {},
+): RacePad {
   const sensors = opts.sensors ?? createDeviceSensors()
   const el = document.createElement('div')
   el.className = 'rc-pad'
@@ -546,6 +554,15 @@ export function createRacePad(opts: { mode?: SteerMode; sensors?: SensorSource; 
         menuOpen = false
         void api.setMode(m)
       }, `rc-mode-opt rc-mode-${m}`, m === mode)
+    }
+    const ghost = opts.ghost
+    if (ghost) {
+      const text = `Fantasma: ${ghost.on() ? 'sí' : 'no'}`
+      mk(text, text, () => {
+        ghost.toggle()
+        menuOpen = false
+        renderModeBox()
+      }, 'rc-mode-opt rc-mode-ghost', ghost.on())
     }
   }
 

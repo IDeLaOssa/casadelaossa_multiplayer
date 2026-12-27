@@ -13,11 +13,16 @@ import {
   DRIBBLE_CD_MS,
   DRIBBLE_MS,
   DRIBBLE_SPEED,
+  FAKE_CD_MS,
+  FAKE_MS,
+  FAKE_STATE_MS,
   NO_TOUCH_MS,
   PLAYER_ACCEL,
   PLAYER_R,
   PLAYER_SPEED,
   PLAYER_SPEED_BALL,
+  SHOT_FULL_MS,
+  SHOT_MOVE_SPEED,
   START_PAUSE_MS,
   STEAL_CD_MS,
   STEAL_MS,
@@ -28,7 +33,7 @@ import {
   WALL_E,
   matchMs,
 } from './config'
-import { BLOCK_REACH, BLOCK_WINDOW_MS, advanceShot, blockShot, meterValue, releaseShot, shotSeed } from './shot'
+import { BLOCK_REACH, advanceShot, blockShot, blockWindow, driveKind, releaseDrive, releaseShot, shotSeed } from './shot'
 import { CARRY_DIST, checkPositions, cloneWorld, isThree } from './world'
 import type { Ball, Player, PlayerInput, Side, World } from './types'
 
@@ -255,6 +260,7 @@ function carryBall(w: World, side: Side) {
 function tickTimers(p: Player, dtMs: number) {
   p.dribbleCd = Math.max(0, p.dribbleCd - dtMs)
   p.stealCd = Math.max(0, p.stealCd - dtMs)
+  p.fakeCd = Math.max(0, (p.fakeCd ?? 0) - dtMs)
   if (p.state !== 'free' && p.state !== 'shooting') {
     p.stateMs = Math.max(0, p.stateMs - dtMs)
     if (p.stateMs <= 0) p.state = 'free'
@@ -277,7 +283,7 @@ function startActions(w: World, side: Side, input: PlayerInput) {
   const hasBall = w.owner === side
   if (p.state === 'stunned' || w.pauseMs > 0) return
 
-  if (dribblePressed && hasBall && !w.shot && p.dribbleCd <= 0) {
+  if (dribblePressed && hasBall && !w.shot && p.dribbleCd <= 0 && p.state !== 'fake') {
     p.state = 'dribble'
     p.stateMs = DRIBBLE_MS
     p.dribbleCd = DRIBBLE_CD_MS
@@ -297,7 +303,7 @@ function endDribble(p: Player) {
   }
 }
 
-/** Robos en curso: quita el balón al poseedor, o descoloca al defensor si éste hace crossover. */
+/** Robos en curso: quita el balón al poseedor, o descoloca al defensor si éste hace crossover o finta. */
 function resolveSteals(w: World) {
   if (!w.owner) return
   const holder = w.owner
@@ -306,7 +312,7 @@ function resolveSteals(w: World) {
   if (d.state !== 'steal') return
   const h = w.players[holder]
   if (Math.hypot(d.x - h.x, d.y - h.y) >= 2 * PLAYER_R + STEAL_REACH) return
-  if (h.state === 'dribble') {
+  if (h.state === 'dribble' || h.state === 'fake') {
     d.state = 'stunned'
     d.stateMs = STUN_MS
     d.vx = 0
@@ -342,7 +348,7 @@ export type StepOptions = {
    */
   events?: StepEvent[]
   /**
-   * Tapón a un tiro en vuelo: además de `t ≤ BLOCK_WINDOW_MS`, solo si al tiro le quedan al
+   * Tapón a un tiro en vuelo: además de `t ≤ blockWindow(tiro)`, solo si al tiro le quedan al
    * menos estos ms (el controlador pone latencia + margen, para que el aviso llegue al tirador
    * antes de que el balón entre: si no, el tapón se vería y luego se desharía).
    */
@@ -356,10 +362,11 @@ export type StepOptions = {
 }
 
 /**
- * Tiro de `side` (muta `w`): mantener `shoot` con `canShoot` lo deja quieto y acumula
- * `meterMs`; soltar lo lanza con `meterValue(meterMs)`. `n` es `w.shots` (contador por mundo) y
- * `seed` = `shotSeed(tick, n)`, ambos deterministas: el controlador transmite el tiro resultante
- * para que los dos lados vean lo mismo, no recalcula nada.
+ * Tiro de `side` (muta `w`). Entrando al aro, pulsar `shoot` lanza en el acto una bandeja o un
+ * mate. Si no, mantener lo deja quieto y acumula `meterMs` (ms de simulación); soltar lo lanza con
+ * ese tiempo (antes de FAKE_MS es una finta) y a los SHOT_FULL_MS sale solo. `n` es `w.shots`
+ * (contador por mundo) y `seed` = `shotSeed(tick, n)`, ambos deterministas: el controlador
+ * transmite el tiro resultante para que los dos lados vean lo mismo, no recalcula nada.
  */
 function updateShooting(w: World, side: Side, input: PlayerInput, dtMs: number): World {
   const p = w.players[side]
@@ -367,27 +374,43 @@ function updateShooting(w: World, side: Side, input: PlayerInput, dtMs: number):
   w.shootHeld[side] = input.shoot
   // Con el reloj en 0 (fuera de la canasta de oro) ya no sale ningún tiro.
   const can = !w.shot && w.pauseMs <= 0 && !(w.clockMs <= 0 && !w.golden) && canShoot(w, side)
+  const fire = (release: (n: number, seed: number) => World): World => {
+    const n = w.shots + 1
+    const out = release(n, shotSeed(w.tick, n))
+    out.shots = n
+    return out
+  }
   if (p.state === 'shooting') {
     if (can && input.shoot) {
       p.meterMs += dtMs
-      return w
+      // Medio tick de holgura: la suma de ms en coma flotante no llega exacta.
+      if (p.meterMs < SHOT_FULL_MS - dtMs / 2) return w
+      return fire((n, seed) => releaseShot(w, side, SHOT_FULL_MS, n, seed))
     }
-    const meter = meterValue(p.meterMs)
+    const ms = p.meterMs
     p.state = 'free'
     p.stateMs = 0
     p.meterMs = 0
     if (!can) return w // perdió el balón o se paró el juego: se cancela
-    const n = w.shots + 1
-    const out = releaseShot(w, side, meter, n, shotSeed(w.tick, n))
-    out.shots = n
-    return out
+    if (ms < FAKE_MS) {
+      // Finta; con la finta en recarga el toque se queda en nada (nunca es un tiro).
+      if ((p.fakeCd ?? 0) <= 0) {
+        p.state = 'fake'
+        p.stateMs = FAKE_STATE_MS
+        p.fakeCd = FAKE_CD_MS
+      }
+      return w
+    }
+    return fire((n, seed) => releaseShot(w, side, ms, n, seed))
   }
-  // Cargar exige una pulsación nueva (flanco): mantener pulsado al recuperar el balón o tras soltar no tira.
+  // Tirar exige una pulsación nueva (flanco): mantener pulsado al recuperar el balón o tras soltar no tira.
   if (can && input.shoot && !held && p.state === 'free') {
+    const drive = driveKind(w, side)
+    if (drive) return fire((n, seed) => releaseDrive(w, side, drive, n, seed))
     p.state = 'shooting'
     p.stateMs = 0
     p.meterMs = 0
-    endDribble(p)
+    p.moving = Math.hypot(p.vx, p.vy) > SHOT_MOVE_SPEED
   }
   return w
 }
@@ -430,10 +453,7 @@ function stepRest(
   const dtMs = dt * 1000
   for (const s of sim) {
     const p = next.players[s]
-    if (p.state === 'shooting') {
-      p.vx = 0
-      p.vy = 0
-    } else if (p.state === 'stunned') {
+    if (p.state === 'shooting' || p.state === 'fake' || p.state === 'stunned') {
       p.vx = 0
       p.vy = 0
     } else if (p.state === 'dribble') {
@@ -480,7 +500,7 @@ function stepRest(
     // Tiro en el aire: nadie toca el balón. Tapón: el que defiende lo decide en su simulación.
     const sh = next.shot
     const def = other(sh.by)
-    const blockable = sh.t <= BLOCK_WINDOW_MS && sh.t + (opts.blockMarginMs ?? 0) <= sh.T
+    const blockable = sh.t <= blockWindow(sh) && sh.t + (opts.blockMarginMs ?? 0) <= sh.T
     if (sim.includes(def) && blockable && next.players[def].state === 'steal') {
       const a = next.players[def]
       const b = next.players[sh.by]

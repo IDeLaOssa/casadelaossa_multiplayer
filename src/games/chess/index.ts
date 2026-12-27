@@ -7,6 +7,9 @@ import {
   applyEntry, capturedBy, chessStats, describeOutcome, initialState, materialDiff, other, toMatchResult,
   type ChessMsg, type Color, type Entry,
 } from './logic'
+import {
+  dragPremove, dropPremove, NO_PREMOVE, premoveTargets, resolvePremove, tapPremove, type PremoveState,
+} from './premove'
 import { TIME_CONTROLS, resolveTimeControl } from './time-control'
 import './chess.css'
 
@@ -41,18 +44,22 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
   let flagSent = false
   let oppZeroSince: number | null = null
   let selected: Square | null = null
+  /** Jugada preparada: solo en memoria, así que una recarga la descarta. */
+  let pre: PremoveState = NO_PREMOVE
   let promotion: { from: Square; to: Square; moves: Move[] } | null = null
   let confirmResign = false
   let timer: ReturnType<typeof setInterval> | null = null
   let echoTimer: ReturnType<typeof setTimeout> | null = null
 
   // ---- DOM ----
-  const root = el('div', 'chess-root')
+  const root = el('div', 'chess-root chess-game')
   root.setAttribute('aria-label', 'Partida de ajedrez')
-  const playerBar = (color: Color, name: string) => {
-    const bar = el('div', `chess-player ${color}`)
+  const playerBar = (color: Color, name: string, side: 'me' | 'opponent') => {
+    const bar = el('div', `chess-player ${color} ${side === 'me' ? 'own' : 'rival'}`)
     const who = el('div', 'chess-who')
-    who.append(el('span', `chess-dot ${color}`), el('span', 'chess-name', name), el('span', 'chess-side', COLOR_LABEL[color]))
+    const nameEl = el('span', 'chess-name', name)
+    nameEl.dataset.player = side // la pantalla de partida marca aquí al campeón
+    who.append(el('span', `chess-dot ${color}`), nameEl, el('span', 'chess-side', COLOR_LABEL[color]))
     const clock = el('div', 'chess-clock')
     clock.setAttribute('role', 'timer')
     clock.setAttribute('aria-label', `Reloj de ${COLOR_LABEL[color].toLowerCase()}`)
@@ -63,8 +70,8 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
     bar.append(id, clock)
     return { bar, clock, captured }
   }
-  const top = playerBar(opp, session.opponent.name)
-  const bottom = playerBar(me, session.me.name)
+  const top = playerBar(opp, session.opponent.name, 'opponent')
+  const bottom = playerBar(me, session.me.name, 'me')
   const byColor = <T>(mine: T, theirs: T): Record<Color, T> =>
     me === 'white' ? { white: mine, black: theirs } : { white: theirs, black: mine }
   const clocks = byColor(bottom.clock, top.clock)
@@ -74,10 +81,15 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
   const board = createBoard(me, {
     onSquareClick,
     onDragStart(sq) {
-      selected = sq
+      if (oppTurn()) pre = dragPremove(sq)
+      else selected = sq
       render()
     },
     onDrop(from, to) {
+      if (oppTurn()) {
+        pre = dropPremove(pre, from, to, state.chess, myPiece)
+        return render()
+      }
       if (to && to !== from && targetsOf(from).includes(to)) return tryMove(from, to)
       if (to !== from) selected = null
       render()
@@ -130,7 +142,9 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
   // ---- lógica de interacción ----
   const myTurn = () => !state.outcome && state.turn === me && !awaitingEcho
   const pieceAt = (sq: Square) => state.chess.get(sq)
-  const mine = (sq: Square) => pieceAt(sq)?.color === (me === 'white' ? 'w' : 'b')
+  const myPiece = me === 'white' ? 'w' : 'b'
+  const mine = (sq: Square) => pieceAt(sq)?.color === myPiece
+  const oppTurn = () => !state.outcome && state.turn === opp
   const targetsOf = (sq: Square): Square[] =>
     myTurn() && mine(sq) ? [...new Set(state.chess.moves({ square: sq, verbose: true }).map((m) => m.to))] : []
 
@@ -157,6 +171,10 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
 
   function onSquareClick(sq: Square) {
     if (promotion) return
+    if (oppTurn()) {
+      pre = tapPremove(pre, sq, state.chess, myPiece)
+      return render()
+    }
     if (selected && sq !== selected && targetsOf(selected).includes(sq)) return tryMove(selected, sq)
     selected = selected !== sq && mine(sq) && myTurn() ? sq : null
     render()
@@ -193,6 +211,31 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
     render()
   }
 
+  /** Ya me toca: juega la preparada si es legal; si no, se descarta. */
+  function playPremove() {
+    const p = pre.premove
+    if (destroyed || !p || !myTurn()) return
+    pre = NO_PREMOVE
+    const san = displayed(me) > 0 ? resolvePremove(state.chess, p) : null
+    if (san) commit(san)
+    else render()
+  }
+
+  /** Al cambiar la partida: al acabar se borra; con solo el origen elegido, sigue seleccionado. */
+  function settlePremove() {
+    if (state.outcome) pre = NO_PREMOVE
+    if (state.turn !== me || !pre.origin) return
+    selected = mine(pre.origin) ? pre.origin : null
+    pre = NO_PREMOVE
+  }
+
+  // Sin conexión no se guarda nada preparado: al volver se decide de nuevo.
+  const onOffline = () => {
+    pre = NO_PREMOVE
+    render()
+  }
+  window.addEventListener('offline', onOffline)
+
   // ---- mensajes ----
   /**
    * Guarda local (logic.ts sigue siendo puro): una bandera del rival contra
@@ -222,7 +265,10 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
       selected = null
       closePromotion()
       board.clearMarks()
+      // Detrás de este oyente: enviar desde dentro podría adelantar mi jugada a la suya en el canal.
+      if (!replaying && pre.premove) queueMicrotask(playPremove)
     }
+    settlePremove()
     if (entry.t === 'move' && from === 'me') awaitingEcho = false
     if (!awaitingEcho) clearEchoTimer()
     if (!replaying) update()
@@ -286,13 +332,17 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
 
   function render() {
     if (destroyed) return
+    const preparing = oppTurn()
     const view = {
       pieces: state.chess.board(),
-      selected,
-      targets: selected ? targetsOf(selected) : [],
+      selected: preparing ? pre.origin : selected,
+      targets: preparing
+        ? pre.origin ? premoveTargets(state.chess, pre.origin, myPiece) : []
+        : selected ? targetsOf(selected) : [],
       lastMove: state.lastMove,
       check: checkSquare(),
-      draggable: (sq: Square) => !promotion && myTurn() && mine(sq),
+      premove: pre.premove,
+      draggable: (sq: Square) => !promotion && (myTurn() || preparing) && mine(sq),
     }
     board.render(view)
     renderClocks()
@@ -334,6 +384,7 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
     status.classList.toggle('over', !!state.outcome)
     if (state.outcome) status.textContent = describeOutcome(state.outcome, me)
     else if (state.turn === me) status.textContent = state.chess.inCheck() ? '¡Jaque! Te toca mover.' : 'Te toca mover.'
+    else if (pre.premove) status.textContent = `Jugada preparada: ${pre.premove.from} → ${pre.premove.to}.`
     else status.textContent = state.chess.inCheck() ? 'Jaque al rival. Esperando su jugada…' : 'Esperando la jugada del rival…'
   }
 
@@ -390,6 +441,7 @@ export function mountChess(container: HTMLElement, session: MatchSession): GameI
       if (destroyed) return
       destroyed = true
       unsubscribe()
+      window.removeEventListener('offline', onOffline)
       stopTimer()
       clearEchoTimer()
       board.destroy()
@@ -402,6 +454,7 @@ export const chessModule: GameModule = {
   id: 'chess',
   name: 'Ajedrez',
   mode: 'turns',
+  immersive: true,
   options: [{
     key: 'time',
     label: 'Ritmo',

@@ -109,3 +109,20 @@ describe('stWire', () => {
     expect(parseMsg(w)).not.toBeNull()
   })
 })
+
+describe('efecto del balón en el protocolo', () => {
+  const b = { x: 1, y: 2, vx: 3, vy: 4 }
+  it('es opcional y viaja con el balón', () => {
+    expect((parseMsg(st({ b })) as StMsg).b).toEqual(b)
+    for (const spin of [-1, -0.5, 0.5, 1]) expect((parseMsg(st({ b: { ...b, spin } })) as StMsg).b).toEqual({ ...b, spin })
+  })
+  it.each([1.01, -1.5, NaN, Infinity, 'x', null])('rechaza spin %s', (spin) => {
+    expect(parseMsg(st({ b: { ...b, spin } }))).toBeNull()
+  })
+  it('stWire lo redondea y solo lo manda si lo hay', () => {
+    const base = { seq: 1, pl, kx: 300, hseq: 0, own: 'host' as const, ko: 0 }
+    expect((stWire({ ...base, b: { ...b, spin: 0.123456 } }).b as { spin: number }).spin).toBe(0.123)
+    expect(stWire({ ...base, b }).b).toEqual(b)
+    expect('spin' in (stWire({ ...base, b }).pl as object)).toBe(false)
+  })
+})

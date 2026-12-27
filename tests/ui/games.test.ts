@@ -256,6 +256,30 @@ describe('pantalla Juegos', () => {
     stop()
   })
 
+  it('«Entrenar» está en los cuatro juegos con entrenamiento y no en el ajedrez', () => {
+    mount()
+    h.presence!({ me: 'online' })
+    const train = () => q<HTMLButtonElement>('.jc-train')
+    for (const name of ['Fútbol sala', 'Baloncesto', 'Carreras', 'Air hockey']) {
+      q<HTMLButtonElement>(`.jc-thumb[aria-label="${name}"]`).click()
+      expect(train().hidden, name).toBe(false)
+      expect(train().disabled, name).toBe(false)
+      expect(train().textContent).toBe('Entrenar')
+    }
+    q<HTMLButtonElement>('.jc-thumb[aria-label="Ajedrez"]').click()
+    expect(train().hidden).toBe(true)
+    stop()
+  })
+
+  it('«Entrenar» lleva al entrenamiento del juego, también con una partida en curso', () => {
+    mount('futsal')
+    h.active!([{ id: 'm1' }])
+    h.navigate.mockReset()
+    q<HTMLButtonElement>('.jc-train').click()
+    expect(h.navigate).toHaveBeenCalledWith('#/entrenar/futsal')
+    stop()
+  })
+
   it('al desmontar quita el teclado y los oyentes', () => {
     mount()
     stop()

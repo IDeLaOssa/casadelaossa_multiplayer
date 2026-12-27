@@ -12,9 +12,12 @@ import type * as PhaserNS from 'phaser'
 import type { Avatar } from '../../core/types'
 import { prefersReducedMotion } from '../../ui/motion'
 import { avatarCanvas, defaultAvatar, type Team } from '../court/avatars'
+import { createAdaptiveCanvas } from '../court/canvas'
+import { createJuice } from '../court/juice'
 import { cameraFor, type Camera } from './camera'
-import { CAR_ART_H, CAR_ART_W, carCanvas } from './car-art'
+import { CAR_ART_H, CAR_ART_W, GHOST_PAD, carCanvas, ghostCanvas, loadCarArt } from './car-art'
 import type { Car } from './car'
+import { BOOST_MIN_CHARGE } from './config'
 import type { RcView } from './controller'
 import { formatGap } from './race'
 import { project, surfaceAt, type Surface, type Track } from './track'
@@ -40,7 +43,7 @@ export const SKID_STYLE: Record<'default' | 'snow', { width: number; alpha: numb
   snow: { width: 6, alpha: 0.62 },
 }
 /** Anchura (px) de las texturas de coche: cerca de su tamaño en pantalla, para que no brillen al reducirlas. */
-const CAR_TEX_PX = 128
+const CAR_TEX_PX = 160
 /** Las marcas se ven a partir de este derrape y duran tanto (ms). */
 const SKID_MIN = 0.5
 const SKID_LIFE_MS = 2500
@@ -58,6 +61,24 @@ export const PARTICLE_COLORS: Record<Surface, number> = {
   snow: 0xffffff,
   ice: 0xffffff,
 }
+/** Carga del turbo: gris (aún no vale), amarilla y naranja. Colorea el anillo y las chispas. */
+export const CHARGE_COLORS = { low: 0xd1d5db, mid: 0xfacc15, high: 0xf97316 } as const
+const CHARGE_HIGH = 0.7
+export const chargeColor = (charge: number) =>
+  charge < BOOST_MIN_CHARGE ? CHARGE_COLORS.low : charge < CHARGE_HIGH ? CHARGE_COLORS.mid : CHARGE_COLORS.high
+export const FLAME_COLOR = 0xff6a00
+const FLAME_CORE = 0xfde047
+export const WIND_COLOR = 0xdbeafe
+/** Anillo de carga alrededor del coche (u). */
+const RING_R = 27
+const SPARK_MAX = 30
+const SPARK_LIFE_MS = 280
+/** El fantasma, semitransparente. */
+export const GHOST_ALPHA = 0.4
+/** Con turbo la cámara se aleja un poco. */
+const BOOST_ZOOM = 0.94
+/** Choque: sacudida corta y vibración. */
+const CRASH_FX = { shake: { px: 5, ms: 250 }, vibrateMs: 25 }
 /** Margen (px) de la flecha al borde de la vista. */
 const ARROW_MARGIN = 30
 
@@ -87,12 +108,15 @@ export function offscreenArrow(
 }
 
 export type Box = { x0: number; y0: number; x1: number; y1: number }
+/** Lo que tapa la vista (HUD, minimapa y mandos táctiles): la flecha no se pone debajo. */
+const OVERLAYS = '.rc-hud, .rc-minimap, .rc-wheel, .rc-stick-base, .rc-stick-hint, .rc-tilt, .rc-btn, .rc-mode-btn, .rc-mode-opt'
 /** Medio tamaño (px) de la flecha con su texto, para que no pise otras cajas. */
 const ARROW_HALF = { w: 30, h: 26 }
 
 /**
- * Aparta el punto de la flecha de las cajas del HUD y del minimapa: elige el sitio libre más
- * cercano (dentro de la vista con margen) tocando solo un eje. Sin sitio libre, se queda donde está.
+ * Aparta el punto de la flecha de las cajas del HUD, el minimapa y los mandos: elige el sitio libre
+ * más cercano (dentro de la vista con margen) tocando solo un eje y, si no lo hay, los dos. Sin
+ * sitio libre, se queda donde está.
  */
 export function avoidBoxes(pos: { x: number; y: number }, boxes: Box[], viewW: number, viewH: number): { x: number; y: number } {
   const { w, h } = ARROW_HALF
@@ -102,10 +126,15 @@ export function avoidBoxes(pos: { x: number; y: number }, boxes: Box[], viewW: n
   for (const b of boxes) {
     cands.push({ x: b.x0 - w, y: pos.y }, { x: b.x1 + w, y: pos.y }, { x: pos.x, y: b.y0 - h }, { x: pos.x, y: b.y1 + h })
   }
-  const ok = cands
-    .filter((c) => c.x >= w && c.x <= viewW - w && c.y >= h && c.y <= viewH - h && !hits(c.x, c.y))
-    .sort((a, b) => Math.hypot(a.x - pos.x, a.y - pos.y) - Math.hypot(b.x - pos.x, b.y - pos.y))
-  return ok[0] ?? pos
+  const nearest = (list: { x: number; y: number }[]) =>
+    list
+      .filter((c) => c.x >= w && c.x <= viewW - w && c.y >= h && c.y <= viewH - h && !hits(c.x, c.y))
+      .sort((a, b) => Math.hypot(a.x - pos.x, a.y - pos.y) - Math.hypot(b.x - pos.x, b.y - pos.y))[0]
+  const one = nearest(cands)
+  if (one) return one
+  const xs = [pos.x, ...boxes.flatMap((b) => [b.x0 - w, b.x1 + w])]
+  const ys = [pos.y, ...boxes.flatMap((b) => [b.y0 - h, b.y1 + h])]
+  return nearest(xs.flatMap((x) => ys.map((y) => ({ x, y })))) ?? pos
 }
 
 export type RaceRenderer = { draw(v: RcView): void; destroy(): void }
@@ -159,17 +188,26 @@ export function createRaceRenderer(
   onReady?: () => void,
   avatars: Record<Team, Avatar | null> = { mine: null, rival: null },
 ): RaceRenderer {
-  // El lienzo va a la densidad de la pantalla (hasta 2×) y se ve al tamaño CSS del contenedor.
-  const dpr = Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1))
-  const cssW = () => Math.max(1, parent.clientWidth || 800)
-  const cssH = () => Math.max(1, parent.clientHeight || 500)
+  // El lienzo se ve al tamaño CSS del contenedor, a la resolución que el equipo aguante.
+  const canvas = createAdaptiveCanvas(parent)
+  const cssW = () => canvas.size().w
+  const cssH = () => canvas.size().h
   let scene: PhaserNS.Scene | null = null
   let skidG: G | null = null
   /** Sprites de los coches: el mío y los rivales (se crean al hacer falta, una vez). */
   let mineCar: Img | null = null
   const rivalCars: Img[] = []
   let partG: G | null = null
+  /** Llama y viento (bajo los coches), y anillo y chispas (encima). */
+  let underG: G | null = null
+  let overG: G | null = null
+  let ghostCar: Img | null = null
+  /** Sufijo de las texturas: cambia cuando llegan los dibujos de Blender. */
+  let artKey = ''
   const reduced = prefersReducedMotion()
+  const juice = createJuice(() => reduced)
+  let crashesSeen = 0
+  const sparks: Record<Team, Particle[]> = { mine: [], rival: [] }
   /** Anillos fijos de partículas por coche: al llenarse se reutiliza la más antigua. */
   const parts: Record<Team, Particle[]> = { mine: [], rival: [] }
   /** Último segmento de cada coche, para que buscar el suelo del polvo no recorra toda la pista. */
@@ -259,6 +297,86 @@ export function createRaceRenderer(
     }
   }
 
+  /** Llama del turbo: fija (informa); con movimiento, parpadea. */
+  function drawFlame(g: G, c: Car, now: number) {
+    if (!c.boost) return
+    const ca = Math.cos(c.angle)
+    const sa = Math.sin(c.angle)
+    const at = (back: number, side: number) => [c.x - ca * back - sa * side, c.y - sa * back + ca * side] as const
+    const len = 28 + (reduced ? 0 : 9 * Math.abs(Math.sin(now / 37)))
+    const tongue = (color: number, half: number, l: number) => {
+      const [x1, y1] = at(CAR_L * 0.45, half)
+      const [x2, y2] = at(CAR_L * 0.45, -half)
+      const [x3, y3] = at(CAR_L * 0.45 + l, 0)
+      g.fillStyle(color, 0.95).fillTriangle(x1, y1, x2, y2, x3, y3)
+    }
+    tongue(FLAME_COLOR, 9, len)
+    tongue(FLAME_CORE, 4.5, len * 0.6)
+  }
+
+  /** Líneas de viento del rebufo, pasando a los lados de mi coche. */
+  function drawWind(g: G, c: Car, now: number) {
+    if (reduced || !c.slip) return
+    const ca = Math.cos(c.angle)
+    const sa = Math.sin(c.angle)
+    g.lineStyle(2, WIND_COLOR, 0.75 * c.slip)
+    for (let i = 0; i < 6; i++) {
+      const side = (i % 2 ? 1 : -1) * (15 + 6 * (i >> 1))
+      const along = 50 - ((now * 0.32 + i * 41) % 100)
+      const x = c.x + ca * along - sa * side
+      const y = c.y + sa * along + ca * side
+      g.lineBetween(x, y, x - ca * 24, y - sa * 24)
+    }
+  }
+
+  function emitSparks(team: Team, c: Car, now: number) {
+    if (reduced || !c.charge || c.skid <= SKID_MIN) return
+    const w = rearWheels(c)
+    const color = chargeColor(c.charge)
+    const list = sparks[team]
+    for (const wh of [w.l, w.r]) {
+      const a = c.angle + Math.PI + (Math.random() - 0.5) * 1.6
+      const v = 60 + Math.random() * 90
+      list.push({ x: wh.x, y: wh.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: now, color })
+    }
+    if (list.length > SPARK_MAX) list.splice(0, list.length - SPARK_MAX)
+  }
+
+  function drawCharge(g: G, team: Team, c: Car, now: number) {
+    for (const p of sparks[team]) {
+      const age = now - p.t
+      if (age < 0 || age >= SPARK_LIFE_MS) continue
+      const sec = age / 1000
+      g.fillStyle(p.color, 1 - age / SPARK_LIFE_MS).fillCircle(p.x + p.vx * sec, p.y + p.vy * sec, 2.6)
+    }
+    if (!c.charge) return
+    const from = -Math.PI / 2
+    const to = from + Math.PI * 2 * c.charge
+    g.lineStyle(7, 0x000000, 0.45).beginPath().arc(c.x, c.y, RING_R, from, to, false).strokePath()
+    g.lineStyle(4, chargeColor(c.charge), 1).beginPath().arc(c.x, c.y, RING_R, from, to, false).strokePath()
+  }
+
+  function drawExtras(v: RcView, now: number) {
+    if (!underG || !overG) return
+    underG.clear()
+    overG.clear()
+    const racing = v.phase === 'racing' || v.phase === 'finished'
+    const cars: [Team, Car | undefined][] = [
+      ['rival', v.rivals[0]?.car],
+      ['mine', v.me.car],
+    ]
+    for (const [team, c] of cars) {
+      if (!c || !racing) continue
+      drawFlame(underG, c, now)
+      emitSparks(team, c, now)
+      drawCharge(overG, team, c, now)
+    }
+    if (racing) drawWind(underG, v.me.car, now)
+    if (!ghostCar) return
+    ghostCar.setVisible(!!v.ghost)
+    if (v.ghost) ghostCar.setPosition(v.ghost.x, v.ghost.y).setRotation(v.ghost.angle)
+  }
+
   function placeCar(img: Img, c: Car) {
     img.setPosition(c.x, c.y).setRotation(c.angle)
   }
@@ -272,9 +390,37 @@ export function createRaceRenderer(
     return sc.add.image(-10000, -10000, carTexture(sc, team)).setDisplaySize(CAR_ART_W, CAR_ART_H).setDepth(10)
   }
 
+  function newGhostSprite(sc: PhaserNS.Scene): Img {
+    const key = ghostTexture(sc)
+    return sc.add
+      .image(-10000, -10000, key)
+      .setDisplaySize(CAR_ART_W + 2 * GHOST_PAD, CAR_ART_H + 2 * GHOST_PAD)
+      .setAlpha(GHOST_ALPHA)
+      .setDepth(8)
+      .setVisible(false)
+  }
+
+  function ghostTexture(sc: PhaserNS.Scene): string {
+    const key = `rc-ghost-${track.car}${artKey}`
+    if (!sc.textures.exists(key)) sc.textures.addCanvas(key, ghostCanvas(track.car, CAR_COLORS.mine, CAR_DARK.mine, CAR_TEX_PX))
+    return key
+  }
+
+  /** Han llegado los dibujos de Blender: se cambia la textura de los coches que ya están en la pista. */
+  function useCarArt() {
+    if (!scene) return
+    const sc = scene
+    const old = [carTexture(sc, 'mine'), carTexture(sc, 'rival'), ghostTexture(sc)]
+    artKey = '-art'
+    mineCar?.setTexture(carTexture(sc, 'mine')).setDisplaySize(CAR_ART_W, CAR_ART_H)
+    for (const img of rivalCars) img?.setTexture(carTexture(sc, 'rival')).setDisplaySize(CAR_ART_W, CAR_ART_H)
+    ghostCar?.setTexture(ghostTexture(sc)).setDisplaySize(CAR_ART_W + 2 * GHOST_PAD, CAR_ART_H + 2 * GHOST_PAD)
+    for (const key of old) sc.textures.remove(key)
+  }
+
   /** Una textura por equipo y estilo de circuito: se crea la primera vez y se reutiliza. */
   function carTexture(sc: PhaserNS.Scene, team: Team): string {
-    const key = `rc-car-${team}-${track.car}`
+    const key = `rc-car-${team}-${track.car}${artKey}`
     if (!sc.textures.exists(key)) sc.textures.addCanvas(key, carCanvas(track.car, CAR_COLORS[team], CAR_DARK[team], CAR_TEX_PX))
     return key
   }
@@ -284,9 +430,10 @@ export function createRaceRenderer(
   function placeCamera(v: RcView, now: number) {
     if (!scene) return
     const main = scene.cameras.main
-    const w = main.width / dpr
-    const h = main.height / dpr
+    const w = main.width / canvas.scale()
+    const h = main.height / canvas.scale()
     const target = cameraFor(v, w, h, touch)
+    if (!reduced && v.phase === 'racing' && v.me.car.boost) target.zoom *= BOOST_ZOOM
     const car = v.me.car
     const tox = target.x - car.x
     const toy = target.y - car.y
@@ -300,8 +447,13 @@ export function createRaceRenderer(
     }
     cam.x = car.x + cam.ox
     cam.y = car.y + cam.oy
-    main.setZoom(cam.zoom * dpr)
-    main.centerOn(cam.x, cam.y)
+    const crashes = v.crashes ?? 0
+    if (crashes > crashesSeen) juice.add(CRASH_FX, now)
+    crashesSeen = crashes
+    // La sacudida va en px de pantalla y no entra en la cámara suavizada.
+    const shake = juice.offset(now)
+    main.setZoom(cam.zoom * canvas.scale())
+    main.centerOn(cam.x + shake.x / cam.zoom, cam.y + shake.y / cam.zoom)
   }
 
   function paint(v: RcView) {
@@ -324,26 +476,37 @@ export function createRaceRenderer(
     placeCamera(v, now)
     lastAt = now
     drawDust(partG, now)
+    drawExtras(v, now)
     updateArrow(v)
   }
 
-  /** Cajas del HUD y del minimapa (hermanos del escenario) en px del escenario.
-   *  Se cachean 500 ms para no forzar un reflow en cada fotograma. */
-  let boxCache: { at: number; boxes: Box[] } | null = null
+  /** Cajas de lo que tapa la vista, en px del escenario. Se miden al montar y cuando algo cambia
+   *  de tamaño o de mando, no en cada fotograma (forzaría un reflow). */
+  const root = parent.closest('.rc-root') ?? parent.parentElement
+  let boxCache: Box[] | null = null
+  const stale = () => {
+    boxCache = null
+  }
+  const sizes = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(stale) : null
+  window.addEventListener('resize', stale)
+  // Cambiar de mando o abrir su menú cambia las zonas.
+  const pad = root?.querySelector('.rc-pad')
+  const padChanges = pad && typeof MutationObserver !== 'undefined' ? new MutationObserver(stale) : null
+  if (pad) padChanges?.observe(pad, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-steer'] })
   function overlayBoxes(): Box[] {
-    const t = performance.now()
-    if (boxCache && t - boxCache.at < 500) return boxCache.boxes
-    boxCache = { at: t, boxes: measureBoxes() }
-    return boxCache.boxes
+    return (boxCache ??= measureBoxes())
   }
   function measureBoxes(): Box[] {
     const stage = parent.getBoundingClientRect()
     const out: Box[] = []
-    for (const e of parent.parentElement?.querySelectorAll<HTMLElement>('.rc-hud, .rc-minimap') ?? []) {
+    for (const e of root?.querySelectorAll<HTMLElement>(OVERLAYS) ?? []) {
+      // Observar dos veces el mismo no hace nada.
+      sizes?.observe(e)
       const r = e.getBoundingClientRect()
       if (r.width === 0 && r.height === 0) continue
       out.push({ x0: r.left - stage.left, y0: r.top - stage.top, x1: r.right - stage.left, y1: r.bottom - stage.top })
     }
+    sizes?.observe(parent)
     return out
   }
 
@@ -367,9 +530,7 @@ export function createRaceRenderer(
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent,
-    width: cssW() * dpr,
-    height: cssH() * dpr,
-    zoom: 1 / dpr,
+    ...canvas.config(),
     backgroundColor: bg,
     banner: false,
     audio: { noAudio: true },
@@ -385,7 +546,10 @@ export function createRaceRenderer(
         this.add.image(art.x0, art.y0, 'rc-track').setOrigin(0, 0).setScale(1 / art.scale).setDepth(0)
         skidG = this.add.graphics().setDepth(1)
         partG = this.add.graphics().setDepth(2)
+        underG = this.add.graphics().setDepth(9)
+        overG = this.add.graphics().setDepth(22)
         mineCar = newCarSprite(this, 'mine')
+        ghostCar = newGhostSprite(this)
         rivalSprite(0)
         arrowEl = document.createElement('div')
         arrowEl.className = 'rc-arrow'
@@ -402,22 +566,19 @@ export function createRaceRenderer(
           this.textures.addCanvas(key, avatarBadge(avatars[team] ?? defaultAvatar(team), team))
           badges[team] = this.add.image(-10000, -10000, key).setDisplaySize(BADGE_U, BADGE_U).setDepth(team === 'mine' ? 21 : 20)
         }
-        this.cameras.main.setBackgroundColor(bg)
+        void loadCarArt(track.car).then((ok) => {
+          if (ok) useCarArt()
+        })
         if (pending) paint(pending)
         onReady?.()
       },
     },
   })
 
-  // El contenedor cambia de tamaño (giro del móvil, ventana): el lienzo lo sigue.
-  let ro: ResizeObserver | null = null
-  if (typeof ResizeObserver !== 'undefined') {
-    ro = new ResizeObserver(() => {
-      game.scale?.resize(cssW() * dpr, cssH() * dpr)
-      if (pending) paint(pending)
-    })
-    ro.observe(parent)
-  }
+  // El lienzo sigue al contenedor (giro del móvil, ventana) y baja de resolución si va lento.
+  canvas.watch(game, () => {
+    if (pending) paint(pending)
+  })
 
   return {
     draw(v) {
@@ -425,9 +586,12 @@ export function createRaceRenderer(
       paint(v)
     },
     destroy() {
-      ro?.disconnect()
+      canvas.destroy()
+      window.removeEventListener('resize', stale)
+      sizes?.disconnect()
+      padChanges?.disconnect()
       scene = null
-      skidG = partG = mineCar = null
+      skidG = partG = underG = overG = mineCar = ghostCar = null
       rivalCars.length = 0
       arrowEl?.remove()
       arrowEl = arrowGap = null

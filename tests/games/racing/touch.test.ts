@@ -519,3 +519,23 @@ describe('joystick', () => {
     expect(localStorage.getItem('rc-steer')).toBe('arrows')
   })
 })
+
+describe('interruptor del fantasma en el menú', () => {
+  it('se enciende y apaga desde el selector de mandos', () => {
+    let on = true
+    const pad = createRacePad({ mode: 'arrows', ghost: { on: () => on, toggle: () => (on = !on) } })
+    pads.push(pad)
+    document.body.appendChild(pad.el)
+    const open = () => pad.el.querySelector<HTMLButtonElement>('.rc-mode-btn')!.click()
+    const opt = () => pad.el.querySelector<HTMLButtonElement>('.rc-mode-ghost')!
+    open()
+    expect(opt().textContent).toBe('Fantasma: sí')
+    expect(opt().getAttribute('aria-pressed')).toBe('true')
+    opt().click()
+    expect(on).toBe(false)
+    expect(pad.el.querySelector('.rc-mode-menu')).toBeNull()
+    open()
+    expect(opt().textContent).toBe('Fantasma: no')
+    expect(pad.mode()).toBe('arrows')
+  })
+})

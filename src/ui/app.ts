@@ -21,6 +21,7 @@ import * as amigos from './screens/amigos'
 import * as games from './screens/games'
 import * as match from './screens/match'
 import * as menu from './screens/menu'
+import * as practice from './screens/practice'
 import * as profile from './screens/profile'
 import * as rankings from './screens/rankings'
 import * as result from './screens/result'
@@ -52,7 +53,7 @@ function mountAnalysisLazy(c: HTMLElement, p: { matchId: string; uid: string }):
 type Ready = Extract<SessionState, { status: 'ready' }>
 
 /** Rutas que se conservan al recargar (si no hay partida activa a la que volver). */
-const KEEP_ON_BOOT: ReadonlySet<Route['name']> = new Set(['menu', 'juegos', 'amigos', 'result', 'rankings', 'profile', 'admin', 'analisis', 'torneo'])
+const KEEP_ON_BOOT: ReadonlySet<Route['name']> = new Set(['menu', 'juegos', 'entrenar', 'amigos', 'result', 'rankings', 'profile', 'admin', 'analisis', 'torneo'])
 
 /**
  * Arranca la web: escucha la sesión, monta el marco (cabecera con el usuario)
@@ -119,6 +120,8 @@ export function startApp(root: HTMLElement): void {
   // ---- sesión ----
   let bootSeq = 0
   let session: Ready | null = null
+  /** Mi documento, al día (lo usa el entrenamiento). */
+  let myUser: UserDoc | null = null
   /** Avatar propio, al día: punto de partida del editor. */
   let myAvatar: Avatar | null = null
   let stopPresence: (() => void) | null = null
@@ -134,6 +137,7 @@ export function startApp(root: HTMLElement): void {
     bootSeq++
     session = null
     myAvatar = null
+    myUser = null
     offRoute?.()
     offRoute = null
     stopPresence?.()
@@ -206,6 +210,10 @@ export function startApp(root: HTMLElement): void {
         emittedGame = r.params.game ?? null
         show((c) => games.render(c, { uid: s.uid, game: r.params.game, onGame: (g) => (emittedGame = g) }), 'juegos')
         return
+      case 'entrenar':
+        // El avatar puede ir por delante del documento (recién guardado).
+        show((c) => practice.render(c, { me: { ...myUser!, avatar: myAvatar }, game: r.params.game, circuit: r.params.circuit }))
+        return
       case 'menu':
         show((c) => menu.render(c, { uid: s.uid }))
         return
@@ -245,6 +253,7 @@ export function startApp(root: HTMLElement): void {
       const user = await ensureUserDoc({ uid: s.uid, displayName: s.name, photoURL: s.photoURL })
       if (stale()) return
       setUser(user)
+      myUser = user
       myAvatar = user.avatar
 
       if (!user.avatar) {
@@ -284,6 +293,7 @@ export function startApp(root: HTMLElement): void {
         const me = list.find((u) => u.uid === s.uid)
         if (!me || stale()) return
         setUser(me)
+        myUser = me
         myAvatar = me.avatar
       })
       toasts = mountChallengeToasts(root, s.uid)

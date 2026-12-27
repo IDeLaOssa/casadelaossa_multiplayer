@@ -14,9 +14,10 @@
  * Cómo se consigue una canasta (Ana = anfitrión; la pista no se gira: x crece hacia el aro):
  * Ana pulsa teclas según la vista (`__bcView.world`). Sin balón corre hacia él; si el balón es
  * de Bea (que está quieta) se acerca y pulsa Q (robo). Tras robar debe salir de la línea de 3
- * (`mustClear`). Con el balón va por un rodeo hasta junto al aro (dist < 100: franja verde de ±0,25),
- * mantiene Espacio y suelta cuando la aguja (`meterMs` del propio jugador en la vista) cruza la
- * franja. Lee la aguja en cada vuelta, sin depender del reloj de pared (la nube va a ~14 fps).
+ * (`mustClear`). Con el balón va por un rodeo hasta junto al aro (dist < 100: semiventana verde de
+ * 70 ms), se para (entrando en carrera saldría una bandeja, sin medidor), mantiene Espacio y suelta
+ * cuando el medidor (`meterMs` del propio jugador en la vista) llega al punto ideal (620 ms). Lee el
+ * medidor en cada vuelta, sin depender del reloj de pared (la nube va a ~14 fps).
  * Bea no se mueve.
  */
 import { execSync, spawn } from 'node:child_process'
@@ -236,25 +237,20 @@ function dirKeys(dx, dy, dead = 12) {
   return s
 }
 
-// Geometría (src/games/basketball/config.ts, medidor en shot.ts).
+// Geometría y tiro (src/games/basketball/config.ts).
 const RIM = { x: 888, y: 350 }
 const THREE_R = 420
 const CORNER_Y0 = 60
 const CORNER_Y1 = 640
-const METER_MS = 1200
-const GREEN_CENTER = 0.8
+const SHOT_IDEAL_MS = 620
 const REACH = 2 * 22 + 30 - 8 // alcance de robo (STEAL_REACH) con margen
-const SPOT = { x: 800, y: 350 } // a 88 u del aro: franja verde de ±0,25
-const meterValue = (ms) => {
-  const m = ((ms % METER_MS) + METER_MS) % METER_MS
-  return m <= METER_MS / 2 ? m / (METER_MS / 2) : (METER_MS - m) / (METER_MS / 2)
-}
+const SPOT = { x: 800, y: 350 } // a 88 u del aro: semiventana verde de 70 ms sin defensa
 const isThree = (p) => p.y <= CORNER_Y0 || p.y >= CORNER_Y1 || Math.hypot(p.x - RIM.x, p.y - RIM.y) > THREE_R
 
 /**
  * Ana (anfitrión) anota hasta que A muestra el resultado (máx. `maxMs`). Devuelve nº de tiros.
  * Sin balón: va a por él (o lo roba a Bea con Q). Con él: sale de la línea de 3 si hace falta,
- * rodea hasta junto al aro, mantiene Espacio y suelta con la aguja dentro de la franja.
+ * rodea hasta junto al aro, se para, mantiene Espacio y suelta en el punto ideal del medidor.
  */
 async function hostPlays(a, maxMs, onShot) {
   const keys = makeKeys(a)
@@ -274,10 +270,9 @@ async function hostPlays(a, maxMs, onShot) {
       }
       const me = w.host
       if (charging) {
-        const m = meterValue(me.meterMs)
         if (me.state === 'shooting') {
-          // Se suelta en el tramo ascendente de la franja (0,64–0,96 de aguja); la franja de un bandeja es ±0,25.
-          if (Math.abs(m - GREEN_CENTER) <= 0.16 && me.meterMs % METER_MS < METER_MS / 2) {
+          // Se suelta un poco antes del punto ideal: lo que tarda la tecla en llegar cae en la ventana.
+          if (me.meterMs >= SHOT_IDEAL_MS - 40) {
             await keys.set(new Set())
             charging = false
             shots++
@@ -305,6 +300,9 @@ async function hostPlays(a, maxMs, onShot) {
         } else if (w.mustClear === 'host') {
           await keys.set(dirKeys(300 - me.x, 0, 12))
         } else if (Math.hypot(me.x - RIM.x, me.y - RIM.y) < 96 && Math.abs(me.y - RIM.y) < 60) {
+          // Quieto antes de pulsar: entrando al aro saldría una bandeja en vez del medidor.
+          await keys.set(new Set())
+          await sleep(200)
           await keys.set(new Set(['Space']))
           charging = true
           chargeAt = Date.now()

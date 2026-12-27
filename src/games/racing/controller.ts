@@ -1,6 +1,7 @@
 import type { MatchSession } from '../../core/contracts'
-import { bumpCar, newCar, stepCar, type Car, type CarInput } from './car'
+import { bumpCar, inDraft, newCar, stepCar, type Car, type CarInput } from './car'
 import { COUNTDOWN_MS, SILENCE_MS, TICK_HZ, TRACE_STEP, raceLaps } from './config'
+import { createGhostTracker, type LapNews, type Pose } from './ghost'
 import { createInputReader } from './input'
 import { createCarTrack, RIVAL_DELAY_MS } from './interp'
 import { MAX_RACE_MS, PLAYERS, parseMsg, stWire, type Phase, type ResumeMsg, type Side, type StMsg, type Times } from './protocol'
@@ -33,6 +34,12 @@ export type RcView = {
   finishTimes: Record<string, number | null>
   /** En cuenta atrás, carrera o tras mi llegada: hace ≥ SILENCE_MS que no se oye al rival. Mi coche sigue igual. */
   rivalSilent: boolean
+  /** Mi mejor vuelta corriendo a mi lado (solo se ve). */
+  ghost?: Pose | null
+  /** La última vuelta cerrada, comparada con mi mejor. */
+  lapNews?: LapNews | null
+  /** Choques que llevo (para la sacudida y la vibración). */
+  crashes?: number
 }
 
 export type Clock = { now(): number; every(ms: number, fn: () => void): () => void }
@@ -71,6 +78,8 @@ const RESUME_WINDOW_MS = 15_000
 const RESUME_NO_RTT_MS = 1500
 /** El invitado ya con salida fijada sigue pidiendo 'resume' mientras la salida del anfitrión se aparte de la suya más de esto (ms). */
 const RESUME_AGREE_MS = 1000
+/** Los golpes seguidos (rebotar contra el mismo muro) cuentan como un solo choque. */
+const CRASH_COOLDOWN_MS = 300
 const IDLE: CarInput = { throttle: 0, steer: 0, handbrake: false }
 
 const other = (s: Side): Side => (s === 'host' ? 'guest' : 'host')
@@ -142,6 +151,15 @@ export function startRacing(
     prog = saved.progress
   }
 
+  const ghost = createGhostTracker(track, circuit)
+  let crashes = 0
+  let lastCrashAt = -Infinity
+  function countCrash(now: number) {
+    if (!car.hit || now - lastCrashAt < CRASH_COOLDOWN_MS) return
+    lastCrashAt = now
+    crashes++
+  }
+
   // ---- salida, llegada y resultado ----
   /** Instante del «¡Ya!» en mi reloj. */
   let goAt: number | null = null
@@ -200,7 +218,10 @@ export function startRacing(
   if (typeof document !== 'undefined') {
     const onVisibility = () => {
       hidden = pageHidden()
-      if (!hidden && isReady) sendHi()
+      // Sin mirar no se conduce: la vuelta en curso no cuenta. Aquí y no en el bucle, que puede
+      // estar congelado todo el rato que la pestaña no se ve.
+      if (hidden) ghost.discard()
+      else if (isReady) sendHi()
     }
     document.addEventListener('visibilitychange', onVisibility)
     cancels.push(() => document.removeEventListener('visibilitychange', onVisibility))
@@ -306,6 +327,8 @@ export function startRacing(
     resumed = true
     goAt = now - m.goAgoMs - latencyMs()
     running = false
+    // El reloj de carrera salta: la vuelta a medias no vale.
+    ghost.discard()
     storageSet(liveKey, '1')
     if (guestFin === null && m.finish.guest !== null) guestFin = m.finish.guest
     sendSt(now)
@@ -399,6 +422,8 @@ export function startRacing(
 
   function simulate(now: number, elapsed: number) {
     const ph = phase(now)
+    // Solo cuentan las vueltas corridas enteras en carrera.
+    if (ph !== 'racing') ghost.discard()
     if (!active() || goAt === null || (ph !== 'racing' && ph !== 'finished')) {
       running = false
       acc = 0
@@ -414,12 +439,21 @@ export function startRacing(
       acc = 0
     } else acc = Math.max(0, acc - n * TICK_MS)
     // Terminado, el coche sigue rodando sin mando.
-    const input = ph === 'racing' ? readInput() : IDLE
-    if (ph === 'racing' && rivalKnown) car = bumpCar(car, drawnRival(now))
+    let input = ph === 'racing' ? readInput() : IDLE
+    if (ph === 'racing' && rivalKnown) {
+      const theirs = drawnRival(now)
+      // El rebufo lo calcula cada uno con el rival que ve.
+      input = { ...input, draft: inDraft(car, theirs) }
+      car = bumpCar(car, theirs)
+      countCrash(now)
+    }
     for (let j = 0; j < n; j++) {
       car = stepCar(car, input, track, DT, prog.i)
+      if (ph === 'racing') countCrash(now)
       if (prog.finishMs !== null) continue
-      prog = updateProgress(prog, track, car, Math.max(0, Math.round(now - goAt - (n - 1 - j) * TICK_MS)), laps)
+      const ms = Math.max(0, Math.round(now - goAt - (n - 1 - j) * TICK_MS))
+      prog = updateProgress(prog, track, car, ms, laps)
+      if (ph === 'racing') ghost.step(prog, car, ms)
       if (prog.finishMs !== null) onMyFinish(now)
     }
   }
@@ -466,6 +500,9 @@ export function startRacing(
       rttMs: rtt === null ? null : Math.round(rtt),
       result: result ? { winner: result.winner, done: true } : null,
       finishTimes: times,
+      ghost: ph === 'racing' ? ghost.pose(raceNow(now)) : null,
+      lapNews: ghost.news(),
+      crashes,
       rivalSilent: (ph === 'countdown' || ph === 'racing' || ph === 'finished') && lastHeard !== null && now - lastHeard >= SILENCE_MS,
     }
   }

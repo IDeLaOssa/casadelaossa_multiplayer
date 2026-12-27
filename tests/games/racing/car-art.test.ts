@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CAR_ART_H, CAR_ART_W, CAR_STYLE_LABEL, carCanvas } from '../../../src/games/racing/car-art'
+import { CAR_ART_H, CAR_ART_W, CAR_STYLE_LABEL, GHOST_PAD, carCanvas, ghostCanvas } from '../../../src/games/racing/car-art'
 import type { CarStyle } from '../../../src/games/racing/track'
 import { trackById } from '../../../src/games/racing/tracks'
 
@@ -58,5 +58,30 @@ describe('carCanvas', () => {
       return n
     }
     expect(count('rally-snow')).toBeGreaterThan(count('rally'))
+  })
+})
+
+describe('ghostCanvas', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('el coche con un contorno claro alrededor: silueta desplazada, teñida y el coche encima', () => {
+    const calls: string[] = []
+    const ctx = new Proxy(
+      {},
+      {
+        get: (_t, k: string) => (...a: unknown[]) => void calls.push(k === 'drawImage' ? `img ${a[1]} ${a[2]}` : k),
+        set: (_t, k: string, v: unknown) => {
+          calls.push(`${k}=${String(v)}`)
+          return true
+        },
+      },
+    )
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as never)
+    const c = ghostCanvas('f1', 0xfacc15, 0xa16207, 192)
+    expect(c.width).toBe(Math.round((192 * (CAR_ART_W + 2 * GHOST_PAD)) / CAR_ART_W))
+    const tint = calls.indexOf('globalCompositeOperation=source-in')
+    expect(tint).toBeGreaterThan(0)
+    expect(calls.slice(0, tint).filter((x) => x.startsWith('img')).length).toBeGreaterThanOrEqual(8)
+    expect(calls.slice(tint).filter((x) => x.startsWith('img'))).toHaveLength(1)
   })
 })

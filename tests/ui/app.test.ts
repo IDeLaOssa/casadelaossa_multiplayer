@@ -175,6 +175,21 @@ describe('startApp', () => {
     expect(root.querySelector('.toasts')).not.toBeNull()
   })
 
+  it('#/entrenar/{juego} monta el entrenamiento sin ocultar los avisos de reto', async () => {
+    h.ensureUserDoc.mockResolvedValue({ uid: 'u1', name: 'Ana', photoURL: null, avatar })
+    startApp(root)
+    emit(ready)
+    await flush()
+    await flush()
+    navigate('#/entrenar/futsal', { replace: true })
+    // Montado al momento, con el usuario que la app ya tiene (la escucha de usuarios no contesta nunca).
+    expect(root.querySelector('.screen-practice .match-stage .fs-root')).not.toBeNull()
+    expect(root.querySelector('.screen-practice .fs-me')!.textContent).toBe('Ana')
+    expect(root.querySelector<HTMLElement>('.toasts')!.hidden).toBe(false)
+    navigate('#/entrenar/chess', { replace: true })
+    expect(window.location.hash).toBe('#/juegos')
+  })
+
   const enter = async (user: Record<string, unknown> = {}, session: SessionState = ready): Promise<void> => {
     h.ensureUserDoc.mockResolvedValue({ uid: 'u1', name: 'Ana', photoURL: null, avatar, ...user })
     startApp(root)

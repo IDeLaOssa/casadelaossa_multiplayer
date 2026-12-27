@@ -1,8 +1,7 @@
-import { matchMs } from './config'
-import { METER_MS } from './shot'
-import type { Ball, Player, ShotInFlight, Side } from './types'
+import { COURT_H, COURT_W, DUNK_DIST, LAYUP_DIST, RIM, SHOT_FULL_MS, matchMs } from './config'
+import type { Ball, Player, ShotInFlight, ShotKind, ShotTiming, Side } from './types'
 
-/** Lo que viaja de un jugador: su estado completo. `meterMs` va dentro de una vuelta del medidor. */
+/** Lo que viaja de un jugador: su estado completo. `meterMs` va de 0 a SHOT_FULL_MS. */
 export type WirePlayer = Pick<
   Player,
   'x' | 'y' | 'vx' | 'vy' | 'fx' | 'fy' | 'state' | 'stateMs' | 'meterMs' | 'dribbleCd' | 'stealCd'
@@ -79,8 +78,14 @@ export const MAX_POINTS = 99
 /** Duración posible del vuelo de un tiro (ms). */
 export const SHOT_T_MIN = 300
 export const SHOT_T_MAX = 2000
-const STATES: readonly Player['state'][] = ['free', 'dribble', 'steal', 'stunned', 'shooting']
+const STATES: readonly Player['state'][] = ['free', 'dribble', 'steal', 'stunned', 'shooting', 'fake']
+const KINDS: readonly ShotKind[] = ['jump', 'layup', 'dunk']
+const TIMINGS: readonly ShotTiming[] = ['veryEarly', 'early', 'green', 'late', 'veryLate']
 const EPOCH_MAX = 32
+/** Margen de lo posible en un tiro: cuánto fuera de la pista, y cuánto más lejos del aro un mate o una bandeja. */
+const COURT_SLACK = 100
+const DRIVE_SLACK = 100
+const DRIVE_MAX: Partial<Record<ShotKind, number>> = { dunk: DUNK_DIST + DRIVE_SLACK, layup: LAYUP_DIST + DRIVE_SLACK }
 
 const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null
 const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
@@ -104,9 +109,27 @@ function parseShot(x: unknown): ShotInFlight | null {
   const { n, by, points, make, t, T, seed } = x
   const { x: fx, y: fy } = x.from
   if (!seqOk(n) || !sideOk(by) || !pointsOk(points) || typeof make !== 'boolean') return null
-  if (!num(fx) || !num(fy) || !nonNeg(t) || !num(T) || T < SHOT_T_MIN || T > SHOT_T_MAX) return null
+  if (!num(fx) || !num(fy) || !nonNeg(t) || !num(T) || T < SHOT_T_MIN || T > SHOT_T_MAX || t > T) return null
+  if (fx < -COURT_SLACK || fx > COURT_W + COURT_SLACK || fy < -COURT_SLACK || fy > COURT_H + COURT_SLACK) return null
   if (!Number.isInteger(seed) || (seed as number) < 0 || (seed as number) >= 2 ** 32) return null
-  return { n, by, points, make, from: { x: fx, y: fy }, t, T, seed: seed as number }
+  const out: ShotInFlight = { n, by, points, make, from: { x: fx, y: fy }, t, T, seed: seed as number }
+  // Opcionales: si faltan, se usa el valor neutro (kind = 'jump', sin rótulo).
+  const { kind, timing, contest } = x
+  if (kind !== undefined) {
+    if (!KINDS.includes(kind as ShotKind)) return null
+    const max = DRIVE_MAX[kind as ShotKind]
+    if (max !== undefined && Math.hypot(RIM.x - fx, RIM.y - fy) > max) return null
+    out.kind = kind as ShotKind
+  }
+  if (timing !== undefined) {
+    if (!TIMINGS.includes(timing as ShotTiming)) return null
+    out.timing = timing as ShotTiming
+  }
+  if (contest !== undefined) {
+    if (!nonNeg(contest) || contest > 1) return null
+    out.contest = contest
+  }
+  return out
 }
 
 function parsePlayer(x: unknown): WirePlayer | null {
@@ -114,8 +137,9 @@ function parsePlayer(x: unknown): WirePlayer | null {
   const { x: px, y, vx, vy, fx, fy, state, stateMs, meterMs, dribbleCd, stealCd } = x
   if (!num(px) || !num(y) || !num(vx) || !num(vy) || !num(fx) || !num(fy)) return null
   if (!STATES.includes(state as Player['state'])) return null
-  if (!nonNeg(stateMs) || !nonNeg(dribbleCd) || !nonNeg(stealCd) || !nonNeg(meterMs) || meterMs > METER_MS) return null
-  return { x: px, y, vx, vy, fx, fy, state: state as Player['state'], stateMs, meterMs, dribbleCd, stealCd }
+  if (!nonNeg(stateMs) || !nonNeg(dribbleCd) || !nonNeg(stealCd) || !nonNeg(meterMs)) return null
+  // El medidor se acota: una página con la versión antigua llega hasta 1199.
+  return { x: px, y, vx, vy, fx, fy, state: state as Player['state'], stateMs, meterMs: Math.min(meterMs, SHOT_FULL_MS), dribbleCd, stealCd }
 }
 
 export function parseScore(x: unknown): Record<Side, number> | null {
@@ -232,8 +256,7 @@ export function stWire(s: Omit<StMsg, 't'>): Record<string, unknown> {
       fy: r3(p.fy),
       state: p.state,
       stateMs: Math.round(p.stateMs),
-      // La aguja es periódica: basta con la vuelta en curso (y así el valor queda acotado).
-      meterMs: Math.round(p.meterMs % METER_MS),
+      meterMs: Math.round(Math.min(p.meterMs, SHOT_FULL_MS)),
       dribbleCd: Math.round(p.dribbleCd),
       stealCd: Math.round(p.stealCd),
     },
@@ -249,7 +272,12 @@ export function stWire(s: Omit<StMsg, 't'>): Record<string, unknown> {
     if (s.mc !== undefined) out.mc = s.mc
     if (s.shot) {
       const sh = s.shot
-      out.shot = { n: sh.n, by: sh.by, points: sh.points, make: sh.make, from: { x: r1(sh.from.x), y: r1(sh.from.y) }, t: r1(sh.t), T: r1(sh.T), seed: sh.seed }
+      out.shot = {
+        n: sh.n, by: sh.by, points: sh.points, make: sh.make, from: { x: r1(sh.from.x), y: r1(sh.from.y) }, t: r1(sh.t), T: r1(sh.T), seed: sh.seed,
+        ...(sh.kind ? { kind: sh.kind } : {}),
+        ...(sh.timing ? { timing: sh.timing } : {}),
+        ...(sh.contest !== undefined ? { contest: r3(sh.contest) } : {}),
+      }
     }
   }
   if (s.g) out.g = { n: s.g.n, by: s.g.by, points: s.g.points, poss: s.g.poss }

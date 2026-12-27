@@ -222,19 +222,20 @@ async function startMatch(a, b, { track = 'Indianápolis', vsShot = null } = {})
   }
   if (vsShot) await b.screenshot({ path: join(SHOTS_APP, vsShot) })
   await Promise.all([a.locator('.rc-stage canvas').waitFor({ timeout: 30_000 }), b.locator('.rc-stage canvas').waitFor({ timeout: 30_000 })])
-  // Escritorio: 😀 va junto a «Abandonar», en la misma fila (si no, la cabecera crece y el tablero se baja).
+  // Pantalla completa: 😀 va junto al botón de menú de la partida, en la misma fila.
   const rows = await a.evaluate(() => {
     const y = (s) => document.querySelector(s)?.getBoundingClientRect().top
-    return { toggle: y('.reactions-toggle'), leave: y('.btn-leave') }
+    return { toggle: y('.reactions-toggle'), menu: y('.match-menu-btn') }
   })
-  if (rows.toggle == null || rows.leave == null || Math.abs(rows.toggle - rows.leave) > 12) throw new Error('en escritorio 😀 y «Abandonar» no van en la misma fila: ' + JSON.stringify(rows))
+  if (rows.toggle == null || rows.menu == null || Math.abs(rows.toggle - rows.menu) > 12) throw new Error('😀 y el menú de la partida no van en la misma fila: ' + JSON.stringify(rows))
   const m = /#\/match\/([^/?]+)/.exec(new URL(a.url()).hash)
   if (!m) throw new Error('A no está en #/match/<id>: ' + a.url())
   return decodeURIComponent(m[1])
 }
 
-/** Abandona la partida en curso desde la cabecera y espera la tarjeta de resultado. */
+/** Abandona la partida en curso desde su menú y espera la tarjeta de resultado. */
 async function abandon(page) {
+  await page.locator('.match-menu-btn').click()
   await page.locator('.btn-leave').click()
   await page.getByRole('button', { name: 'Abandonar' }).last().click()
   await page.locator('.result-card').waitFor({ timeout: 30_000 })
@@ -247,8 +248,8 @@ async function sendEmoji(page, i) {
 }
 
 /**
- * Cabecera de la partida a 390 px: sin desbordar, 😀 y «Abandonar» visibles, enteros (≥ 44 px) y en una
- * sola fila (el texto no se parte en dos líneas).
+ * Esquina de la partida a 390 px: sin desbordar, 😀 y el botón de menú visibles, enteros (≥ 44 px) y en
+ * una sola fila; con el selector de emojis abierto, también dentro de la pantalla.
  */
 async function checkHeader(page) {
   const r = await page.evaluate(() => {
@@ -256,35 +257,30 @@ async function checkHeader(page) {
       const el = document.querySelector(sel)
       if (!el) return null
       const b = el.getBoundingClientRect()
-      return { x: b.left, y: b.top, w: b.width, h: b.height, r: b.right, lines: Math.round(b.height / parseFloat(getComputedStyle(el).lineHeight || '16')) }
+      return { x: b.left, y: b.top, w: b.width, h: b.height, r: b.right }
     }
-    const head = document.querySelector('.match-head')
     return {
       vw: document.documentElement.clientWidth,
       docW: document.documentElement.scrollWidth,
-      headScroll: head.scrollWidth,
-      headClient: head.clientWidth,
       toggle: box('.reactions-toggle'),
-      leave: box('.btn-leave'),
-      vs: box('.match-vs'),
-      game: box('.match-game'),
+      menu: box('.match-menu-btn'),
+      picker: box('.reactions-picker:not([hidden])'),
     }
   })
   const bad = []
   if (r.vw !== 390) bad.push('viewport ' + r.vw)
   if (r.docW > r.vw) bad.push(`la página desborda: ${r.docW} > ${r.vw}`)
-  if (r.headScroll > r.headClient) bad.push(`la cabecera desborda: ${r.headScroll} > ${r.headClient}`)
-  for (const k of ['toggle', 'leave']) {
+  for (const k of ['toggle', 'menu']) {
     const b = r[k]
     if (!b) bad.push(k + ' no existe')
     else {
       if (b.x < 0 || b.r > r.vw) bad.push(`${k} fuera de pantalla (${b.x.toFixed(0)}..${b.r.toFixed(0)})`)
-      if (b.h < 44) bad.push(`${k} mide ${b.h.toFixed(0)} px de alto`)
+      if (b.w < 44 || b.h < 44) bad.push(`${k} mide ${b.w.toFixed(0)}×${b.h.toFixed(0)} px`)
     }
   }
-  if (r.leave && r.leave.h > 60) bad.push(`«Abandonar» se parte en varias líneas (${r.leave.h.toFixed(0)} px)`)
-  if (r.toggle && r.leave && Math.abs(r.toggle.y - r.leave.y) > 24) bad.push('😀 y «Abandonar» no están en la misma fila')
-  if (bad.length) throw new Error('cabecera a 390 px: ' + bad.join('; ') + ' ' + JSON.stringify(r))
+  if (r.picker && (r.picker.x < 0 || r.picker.r > r.vw)) bad.push('el selector de emojis se sale')
+  if (r.toggle && r.menu && Math.abs(r.toggle.y - r.menu.y) > 2) bad.push('😀 y el menú no están en la misma fila')
+  if (bad.length) throw new Error('esquina a 390 px: ' + bad.join('; ') + ' ' + JSON.stringify(r))
   return r
 }
 
@@ -592,11 +588,11 @@ async function run(browser) {
     // Emojis: B → A y, pasados 2 s (límite de ritmo), A → B. La burbuja va en la tarjeta del que la envía.
     await sendEmoji(m.page, 1)
     await a.locator('.match-opponent .reaction-bubble', { hasText: '😱' }).waitFor({ timeout: 5_000 })
-    // En el móvil las tarjetas no se ven durante la carrera: sale la burbuja de reserva, junto a «Abandonar».
-    await m.page.locator('.match-vs .reaction-bubble', { hasText: '😱' }).waitFor({ timeout: 2_000 })
+    // A pantalla completa la burbuja propia sale bajo el marcador, a la izquierda.
+    await m.page.locator('.match-me .reaction-bubble', { hasText: '😱' }).waitFor({ timeout: 2_000 })
     await sleep(2_100)
     await sendEmoji(a, 3)
-    await m.page.locator('.match-vs .reaction-bubble', { hasText: '👏' }).waitFor({ timeout: 5_000 })
+    await m.page.locator('.match-opponent .reaction-bubble', { hasText: '👏' }).waitFor({ timeout: 5_000 })
     await m.page.screenshot({ path: join(SHOTS_APP, 'emoji-burbuja.png') })
     await m.page.waitForFunction(() => !document.querySelector('.reaction-bubble'), null, { timeout: 4_000 })
     // Cabecera con el selector abierto (el caso más ancho) y cerrado.
@@ -617,7 +613,7 @@ async function run(browser) {
     await startMatch(a, m.page)
     await m.page.waitForFunction(() => window.__rcView?.phase === 'racing', null, { timeout: 30_000 })
     if (await m.page.locator('.app-header').isVisible()) throw new Error('la barra de la app se ve durante la carrera')
-    if (!(await m.page.locator('.btn-leave').isVisible())) throw new Error('no se ve «Abandonar»')
+    if (!(await m.page.locator('.match-menu-btn').isVisible())) throw new Error('no se ve el menú de la partida')
     const z = await m.page.locator('.rc-stick').boundingBox()
     const x = z.x + z.width / 2
     const y = z.y + z.height / 2

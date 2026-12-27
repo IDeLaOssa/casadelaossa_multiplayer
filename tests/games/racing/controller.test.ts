@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GameModule, InputAction, InputSource, MatchResult, MatchSession } from '../../../src/core/contracts'
 import { COUNTDOWN_MS, FINISH_GRACE_MS, SILENCE_MS, TICK_HZ } from '../../../src/games/racing/config'
 import { createInputReader, startRacing, type RcView } from '../../../src/games/racing/controller'
+import { newCar } from '../../../src/games/racing/car'
+import { stWire } from '../../../src/games/racing/protocol'
 import { formatRaceTime } from '../../../src/games/racing/race'
 import { pointAt, project } from '../../../src/games/racing/track'
 import { TRACKS } from '../../../src/games/racing/tracks'
@@ -48,6 +50,11 @@ function fakeClock() {
       const end = t + max
       do this.advance(TICK)
       while (!cond() && t < end)
+    },
+    /** Pasa el tiempo sin que salte ningún temporizador (pestaña congelada): luego siguen desde ahí. */
+    freeze(ms: number) {
+      t += ms
+      for (const tm of timers.values()) tm.due += ms
     },
     pending: () => timers.size,
   }
@@ -609,5 +616,139 @@ describe('startRacing: stop', () => {
     clock.advance(500)
     c.stop()
     expect(clock.pending()).toBe(0)
+  })
+})
+
+describe('startRacing: extras', () => {
+  it('en la estela del rival entra el rebufo; sin rival delante, no', () => {
+    const clock = fakeClock()
+    const { pair, guest } = setup()
+    // El invitado corre; el anfitrión simulado va 100 u por delante, igual de rápido.
+    start(guest, clock)
+    let seq = 0
+    const feed = (ahead: number) => {
+      const c = guest.last()?.me.car
+      if (!c) return
+      const car = { ...c, x: c.x + Math.cos(c.angle) * ahead, y: c.y + Math.sin(c.angle) * ahead }
+      pair.inject('host', stWire({ seq: ++seq, car, lap: 0, dist: 0, epoch: 'e', phase: 'racing', cd: -1 }))
+    }
+    pair.inject('host', stWire({ seq: ++seq, car: newCar(TRACK, 0), lap: 0, dist: -60, epoch: 'e', phase: 'countdown', cd: 100 }))
+    guest.keys = { moveY: -1 }
+    const run = (ms: number, ahead: number) => {
+      for (let i = 0; i < ms / TICK; i++) {
+        // La estela se mide contra el rival interpolado (con retraso): se compensa.
+        feed(ahead + Math.hypot(guest.last()?.me.car.vx ?? 0, guest.last()?.me.car.vy ?? 0) * 0.05)
+        clock.advance(TICK)
+      }
+    }
+    run(800, 100)
+    expect(guest.last().me.car.slip ?? 0).toBe(0)
+    run(900, 100)
+    expect(guest.last().me.car.slip).toBe(1)
+    run(600, 1000)
+    expect(guest.last().me.car.slip).toBe(0)
+  })
+
+  it('cuenta los choques para la sacudida y la vibración', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    start(host, clock)
+    start(guest, clock)
+    clock.advance(COUNTDOWN_MS + 500)
+    expect(host.last().crashes ?? 0).toBe(0)
+    // Todo recto: la primera curva acaba contra el muro.
+    host.keys = { moveY: -1 }
+    clock.until(() => (host.last().crashes ?? 0) > 0, 30_000)
+    expect(host.last().crashes).toBeGreaterThan(0)
+  })
+
+  it('guarda la mejor vuelta, da la noticia y en la siguiente vuelta corre el fantasma, sin tocar la red', () => {
+    localStorage.clear()
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    host.pilot = { waitMs: 0 }
+    guest.pilot = { waitMs: 0 }
+    start(host, clock, { laps: 2 })
+    start(guest, clock, { laps: 2 })
+    clock.until(() => host.last()?.me.progress.lap === 1, 120_000)
+    clock.advance(2000)
+    // La primera vuelta no tiene marca con la que compararse.
+    expect(host.last().lapNews).toEqual({ id: 1, ms: expect.any(Number), diffMs: null, record: false })
+    expect(localStorage.getItem('rc-ghost-indianapolis-v1')).not.toBeNull()
+    expect(host.last().ghost).not.toBeNull()
+    expect(ofType(host.sent, 'st').some((m) => 'ghost' in m)).toBe(false)
+    localStorage.clear()
+  })
+})
+
+describe('startRacing: la mejor vuelta solo con vueltas corridas', () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(() => localStorage.clear())
+
+  /** Carrera a una vuelta contra una marca guardada muy lenta. */
+  function raceOneLap() {
+    const slow = { ms: 90_000, s: Array.from({ length: 901 }, () => [0, 0, 0]).flat() }
+    localStorage.setItem('rc-ghost-indianapolis-v1', JSON.stringify(slow))
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    host.pilot = { waitMs: 0 }
+    start(host, clock, { laps: 1 })
+    start(guest, clock, { laps: 1 })
+    clock.until(() => host.last()?.phase === 'finished', 120_000)
+    return { clock, host }
+  }
+  const saved = () => JSON.parse(localStorage.getItem('rc-ghost-indianapolis-v1')!) as { ms: number }
+
+  it('la última vuelta, la que termina la carrera, cuenta: se guarda y se anuncia', () => {
+    const { host } = raceOneLap()
+    expect(host.last().lapNews).toMatchObject({ id: 1, record: true })
+    expect(saved().ms).toBe(host.last().lapNews!.ms)
+    expect(saved().ms).toBeLessThan(90_000)
+  })
+
+  it('después de la meta se sigue rodando, pero nada más cuenta', () => {
+    const { clock, host } = raceOneLap()
+    const news = host.last().lapNews
+    const stored = localStorage.getItem('rc-ghost-indianapolis-v1')
+    host.pilot = undefined
+    host.keys = { moveY: -1 }
+    clock.advance(20_000)
+    expect(host.last().lapNews).toEqual(news)
+    expect(localStorage.getItem('rc-ghost-indianapolis-v1')).toBe(stored)
+    expect(host.last().ghost).toBeNull()
+  })
+})
+
+describe('startRacing: una vuelta con la pestaña oculta no cuenta', () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(() => localStorage.clear())
+
+  it.each(['con los temporizadores andando', 'con la pestaña congelada'])('%s: ni fantasma ni récord; la siguiente vuelta entera sí', (how) => {
+    let visibility: DocumentVisibilityState = 'visible'
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
+    const show = (v: DocumentVisibilityState) => {
+      visibility = v
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    host.pilot = { waitMs: 0 }
+    start(host, clock, { laps: 3 })
+    start(guest, clock, { laps: 3 })
+    clock.until(() => (host.last()?.me.progress.dist ?? 0) > TRACK.length / 2, 60_000)
+    show('hidden')
+    if (how === 'con la pestaña congelada') clock.freeze(5000)
+    else clock.advance(5000)
+    show('visible')
+    clock.until(() => host.last().me.progress.lap === 1, 120_000)
+    clock.advance(1000)
+    expect(localStorage.getItem('rc-ghost-indianapolis-v1')).toBeNull()
+    expect(host.last().lapNews?.record ?? false).toBe(false)
+    expect(host.last().ghost).toBeNull()
+    clock.until(() => host.last().me.progress.lap === 2, 120_000)
+    clock.advance(1000)
+    expect(localStorage.getItem('rc-ghost-indianapolis-v1')).not.toBeNull()
+    expect(host.last().lapNews).toMatchObject({ id: 2 })
+    expect(host.last().ghost).not.toBeNull()
   })
 })

@@ -1,10 +1,10 @@
 /** Enrutado por hash: '#/match/abc' → { name: 'match', params: { id: 'abc' } }. */
 
-export type RouteName = 'login' | 'avatar' | 'menu' | 'juegos' | 'amigos' | 'match' | 'result' | 'analisis' | 'torneo' | 'rankings' | 'profile' | 'admin'
+export type RouteName = 'login' | 'avatar' | 'menu' | 'juegos' | 'amigos' | 'match' | 'entrenar' | 'result' | 'analisis' | 'torneo' | 'rankings' | 'profile' | 'admin'
 export type RouteParams = Record<string, string>
 export type Route = { name: RouteName; params: RouteParams }
 
-type Pattern = { name: RouteName; param?: string; optional?: boolean }
+type Pattern = { name: RouteName; param?: string; optional?: boolean; /** Segundo trozo, siempre opcional. */ extra?: string }
 
 const PATTERNS: Record<string, Pattern> = {
   login: { name: 'login' },
@@ -14,6 +14,7 @@ const PATTERNS: Record<string, Pattern> = {
   juegos: { name: 'juegos', param: 'game', optional: true },
   amigos: { name: 'amigos' },
   match: { name: 'match', param: 'id' },
+  entrenar: { name: 'entrenar', param: 'game', extra: 'circuit' },
   result: { name: 'result', param: 'id' },
   analisis: { name: 'analisis', param: 'id' },
   torneo: { name: 'torneo', param: 'id' },
@@ -40,17 +41,23 @@ export function parseRoute(hash: string): Route {
   const rest = parts.slice(1)
   if (!pattern.param) return rest.length === 0 ? { name: pattern.name, params: {} } : { ...FALLBACK, params: {} }
   if (rest.length === 0) return pattern.optional ? { name: pattern.name, params: {} } : { ...FALLBACK, params: {} }
-  if (rest.length > 1) return { ...FALLBACK, params: {} }
-  const value = decode(rest[0])
-  if (!value) return { ...FALLBACK, params: {} }
-  return { name: pattern.name, params: { [pattern.param]: value } }
+  if (rest.length > (pattern.extra ? 2 : 1)) return { ...FALLBACK, params: {} }
+  const params: RouteParams = {}
+  for (const [i, part] of rest.entries()) {
+    const value = decode(part)
+    if (!value) return { ...FALLBACK, params: {} }
+    params[i === 0 ? pattern.param : pattern.extra!] = value
+  }
+  return { name: pattern.name, params }
 }
 
 /** Construye el hash de una ruta: routeHash('match', { id }) → '#/match/<id>'. */
 export function routeHash(name: RouteName, params: RouteParams = {}): string {
-  const p = PATTERNS[name].param
-  const v = p ? params[p] : undefined
-  return v ? `#/${name}/${encodeURIComponent(v)}` : `#/${name}`
+  const { param, extra } = PATTERNS[name]
+  const v = param ? params[param] : undefined
+  if (!v) return `#/${name}`
+  const x = extra ? params[extra] : undefined
+  return `#/${name}/${encodeURIComponent(v)}${x ? `/${encodeURIComponent(x)}` : ''}`
 }
 
 const listeners = new Set<(r: Route) => void>()

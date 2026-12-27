@@ -5,7 +5,7 @@ import { newCar, type Car } from '../../../src/games/racing/car'
 import { MAX_SPEED } from '../../../src/games/racing/config'
 import type { RcView } from '../../../src/games/racing/controller'
 import { newProgress } from '../../../src/games/racing/race'
-import { CAR_COLORS, SKID_STYLE, PARTICLE_COLORS, PARTICLE_MAX, SKID_COLOR, cameraFor, avoidBoxes, createRaceRenderer, offscreenArrow } from '../../../src/games/racing/render'
+import { CAR_COLORS, CHARGE_COLORS, FLAME_COLOR, WIND_COLOR, SKID_STYLE, PARTICLE_COLORS, PARTICLE_MAX, SKID_COLOR, cameraFor, avoidBoxes, createRaceRenderer, offscreenArrow } from '../../../src/games/racing/render'
 import { surfaceAt, pointAt, type Surface, type Track } from '../../../src/games/racing/track'
 import { TRACKS } from '../../../src/games/racing/tracks'
 
@@ -103,7 +103,7 @@ function fakeGraphics(log: Call[]) {
   )
   return chain
 }
-type FakeImage = { key: string; x: number; y: number; visible: boolean; rot?: number }
+type FakeImage = { key: string; x: number; y: number; visible: boolean; rot?: number; alpha?: number }
 function fakePhaser() {
   const textures: string[] = []
   const canvases: Record<string, HTMLCanvasElement> = {}
@@ -119,6 +119,10 @@ function fakePhaser() {
         const im: FakeImage = { key, x, y, visible: true }
         const api = {
           setOrigin: () => api,
+          setAlpha(a: number) {
+            im.alpha = a
+            return api
+          },
           setDisplaySize: () => api,
           setScale: () => api,
           setRotation(r: number) {
@@ -543,5 +547,182 @@ describe('partículas de las ruedas traseras', () => {
     // El tope se alcanza (hay más emisión que 60 en 500 ms) y no se pasa.
     expect(maxLive).toBe(PARTICLE_MAX * 2)
     expect(f.images.length).toBe(created)
+  })
+})
+
+describe('turbo, rebufo, choque y fantasma en el renderizador', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    vi.spyOn(motion, 'prefersReducedMotion').mockImplementation(() => reduced)
+  })
+  afterEach(() => vi.restoreAllMocks())
+  let now = 1000
+  let reduced = false
+
+  function mount() {
+    const f = fakePhaser()
+    const r = createRaceRenderer(f.Phaser as never, document.createElement('div'), track)
+    f.create()
+    const draw = (v: RcView) => {
+      f.log.length = 0
+      now += 16
+      r.draw(v)
+    }
+    return { f, draw }
+  }
+  const styled = (log: Call[], fn: string, color: number) => log.some((c) => c[0] === fn && c.includes(color))
+  const still = { x: 100, y: 200, vx: 0, vy: 0 }
+
+  it('el anillo de carga cambia de color: gris, amarillo, naranja; sin carga, no está', () => {
+    reduced = false
+    const { f, draw } = mount()
+    draw(view({}, still))
+    expect(f.log.some((c) => c[0] === 'arc')).toBe(false)
+    for (const [charge, color] of [[0.2, CHARGE_COLORS.low], [0.5, CHARGE_COLORS.mid], [0.9, CHARGE_COLORS.high]] as const) {
+      draw(view({}, { ...still, charge }))
+      expect(f.log.some((c) => c[0] === 'arc')).toBe(true)
+      expect(styled(f.log, 'lineStyle', color)).toBe(true)
+    }
+  })
+
+  it('con turbo hay llama (también la del rival) y la cámara aleja un poco', () => {
+    reduced = false
+    const a = mount()
+    a.draw(view({}, still))
+    const zoom = a.f.cam.zoom
+    expect(styled(a.f.log, 'fillStyle', FLAME_COLOR)).toBe(false)
+    a.draw(view({}, still, { boost: 0.5 }))
+    expect(styled(a.f.log, 'fillStyle', FLAME_COLOR)).toBe(true)
+    for (let i = 0; i < 60; i++) a.draw(view({}, { ...still, boost: 1 }))
+    expect(styled(a.f.log, 'fillStyle', FLAME_COLOR)).toBe(true)
+    expect(a.f.cam.zoom).toBeLessThan(zoom * 0.97)
+  })
+
+  it('el rebufo dibuja líneas de viento', () => {
+    reduced = false
+    const { f, draw } = mount()
+    draw(view({}, still))
+    expect(styled(f.log, 'lineStyle', WIND_COLOR)).toBe(false)
+    draw(view({}, { ...still, slip: 1 }))
+    expect(styled(f.log, 'lineStyle', WIND_COLOR)).toBe(true)
+  })
+
+  it('con movimiento reducido: anillo y llama sí; viento, chispas, zoom, sacudida y vibración no', () => {
+    reduced = true
+    const vibrate = vi.fn()
+    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+    const { f, draw } = mount()
+    draw(view({ crashes: 0 }, still))
+    const { zoom, cx } = f.cam
+    for (let i = 0; i < 30; i++) draw(view({ crashes: 1 }, { ...still, charge: 0.9, boost: 1, slip: 1, skid: 1 }))
+    expect(f.log.some((c) => c[0] === 'arc')).toBe(true)
+    expect(styled(f.log, 'fillStyle', FLAME_COLOR)).toBe(true)
+    expect(styled(f.log, 'lineStyle', WIND_COLOR)).toBe(false)
+    expect(styled(f.log, 'fillStyle', CHARGE_COLORS.high)).toBe(false)
+    expect(f.cam.zoom).toBeCloseTo(zoom)
+    expect(f.cam.cx).toBeCloseTo(cx)
+    expect(vibrate).not.toHaveBeenCalled()
+  })
+
+  it('chispas al cargar; choque: sacudida corta y vibración de 25 ms, una vez', () => {
+    reduced = false
+    const vibrate = vi.fn()
+    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+    const { f, draw } = mount()
+    for (let i = 0; i < 3; i++) draw(view({}, { ...still, x: 100 + i * 8, charge: 0.9, skid: 1 }))
+    expect(styled(f.log, 'fillStyle', CHARGE_COLORS.high)).toBe(true)
+    draw(view({ crashes: 0 }, still))
+    const cx = f.cam.cx
+    draw(view({ crashes: 1 }, still))
+    draw(view({ crashes: 1 }, still))
+    expect(vibrate).toHaveBeenCalledTimes(1)
+    expect(vibrate).toHaveBeenCalledWith(25)
+    expect(Math.abs(f.cam.cx - cx) * f.cam.zoom).toBeGreaterThan(0.5)
+    expect(Math.abs(f.cam.cx - cx) * f.cam.zoom).toBeLessThanOrEqual(5)
+    now += 1000
+    draw(view({ crashes: 1 }, still))
+    expect(f.cam.cx).toBeCloseTo(cx)
+  })
+
+  it('el fantasma: sprite propio con contorno y alfa 0,4, solo cuando lo hay', () => {
+    reduced = false
+    const { f, draw } = mount()
+    const ghost = f.images.find((i) => i.alpha === 0.4)!
+    expect(ghost.key).toBe('rc-ghost-f1')
+    draw(view({ ghost: null }, still))
+    expect(ghost.visible).toBe(false)
+    draw(view({ ghost: { x: 50, y: 60, angle: 1 } }, still))
+    expect([ghost.visible, ghost.x, ghost.y, ghost.rot]).toEqual([true, 50, 60, 1])
+  })
+})
+
+describe('la flecha esquiva los mandos táctiles', () => {
+  let now = 1000
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    document.body.replaceChildren()
+  })
+
+  const rect = (x0: number, y0: number, w: number, h: number) =>
+    ({ left: x0, top: y0, right: x0 + w, bottom: y0 + h, width: w, height: h }) as DOMRect
+
+  it.each(['rc-wheel', 'rc-btn', 'rc-stick-base', 'rc-tilt', 'rc-mode-btn'])(
+    '.%s: la flecha no cae encima; se mide al montar y al redimensionar, no en cada fotograma',
+    (cls) => {
+      const root = document.createElement('div')
+      root.className = 'rc-root'
+      const box = document.createElement('div')
+      const stage = document.createElement('div')
+      const pad = document.createElement('div')
+      pad.className = 'rc-pad'
+      const control = document.createElement('div')
+      control.className = cls
+      pad.append(control)
+      box.append(stage)
+      root.append(box, pad)
+      document.body.append(root)
+      // Abajo a la izquierda, donde cae la flecha de un rival a la izquierda y abajo (vista 800 × 500).
+      let where = rect(0, 380, 140, 120)
+      const spy = vi.fn(() => where)
+      control.getBoundingClientRect = spy
+      const f = fakePhaser()
+      const r = createRaceRenderer(f.Phaser as never, stage, track)
+      f.create()
+      const arrow = stage.querySelector<HTMLElement>('.rc-arrow')!
+      const at = () => ({ x: parseFloat(arrow.style.left), y: parseFloat(arrow.style.top) })
+      const inside = (p: { x: number; y: number }) => p.x < 140 + 30 && p.y > 380 - 26
+      const draw = () => {
+        now += 1000
+        r.draw(view({ gapMs: 1400 }, { x: 0, y: 0 }, { x: -4000, y: 2500 }))
+      }
+      for (let i = 0; i < 20; i++) draw()
+      expect(arrow.hidden).toBe(false)
+      expect(inside(at())).toBe(false)
+      expect(spy).toHaveBeenCalledTimes(1)
+      // Al redimensionar se vuelve a medir: ya no hay nada ahí.
+      where = rect(600, 0, 100, 100)
+      window.dispatchEvent(new Event('resize'))
+      draw()
+      expect(spy).toHaveBeenCalledTimes(2)
+      expect(inside(at())).toBe(true)
+      r.destroy()
+      window.dispatchEvent(new Event('resize'))
+    },
+  )
+
+  it('sin sitio moviendo un solo eje, se aparta en los dos', () => {
+    // Esquina ocupada en L: hacia un lado y hacia arriba sigue habiendo mando.
+    const boxes = [
+      { x0: 0, y0: 380, x1: 300, y1: 500 },
+      { x0: 0, y0: 200, x1: 100, y1: 500 },
+    ]
+    const p = avoidBoxes({ x: 40, y: 460 }, boxes, 800, 500)
+    const hit = boxes.some((b) => p.x + 30 > b.x0 && p.x - 30 < b.x1 && p.y + 26 > b.y0 && p.y - 26 < b.y1)
+    expect(hit).toBe(false)
   })
 })

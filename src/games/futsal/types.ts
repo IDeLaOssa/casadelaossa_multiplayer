@@ -1,6 +1,7 @@
 // Tipos del mundo del fútbol sala (sin dependencias, para que keeper.ts y physics.ts no se importen en círculo).
 export type Vec = { x: number; y: number }
-export type Body = Vec & { vx: number; vy: number }
+/** `spin`: efecto del balón suelto, en [−1, 1] (ausente = 0); curva hacia (−vy, vx) si es positivo. */
+export type Body = Vec & { vx: number; vy: number; spin?: number }
 /** El anfitrión defiende la portería de abajo (y = FIELD_H) y el invitado la de arriba (y = 0). */
 export type Side = 'host' | 'guest'
 export type KeeperLevel = 'facil' | 'normal' | 'dificil'
@@ -17,9 +18,10 @@ export type Player = Body & {
 export type Keeper = { x: number; vx: number }
 /**
  * Entrada de un jugador. `aim` es el punto del MUNDO al que apunta el ratón (null sin ratón);
- * solo desvía el chute (shotDir) y nunca viaja por la red.
+ * solo desvía el chute (shotDir) y nunca viaja por la red. `aimDir` es la dirección del MUNDO
+ * fijada arrastrando el botón de chutar; manda sobre `aim`.
  */
-export type PlayerInput = { mx: number; my: number; shoot: boolean; dribble: number; steal: number; aim: Vec | null }
+export type PlayerInput = { mx: number; my: number; shoot: boolean; dribble: number; steal: number; aim: Vec | null; aimDir?: Vec | null }
 export type World = {
   tick: number
   ball: Body

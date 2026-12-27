@@ -1,14 +1,17 @@
-import type { GameInstance, GameModule, MatchSession } from '../../core/contracts'
+import type { GameInstance, GameModule, InputSource, MatchSession } from '../../core/contracts'
 import { mergeInputs } from '../court/touch'
-import { netLevel, netText } from '../court/hud'
+import { HELP_MS, netLevel, netText } from '../court/hud'
+import { practiceMatchSession } from '../court/practice'
 import { raceLaps } from './config'
 import { startRacing, type RcView } from './controller'
+import { loadGhostOn, saveGhostOn, type LapNews } from './ghost'
 import { createMinimap } from './minimap'
+import { startRacingPractice, type PracticeRcView } from './practice'
 import { circuitOption } from './preview'
 import { bestLast, formatGap, formatRaceTime, lapTimes, raceScoreFits } from './race'
 import type { RaceRenderer } from './render'
 import { createRacePad } from './touch'
-import { resolveCircuit, trackById } from './tracks'
+import { resolveCircuit, trackById, type CircuitId } from './tracks'
 import './racing.css'
 
 /** Carga Phaser cuanto antes; el navegador reutiliza la misma promesa del módulo. */
@@ -16,6 +19,8 @@ const loadPhaser = () => import('phaser')
 
 /** El indicador de conexión se refresca como mucho cada tanto (ms). */
 const NET_REFRESH_MS = 500
+/** La diferencia de la vuelta (y «¡Mejor vuelta!») se queda en el HUD este tiempo (ms). */
+const NEWS_SHOW_MS = 4000
 /** «¡YA!» se queda en pantalla este tiempo tras la salida (ms). */
 const GO_SHOW_MS = 800
 
@@ -37,7 +42,17 @@ function setHidden(e: HTMLElement, hidden: boolean): void {
 
 export { formatGap }
 
-export function mountRacing(container: HTMLElement, session: MatchSession): GameInstance {
+const newsText = (n: LapNews) => `${n.record ? '¡Mejor vuelta!' : 'Vuelta'} ${formatGap(n.diffMs!)}`
+
+/** En el entrenamiento, el bucle local que sustituye al controlador de la partida. */
+type PracticeStart = (
+  input: InputSource,
+  circuit: CircuitId,
+  onFrame: (v: PracticeRcView) => void,
+  autoThrottle: () => boolean,
+) => { ready(): void; stop(): void }
+
+export function mountRacing(container: HTMLElement, session: MatchSession, practice?: PracticeStart): GameInstance {
   // Lo primero: pedir Phaser y la capa de dibujo, en paralelo con el montaje del DOM.
   const loading = Promise.all([loadPhaser(), import('./render')])
   // Las opciones de la sesión llegan sin resolver: «Al azar» se concreta aquí con el matchId.
@@ -71,7 +86,9 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
   const nameRow = (side: string, name: string, cls: string) => {
     const li = el('li', `rc-name ${cls}`)
     li.dataset.side = side
-    li.append(el('span', 'rc-dot'), el('span', 'rc-name-text', name))
+    const text = el('span', 'rc-name-text', name)
+    text.dataset.player = side === mySide ? 'me' : 'opponent'
+    li.append(el('span', 'rc-dot'), text)
     return li
   }
   const mySide = session.isHost ? 'host' : 'guest'
@@ -83,7 +100,32 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
   names.append(nameEls[mySide]!, nameEls[rivalSide]!)
   // Sin aria-live: cambia a menudo y no debe interrumpir al lector de pantalla.
   const net = el('p', 'rc-net', '— ms')
-  hud.append(row1, row2, best, names, net)
+  // Fantasma de la mejor vuelta: se apaga desde el menú de mandos (táctil) o este botón (ratón).
+  let ghostOn = loadGhostOn()
+  const ghostBtn = el('button', 'rc-ghost-btn')
+  ghostBtn.type = 'button'
+  const paintGhostBtn = () => {
+    ghostBtn.textContent = `Fantasma: ${ghostOn ? 'sí' : 'no'}`
+    ghostBtn.setAttribute('aria-pressed', String(ghostOn))
+  }
+  const ghostSwitch = {
+    on: () => ghostOn,
+    toggle: () => {
+      ghostOn = !ghostOn
+      saveGhostOn(ghostOn)
+      paintGhostBtn()
+    },
+  }
+  ghostBtn.addEventListener('click', ghostSwitch.toggle)
+  // Sin quedarse con el foco: Espacio es el freno de mano.
+  ghostBtn.addEventListener('mousedown', (e) => e.preventDefault())
+  paintGhostBtn()
+  // Entrenando no hay posición ni rival: el récord del circuito y que se vea que es un entrenamiento.
+  const record = el('span', 'rc-record')
+  if (practice) {
+    row2.replaceChildren(record)
+    hud.append(row1, row2, best, el('p', 'rc-practice', 'Entrenamiento'), ghostBtn)
+  } else hud.append(row1, row2, best, names, net, ghostBtn)
 
   const minimap = createMinimap(track)
   const countdown = el('div', 'rc-countdown')
@@ -97,7 +139,8 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
   result.hidden = true
   box.append(stage, hud, minimap.el, countdown, wait, result)
 
-  // Controles, en una línea bajo el juego: el de teclado en escritorio y el táctil en el móvil (CSS).
+  // Controles, en un rótulo sobre el juego durante los primeros segundos: el de teclado en
+  // escritorio y el táctil en el móvil (CSS).
   const help = el('p', 'rc-help')
   help.append(
     el('span', 'rc-help-keys', 'Acelerar: W o ↑ · Frenar: S o ↓ · Girar: A/D o ←/→ · Derrapar: Espacio (freno de mano)'),
@@ -105,9 +148,10 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
   )
   // El joystick apunta a una dirección de la pantalla: necesita saber hacia dónde mira mi coche.
   let myCar: RcView['me']['car'] | null = null
-  const pad = createRacePad({ car: () => myCar })
+  const pad = createRacePad({ car: () => myCar, ghost: ghostSwitch })
   root.append(box, help, pad.el)
   container.append(root)
+  const helpTimer = setTimeout(() => (help.hidden = true), HELP_MS)
   // Un clic o un toque en el juego no es el freno de mano (botón 0 del ratón = action1).
   const onDown = (e: PointerEvent) => e.stopPropagation()
   root.addEventListener('pointerdown', onDown)
@@ -119,6 +163,26 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
     netAt = now
     setText(net, netText(v.transport, session.net.route?.() ?? null, v.rttMs))
     net.dataset.level = netLevel(v.rttMs)
+  }
+
+  let newsId = 0
+  let newsUntil = 0
+  /** La línea de «Mejor · Última» la ocupa unos segundos la diferencia de la vuelta recién cerrada. */
+  function showBest(v: RcView) {
+    const now = performance.now()
+    const n = v.lapNews
+    if (n && n.id !== newsId) {
+      newsId = n.id
+      if (n.diffMs !== null) {
+        newsUntil = now + NEWS_SHOW_MS
+        setText(best, newsText(n))
+        best.dataset.news = n.record ? 'record' : n.diffMs > 0 ? 'slow' : 'fast'
+      }
+    }
+    if (now < newsUntil) return
+    delete best.dataset.news
+    const bl = bestLast(lapTimes(v.me.progress, v.track))
+    setText(best, bl ? `Mejor ${formatRaceTime(bl.best)} · Última ${formatRaceTime(bl.last)}` : 'Mejor — · Última —')
   }
 
   let resultKey = ''
@@ -152,14 +216,8 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
   // última vista en `window.__rcView`.
   const expose = import.meta.env.VITE_USE_EMULATORS === 'true'
 
-  function onFrame(v: RcView) {
-    if (destroyed) return
-    myCar = v.me.car
-    const p = v.me.progress
-    setText(lap, `Vuelta ${Math.min(v.laps, p.lap + 1)}/${v.laps}`)
-    setText(time, formatRaceTime(v.raceMs))
-    const bl = bestLast(lapTimes(p, v.track))
-    setText(best, bl ? `Mejor ${formatRaceTime(bl.best)} · Última ${formatRaceTime(bl.last)}` : 'Mejor — · Última —')
+  /** Posición, distancia y orden: solo en la carrera. */
+  function showRivals(v: RcView) {
     const place = v.order.indexOf(v.me.side)
     setText(pos, `${place < 0 ? 1 : place + 1}.º`)
     const showGap = v.gapMs !== null && (v.phase === 'racing' || v.phase === 'finished' || v.phase === 'over')
@@ -171,29 +229,48 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
       const li = nameEls[side]
       if (li && names.children[i] !== li) names.insertBefore(li, names.children[i] ?? null)
     })
+  }
+
+  function onFrame(v: RcView) {
+    if (destroyed) return
+    myCar = v.me.car
+    const p = v.me.progress
+    if (practice) {
+      const { lapMs, recordMs } = v as PracticeRcView
+      setText(lap, `Vuelta ${p.lap + 1}`)
+      setText(time, formatRaceTime(lapMs))
+      setText(record, recordMs === null ? 'Sin récord' : `Récord ${formatRaceTime(recordMs)}`)
+    } else {
+      setText(lap, `Vuelta ${Math.min(v.laps, p.lap + 1)}/${v.laps}`)
+      setText(time, formatRaceTime(v.raceMs))
+    }
+    showBest(v)
+    if (!practice) showRivals(v)
     // Cuenta atrás «3·2·1» y «¡YA!» al salir.
     const cd = v.phase === 'countdown' ? String(Math.max(1, Math.ceil(v.countdownMs / 1000))) : v.phase === 'racing' && v.raceMs < GO_SHOW_MS ? '¡YA!' : ''
     setHidden(countdown, cd === '')
     if (cd) setText(countdown, cd)
     countdown.classList.toggle('rc-go', cd === '¡YA!')
     // Antes de la salida el aviso va centrado; en plena carrera es una tira pequeña arriba.
-    setHidden(wait, v.phase !== 'waiting' && !v.rivalSilent)
+    setHidden(wait, practice !== undefined || (v.phase !== 'waiting' && !v.rivalSilent))
     wait.classList.toggle('rc-wait-race', v.phase !== 'waiting')
     showResult(v)
-    showNet(v)
+    if (!practice) showNet(v)
     minimap.draw(v.me.car, v.rivals.map((r) => r.car))
     if (expose) {
       root.dataset.transport = v.transport
       ;(window as unknown as { __rcView?: RcView }).__rcView = v
     }
-    renderer?.draw(v)
+    renderer?.draw(ghostOn ? v : { ...v, ghost: null })
   }
 
   // El controlador lee la entrada de la partida (teclado) sumada al pad táctil; con el pad en
   // uso, se acelera solo mientras no se frena.
-  const controller = startRacing({ ...session, input: mergeInputs(session.input, pad) }, circuit, onFrame, undefined, {
-    autoThrottle: () => pad.active(),
-  })
+  const input = mergeInputs(session.input, pad)
+  const autoThrottle = () => pad.active()
+  const controller = practice
+    ? practice(input, circuit, onFrame, autoThrottle)
+    : startRacing({ ...session, input }, circuit, onFrame, undefined, { autoThrottle })
 
   // ---- Phaser, de forma diferida ----
   // Con el circuito dibujado, el controlador empieza a saludar al rival.
@@ -222,6 +299,7 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
       if (destroyed) return
       destroyed = true
       controller.stop()
+      clearTimeout(helpTimer)
       // Solo el pad: la entrada de la sesión es de quien la creó.
       pad.destroy()
       renderer?.destroy()
@@ -240,6 +318,11 @@ export const racingModule: GameModule = {
   options: [circuitOption],
   resolveOptions: (options, matchId) => ({ ...options, circuit: resolveCircuit(options.circuit, matchId) }),
   preload: loadPhaser,
-  mount: mountRacing,
+  mount: (container, session) => mountRacing(container, session),
+  practice: (container, session) =>
+    mountRacing(container, practiceMatchSession('racing', session, ''), (input, circuit, onFrame, autoThrottle) =>
+      startRacingPractice(input, circuit, onFrame, undefined, { autoThrottle }),
+    ),
+  immersive: true,
   checkScore: raceScoreFits,
 }

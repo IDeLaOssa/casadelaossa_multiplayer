@@ -26,7 +26,7 @@ const SWIPE_MIN = 50
 
 const BUSY_TITLE = 'Tienes una partida en curso: termínala antes de retar.'
 
-/** Jugar: pestañas de juegos, su escenario con mi personaje, los rivales libres y el botón de retar. */
+/** Jugar: pestañas de juegos, su escenario con mi personaje, los rivales libres y los botones de retar y entrenar. */
 export function render(container: HTMLElement, params: GamesParams): Cleanup {
   const n = GAME_CATALOG.length
   const initial = GAME_CATALOG.findIndex((g) => g.id === params.game)
@@ -134,6 +134,10 @@ export function render(container: HTMLElement, params: GamesParams): Cleanup {
       closeFlow?.()
       closeFlow = startChallengeFlow({ me: params.uid, opponent, game: g.id })
     })
+    // Entrenar no depende de nadie: ni de rivales libres ni de tener una partida a medias.
+    const train = h('button', { class: 'jc-train', type: 'button' }, 'Entrenar')
+    train.hidden = !getGame(g.id)?.practice
+    train.addEventListener('click', () => navigate(routeHash('entrenar', { game: g.id })))
     const c: Card = {
       pic: h('div', { class: 'jc-me' }),
       elo: h('div', { class: 'jc-elo' }),
@@ -161,7 +165,7 @@ export function render(container: HTMLElement, params: GamesParams): Cleanup {
           ),
           c.rivals,
         ),
-        btn,
+        h('div', { class: 'jc-actions' }, btn, train),
       ),
     )
   }

@@ -11,6 +11,8 @@ export type BoardView = {
   targets: Square[]
   lastMove: { from: Square; to: Square } | null
   check: Square | null
+  /** Jugada preparada para cuando me toque. */
+  premove?: { from: Square; to: Square } | null
   /** Casillas con pieza que se pueden coger (arrastrar). */
   draggable: (sq: Square) => boolean
 }
@@ -193,10 +195,13 @@ export function createBoard(orientation: Color, h: BoardHandlers): Board {
       b.classList.toggle('capture', t && !!p)
       b.classList.toggle('last', !!v.lastMove && (v.lastMove.from === sq || v.lastMove.to === sq))
       b.classList.toggle('check', v.check === sq)
+      const prepared = !!v.premove && (v.premove.from === sq || v.premove.to === sq)
+      b.classList.toggle('premove', prepared)
       b.classList.toggle('grab', v.draggable(sq))
       const parts = [sq, p ? pieceName(p.type, p.color) : 'vacía']
       if (v.check === sq) parts.push('en jaque')
       if (v.selected === sq) parts.push('seleccionada')
+      if (prepared) parts.push('jugada preparada')
       if (t) parts.push(p ? 'se puede capturar' : 'movimiento posible')
       b.setAttribute('aria-label', parts.join(', '))
       b.setAttribute('aria-pressed', String(v.selected === sq))

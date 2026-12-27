@@ -112,3 +112,27 @@ describe('stWire', () => {
     expect(parseMsg(w)).toEqual(w)
   })
 })
+
+describe('rally (golpes seguidos sin gol)', () => {
+  const p = { x: 1, y: 2, vx: 3, vy: 4 }
+  it('es opcional y entero de 0 a 999, y viaja con el disco', () => {
+    for (const rally of [0, 1, 999]) expect(parseMsg({ ...guestSt(), p, rally })).toEqual({ ...guestSt(), p, rally })
+    expect(parseMsg({ ...guestSt(), p })).toEqual({ ...guestSt(), p })
+  })
+  it('un entero mayor que 999 se acota: no se pierde el resto del estado', () => {
+    for (const rally of [1000, 5000, 1e20]) expect(parseMsg({ ...guestSt(), p, rally })).toEqual({ ...guestSt(), p, rally: 999 })
+  })
+  it('mal formado o sin disco, se rechaza el mensaje', () => {
+    for (const rally of [-1, 1.5, NaN, Infinity, '3', null]) expect(parseMsg({ ...guestSt(), p, rally })).toBeNull()
+    const noP: Record<string, unknown> = { ...guestSt() }
+    delete noP.p
+    expect(parseMsg({ ...noP, rally: 3 })).toBeNull()
+  })
+  it('stWire lo manda solo con el disco, si no es 0 y acotado a 999', () => {
+    const base = { seq: 1, m: { x: 0, y: 0 }, hseq: 0, own: 'host' as const }
+    expect(stWire({ ...base, p, rally: 7 }).rally).toBe(7)
+    expect(stWire({ ...base, p, rally: 5000 }).rally).toBe(999)
+    expect('rally' in stWire({ ...base, p, rally: 0 })).toBe(false)
+    expect('rally' in stWire({ ...base, rally: 7 })).toBe(false)
+  })
+})

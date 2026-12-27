@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Avatar } from '../../../src/core/types'
 import { FRAMES } from '../../../src/games/court/anim'
-import { BALL_R, COURT_H, COURT_W, PLAYER_R, RIM } from '../../../src/games/basketball/config'
+import { BALL_R, COURT_H, PLAYER_R, RIM } from '../../../src/games/basketball/config'
 import type { BcView } from '../../../src/games/basketball/controller'
 import { initialWorld } from '../../../src/games/basketball/physics'
 import {
@@ -11,8 +11,10 @@ import {
   COURT_MARGIN,
   COURT_COLORS,
   ballScale,
+  LABEL_MS,
   createCourtRenderer,
   defaultAvatar,
+  meterModel,
   sceneLayout,
   shotArc,
 } from '../../../src/games/basketball/render'
@@ -86,7 +88,7 @@ function fakeGraphics(log: Call[]) {
   return chain
 }
 type FakeImage = { id: string; key: string; x: number; y: number; depth: number; alpha: number; rotation: number; originY: number; displayHeight: number }
-type FakeText = { text: string; visible: boolean; x: number; y: number; alpha: number; color: string }
+type FakeText = { text: string; visible: boolean; x: number; y: number; alpha: number; color: string; originX?: number; width?: number; height?: number }
 function fakePhaser() {
   const textures: string[] = []
   const images: FakeImage[] = []
@@ -94,14 +96,18 @@ function fakePhaser() {
   const log: Call[] = []
   let config: { width: number; height: number; scene: { create(this: unknown): void } } | null = null
   const destroy = vi.fn()
+  const resize = vi.fn()
   const scene = {
     add: {
       graphics: () => fakeGraphics(log),
       text: (x: number, y: number, text: string) => {
         const t: FakeText = { text, visible: true, x, y, alpha: 1, color: '' }
         const api = {
-          setOrigin: () => api,
+          get width() { return t.width },
+          get height() { return t.height },
+          setOrigin(x: number) { t.originX = x; return api },
           setDepth: () => api,
+          setScale: () => api,
           setVisible(v: boolean) { t.visible = v; return api },
           setPosition(x2: number, y2: number) { t.x = x2; t.y = y2; return api },
           setText(s: string) { t.text = s; return api },
@@ -126,14 +132,15 @@ function fakePhaser() {
         return api
       },
     },
+    cameras: { main: { setZoom: vi.fn(), centerOn: vi.fn() } },
     textures: { addCanvas: (key: string) => { textures.push(key) } },
   }
   const Phaser = {
     AUTO: 0,
     Scale: { FIT: 1, CENTER_BOTH: 1 },
-    Game: vi.fn(function (this: unknown, c: typeof config) { config = c; return { destroy } }),
+    Game: vi.fn(function (this: unknown, c: typeof config) { config = c; return { destroy, scale: { resize } } }),
   }
-  return { Phaser, textures, images, texts, log, destroy, create: () => config!.scene.create.call(scene), config: () => config! }
+  return { Phaser, textures, images, resize, texts, log, destroy, camera: scene.cameras.main, create: () => config!.scene.create.call(scene), config: () => config! }
 }
 
 describe('createCourtRenderer con Phaser simulado', () => {
@@ -142,11 +149,31 @@ describe('createCourtRenderer con Phaser simulado', () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
-  it('el lienzo es la pista más el margen', () => {
+  it('el lienzo mide lo que su contenedor y se redimensiona con él (800 × 500 si aún no mide)', () => {
+    let notify = () => {}
+    const disconnect = vi.fn()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { notify = cb }
+      observe() {}
+      disconnect = disconnect
+    })
+    const unsized = fakePhaser()
+    createCourtRenderer(unsized.Phaser as never, document.createElement('div'), 'host')
+    expect([unsized.config().width, unsized.config().height]).toEqual([800, 500])
+
+    const parent = document.createElement('div')
+    let size = { w: 390, h: 664 }
+    Object.defineProperty(parent, 'clientWidth', { get: () => size.w })
+    Object.defineProperty(parent, 'clientHeight', { get: () => size.h })
     const f = fakePhaser()
-    createCourtRenderer(f.Phaser as never, document.createElement('div'), 'host')
-    expect(f.config().width).toBe(COURT_W + 2 * COURT_MARGIN.x)
-    expect(f.config().height).toBe(COURT_H + COURT_MARGIN.top + COURT_MARGIN.bottom)
+    const renderer = createCourtRenderer(f.Phaser as never, parent, 'host')
+    expect([f.config().width, f.config().height]).toEqual([390, 664])
+    size = { w: 664, h: 390 }
+    notify()
+    expect(f.resize).toHaveBeenLastCalledWith(664, 390)
+    renderer.destroy()
+    expect(disconnect).toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
 
   it('crea una textura por postura de cada avatar (2 jugadores) y una imagen de pie para cada uno', () => {
@@ -155,7 +182,8 @@ describe('createCourtRenderer con Phaser simulado', () => {
     createCourtRenderer(f.Phaser as never, document.createElement('div'), 'host', onReady, { mine: AV, rival: null })
     f.create()
     expect(onReady).toHaveBeenCalledTimes(1)
-    expect(new Set(f.textures).size).toBe(2 * FRAMES.length)
+    // Las posturas de andar y la de tiro (brazos arriba).
+    expect(new Set(f.textures).size).toBe(2 * (FRAMES.length + 1))
     expect(f.images).toHaveLength(2)
     for (const im of f.images) {
       expect(im.key.endsWith('-stand')).toBe(true)
@@ -208,17 +236,122 @@ describe('createCourtRenderer con Phaser simulado', () => {
     expect(hi).toBeCloseTo(BALL_R * ballScale(150), 5)
   })
 
-  it('el medidor solo se ve mientras alguien está en estado «shooting»', () => {
+  it('el medidor solo lo ve quien tira', () => {
     const f = fakePhaser()
     const r = createCourtRenderer(f.Phaser as never, document.createElement('div'), 'host')
     f.create()
-    const rects = (shooting: boolean) => {
+    const meters = (side: Side | null) => {
       f.log.length = 0
-      r.draw(view('host', (w) => { if (shooting) w.players.host = { ...w.players.host, state: 'shooting', meterMs: 300 } }))
-      return f.log.filter((c) => c[0] === 'fillRect' && c[3] === METER_W).length
+      r.draw(view('host', (w) => { if (side) w.players[side] = { ...w.players[side], state: 'shooting', meterMs: 300 } }))
+      return f.log.filter((c) => c[0] === 'fillStyle' && c[1] === COURT_COLORS.meterBack).length
     }
-    expect(rects(false)).toBe(0)
-    expect(rects(true)).toBeGreaterThan(0)
+    expect(meters(null)).toBe(0)
+    expect(meters('guest')).toBe(0)
+    expect(meters('host')).toBeGreaterThan(0)
+  })
+
+  it('el medidor se llena de 0 a 950 ms con la ventana en 620, y se encoge si te defienden', () => {
+    const w = (guestX: number) =>
+      view('host', (w) => {
+        w.players.host = { ...w.players.host, x: 440, y: 350, state: 'shooting', meterMs: 475 }
+        w.players.guest = { ...w.players.guest, x: guestX, y: 350 }
+      }).world
+    const free = meterModel(w(900), 'host')
+    expect(free.v).toBeCloseTo(0.5, 9)
+    expect((free.g0 + free.g1) / 2).toBeCloseTo(620 / 950, 9)
+    const tight = meterModel(w(490), 'host')
+    expect(tight.g1 - tight.g0).toBeLessThan(free.g1 - free.g0)
+  })
+
+  describe('rótulo al soltar', () => {
+    const setup = (side: Side = 'host') => {
+      const f = fakePhaser()
+      const r = createCourtRenderer(f.Phaser as never, document.createElement('div'), 'host')
+      f.create()
+      const now = vi.spyOn(performance, 'now')
+      const draw = (t: number, f2: (w: BcView['world']) => void = () => {}) => {
+        now.mockReturnValue(t)
+        r.draw(view('host', f2))
+      }
+      const shown = () => f.texts.filter((t) => t.visible).map((t) => t.text)
+      const released = (timing: 'green' | 'early' | 'veryLate', contest: number) => (w: BcView['world']) => {
+        w.shot = { n: 1, by: side, points: 2, make: true, from: { x: 600, y: 350 }, t: 10, T: 900, seed: 1, kind: 'jump', timing, contest }
+      }
+      return { draw, shown, released, f }
+    }
+
+    it('«¡Perfecto!» y «Libre» durante 900 ms', () => {
+      const { draw, shown, released } = setup()
+      draw(0)
+      draw(100, released('green', 0))
+      expect(shown()).toEqual(expect.arrayContaining(['¡Perfecto!', 'Libre']))
+      draw(100 + LABEL_MS - 1, released('green', 0))
+      expect(shown()).toContain('¡Perfecto!')
+      draw(100 + LABEL_MS, released('green', 0))
+      expect(shown()).not.toContain('¡Perfecto!')
+      expect(shown()).not.toContain('Libre')
+    })
+
+    it('el rótulo va al lado contrario del aro, fuera del camino del balón', () => {
+      const { draw, released, f } = setup()
+      draw(0, (w) => { w.players.host = { ...w.players.host, x: 600, y: 350 }; released('green', 0)(w) })
+      for (const t of f.texts.filter((t) => t.visible)) {
+        expect(t.originX).toBe(1) // acaba en x y crece hacia la izquierda
+        expect(t.x).toBeLessThanOrEqual(600 + COURT_MARGIN.x - BALL_R)
+      }
+    })
+
+    it('pegado al borde inferior, las dos líneas del rótulo bajo los pies no se salen de la vista', () => {
+      const f = fakePhaser()
+      const r = createCourtRenderer(f.Phaser as never, document.createElement('div'), 'host', undefined, undefined, () => ({
+        insets: { top: 0, right: 0, bottom: 200, left: 0 },
+        minSpan: Infinity,
+      }))
+      f.create()
+      const now = vi.spyOn(performance, 'now')
+      const draw = (t: number, shot: boolean) => {
+        now.mockReturnValue(t)
+        r.draw(view('host', (w) => {
+          w.players.host = { ...w.players.host, x: 300, y: COURT_H - PLAYER_R }
+          if (shot) w.shot = { n: 1, by: 'host', points: 2, make: true, from: { x: 300, y: 350 }, t: 10, T: 900, seed: 1, kind: 'jump', timing: 'early', contest: 0 }
+        }))
+      }
+      draw(0, false)
+      // Tan anchas que no caben al lado: van bajo los pies.
+      for (const t of f.texts) Object.assign(t, { width: 2000, height: 40 })
+      draw(100, true)
+      const [judge, guard] = f.texts.filter((t) => t.visible && t.originX === 0.5)
+      const zoom = vi.mocked(f.camera.setZoom).mock.lastCall![0] as number
+      const centre = vi.mocked(f.camera.centerOn).mock.lastCall![1] as number
+      // El canvas sin medir es de 800 × 500; `k` agranda el texto con la cámara lejos.
+      const k = Math.max(1, Math.min(2, 0.75 / zoom))
+      const bottom = centre + (500 / 2 - 200 - 8) / zoom
+      expect(guard.y + (40 * k) / 2).toBeLessThanOrEqual(bottom + 1e-6)
+      expect(guard.y - judge.y).toBeCloseTo(24 * k)
+    })
+
+    const trail = (log: Call[]) => log.filter((c) => c[0] === 'fillStyle' && c[1] === COURT_COLORS.meterHot && (c[2] as number) < 1).length
+    it.each([
+      [false, true],
+      [true, false],
+    ])('estela verde del tiro perfecto (movimiento reducido: %s → %s)', (reduced, visible) => {
+      vi.stubGlobal('matchMedia', () => ({ matches: reduced }))
+      const { draw, released, f } = setup('guest') // sin medidor propio ni destello que pinten ese verde
+      draw(0, released('green', 0))
+      f.log.length = 0
+      draw(500, released('green', 0))
+      expect(trail(f.log) > 0).toBe(visible)
+      vi.unstubAllGlobals()
+    })
+
+    it.each([
+      ['early', 0.25, 'Un poco pronto', 'Punteado'],
+      ['veryLate', 0.65, 'Muy tarde', 'Muy defendido'],
+    ] as const)('%s con defensa %s', (timing, contest, label, def) => {
+      const { draw, shown, released } = setup('guest')
+      draw(0, released(timing, contest))
+      expect(shown()).toEqual(expect.arrayContaining([label, def]))
+    })
   })
 
   it('«Saca de la línea de 3» solo aparece sobre mi jugador cuando mustClear es el mío', () => {
@@ -256,7 +389,7 @@ describe('createCourtRenderer con Phaser simulado', () => {
       }
       return { f, r, draw }
     }
-    // A (440, 350) la franja verde ronda 0,8 ± ~0,1: 480 ms de medidor = 0,8 (dentro); 60 ms = 0,1 (fuera).
+    // A (440, 350) la ventana verde ronda 620 ms: 620 ms dentro; 60 ms fuera.
     const shooting = (meterMs: number, side: Side = 'host') => (w: BcView['world']) => {
       w.players[side] = { ...w.players[side], x: 440, y: 350, state: 'shooting', meterMs }
     }
@@ -264,19 +397,19 @@ describe('createCourtRenderer con Phaser simulado', () => {
     it('solo se ve cargando el tiro, y solo el mío', () => {
       const { draw } = setup()
       expect(draw(() => {})).toHaveLength(0)
-      expect(draw(shooting(480))).toHaveLength(ARC_DOTS)
-      expect(draw(shooting(480, 'guest'))).toHaveLength(0)
+      expect(draw(shooting(620))).toHaveLength(ARC_DOTS)
+      expect(draw(shooting(620, 'guest'))).toHaveLength(0)
     })
 
-    it('es verde con la aguja en la franja y blanco fuera de ella', () => {
+    it('es verde con el medidor en la ventana y blanco fuera de ella', () => {
       const { draw } = setup()
-      expect(new Set(draw(shooting(480)).map((d) => d.color))).toEqual(new Set([COURT_COLORS.meterGreen]))
+      expect(new Set(draw(shooting(620)).map((d) => d.color))).toEqual(new Set([COURT_COLORS.meterGreen]))
       expect(new Set(draw(shooting(60)).map((d) => d.color))).toEqual(new Set([COURT_COLORS.needle]))
     })
 
     it('los puntos son más grandes en el medio y el último cae en el aro', () => {
       const { draw } = setup()
-      const rs = draw(shooting(480)).map((d) => d.r)
+      const rs = draw(shooting(620)).map((d) => d.r)
       expect(rs[Math.floor(rs.length / 2)]).toBeGreaterThan(rs[0])
       expect(rs[Math.floor(rs.length / 2)]).toBeGreaterThan(rs[rs.length - 1])
       const arc = shotArc({ x: 440, y: 300 }, { x: RIM.x, y: RIM.y })
@@ -288,7 +421,7 @@ describe('createCourtRenderer con Phaser simulado', () => {
       const { f, draw } = setup()
       const imgs = f.images.length
       const txts = f.texts.length
-      for (let i = 0; i < 20; i++) draw(shooting(480))
+      for (let i = 0; i < 20; i++) draw(shooting(620))
       expect(draw(() => {})).toHaveLength(0)
       expect(f.images).toHaveLength(imgs)
       expect(f.texts).toHaveLength(txts)
@@ -360,4 +493,3 @@ describe('createCourtRenderer con Phaser simulado', () => {
   })
 })
 
-const METER_W = 12

@@ -9,6 +9,7 @@ import { createKeyboardMouseInput } from '../../input/keyboard-mouse'
 import { gameName } from '../catalog'
 import { watchChampion, withTrophy } from '../champion'
 import { avatarThumb } from '../components/avatar-thumb'
+import { createMatchMenu, type MatchMenu } from '../components/match-menu'
 import { confirmDialog } from '../components/modal'
 import { mountReactionsBar } from '../components/reactions-bar'
 import { markVsSeen, shouldShowVs, showVs } from '../components/vs-screen'
@@ -88,6 +89,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
   let oppName = 'Tu rival'
   let unReactions: (() => void) | null = null
   let unChampion: (() => void) | null = null
+  let menu: MatchMenu | null = null
 
   const status = h('p', { class: 'loading' }, 'Cargando la partida…')
   const head = h('div', { class: 'match-head', hidden: true })
@@ -97,7 +99,9 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
   const confirmBox = h('div', { class: 'match-notice match-confirm', role: 'group', 'aria-label': 'Resultado del rival', hidden: true }, confirmText, confirmBtn)
   const stage = h('div', { class: 'match-stage' })
   const leave = h('button', { class: 'btn btn-ghost btn-small btn-leave', type: 'button', hidden: true }, 'Abandonar')
-  container.replaceChildren(h('main', { class: 'screen screen-match' }, head, notice, confirmBox, status, stage))
+  const notices = h('div', { class: 'match-notices' }, notice, confirmBox)
+  const main = h('main', { class: 'screen screen-match' }, head, notices, status, stage)
+  container.replaceChildren(main)
 
   const goResult = (): void => {
     if (leaving || disposed) return
@@ -224,23 +228,41 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
       }
     }
     status.hidden = true
-    head.hidden = false
-    const meCard = playerCard(me, m, 'me')
-    const oppCard = playerCard(opp, m, 'opponent')
-    const vsBox = h('div', { class: 'match-vs' }, h('span', { class: 'match-game' }, gameName(m.game)), h('span', { class: 'vs vs-blink' }, 'VS'), leave)
-    head.replaceChildren(meCard, vsBox, oppCard)
-    unChampion = watchChampion((c) => {
-      meCard.querySelector('.match-player-name')!.textContent = withTrophy(me.name, me.uid, c)
-      oppCard.querySelector('.match-player-name')!.textContent = withTrophy(opp.name, opp.uid, c)
-    })
     leave.hidden = false
+    // Dónde salen las burbujas de reacciones y en qué va el botón 😀.
+    let anchors: { me: HTMLElement; opp: HTMLElement }
+    let reactionsHost: HTMLElement
+    if (module.immersive) {
+      // Pantalla completa: sin tarjetas ni VS; «Abandonar» pasa al menú y las burbujas salen de
+      // dos puntos invisibles bajo el marcador.
+      main.classList.add('is-immersive')
+      menu = createMatchMenu({ title: gameName(m.game), leave })
+      anchors = {
+        me: h('div', { class: 'match-anchor match-me', 'aria-hidden': 'true' }),
+        opp: h('div', { class: 'match-anchor match-opponent', 'aria-hidden': 'true' }),
+      }
+      main.append(menu.el, anchors.me, anchors.opp)
+      reactionsHost = menu.slot
+    } else {
+      head.hidden = false
+      const meCard = playerCard(me, m, 'me')
+      const oppCard = playerCard(opp, m, 'opponent')
+      const vsBox = h('div', { class: 'match-vs' }, h('span', { class: 'match-game' }, gameName(m.game)), h('span', { class: 'vs vs-blink' }, 'VS'), leave)
+      head.replaceChildren(meCard, vsBox, oppCard)
+      unChampion = watchChampion((c) => {
+        meCard.querySelector('.match-player-name')!.textContent = withTrophy(me.name, me.uid, c)
+        oppCard.querySelector('.match-player-name')!.textContent = withTrophy(opp.name, opp.uid, c)
+      })
+      anchors = { me: meCard, opp: oppCard }
+      reactionsHost = vsBox
+    }
 
     gameMode = module.mode
     oppName = opp.name
     input = createKeyboardMouseInput(stage)
     session = createMatchSession(id, me, opp, m, module.mode, input, () => goResult())
     if (session.reactions) {
-      unReactions = mountReactionsBar({ host: vsBox, reactions: session.reactions, anchors: { me: meCard, opp: oppCard }, names: { me: me.name, opp: opp.name } })
+      unReactions = mountReactionsBar({ host: reactionsHost, reactions: session.reactions, anchors, names: { me: me.name, opp: opp.name } })
     }
     try {
       game = module.mount(stage, session)
@@ -248,6 +270,15 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
       console.error('partida: el juego no se pudo montar', err)
       status.hidden = false
       status.textContent = 'El juego no se ha podido cargar. Recarga la página.'
+    }
+    // A pantalla completa no hay tarjetas: el trofeo va en los nombres que pinta el juego
+    // (`data-player`), como marca que dibuja el CSS; el nombre no cambia.
+    if (module.immersive) {
+      unChampion = watchChampion((c) => {
+        for (const [side, player] of [['me', me], ['opponent', opp]] as const) {
+          stage.querySelectorAll(`[data-player="${side}"]`).forEach((e) => e.toggleAttribute('data-champion', c === player.uid))
+        }
+      })
     }
 
     // Rival desconectado más de 30 s seguidos → victoria por abandono.
@@ -346,5 +377,7 @@ export function render(container: HTMLElement, params: MatchParams): Cleanup {
     }
     input?.destroy()
     session?.net.close()
+    menu?.destroy()
+    main.classList.remove('is-immersive')
   }
 }

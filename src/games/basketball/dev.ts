@@ -4,13 +4,12 @@
  * Invitado: flechas, Intro (tirar), «.» (crossover), «-» (robar/tapón). En pantalla táctil, cada
  * pista tiene además su pad. Los dos ven la misma pista, con la canasta a la derecha.
  *
- * Con `?partida`, solo se ve la pista del anfitrión dentro de una copia de la cabecera de la
- * app y de la pantalla de partida (mismas clases y CSS que src/ui/app.ts y screens/match.ts),
- * para medir cuánto sitio le queda en un móvil. El invitado juega en una pista oculta.
+ * Con `?partida`, solo se ve la pista del anfitrión dentro de la pantalla de partida a
+ * pantalla completa (ui/dev-match.ts), para medir cuánto sitio tiene en un móvil. El invitado juega en una pista oculta.
  */
 import type { InputAction, InputSource } from '../../core/contracts'
 import { createLocalSession } from '../local-session'
-import { avatarThumb } from '../../ui/components/avatar-thumb'
+import { mountDevMatch } from '../../ui/dev-match'
 import '../../ui/fonts.css'
 import '../../ui/styles.css'
 import { basketballModule } from './index'
@@ -59,40 +58,8 @@ function keyInput(k: KeyMap): InputSource {
 const app = document.getElementById('app')!
 const matchMode = new URLSearchParams(location.search).has('partida')
 
-const card = (name: string, side: 'me' | 'opponent', elo: number): HTMLElement => {
-  const box = document.createElement('div')
-  box.className = `match-player match-${side}`
-  const text = document.createElement('div')
-  text.className = 'match-player-text'
-  text.innerHTML = `<span class="match-player-name">${name}</span><span class="match-player-elo">${elo} ELO</span>`
-  box.append(avatarThumb({ name, avatar: null }, 48), text)
-  return box
-}
-
 if (matchMode) {
-  document.body.classList.add('dev-match')
-  app.innerHTML = `
-    <header class="app-header">
-      <span class="back-slot"></span>
-      <a class="brand" href="#">CASA DE LA <span class="brand-accent">OSSA</span></a>
-      <span class="elo-chip">ANA · 1220</span>
-      <span class="admin-slot"></span>
-      <button class="btn btn-small btn-ghost" type="button">Salir</button>
-    </header>
-    <div class="app-outlet">
-      <main class="screen screen-match">
-        <div class="match-head"></div>
-        <div class="match-stage" id="host"></div>
-      </main>
-    </div>
-    <div class="dev-hidden" aria-hidden="true"><div id="guest"></div></div>
-    <ol id="log" hidden></ol>
-    <button type="button" id="restart" hidden>Nuevo partido</button>
-  `
-  const vs = document.createElement('div')
-  vs.className = 'match-vs'
-  vs.innerHTML = '<span class="match-game">Baloncesto</span><span class="vs vs-blink">VS</span><button class="btn btn-ghost btn-small btn-leave" type="button">Abandonar</button>'
-  app.querySelector('.match-head')!.append(card('Ana', 'me', 1220), vs, card('Beto', 'opponent', 1180))
+  mountDevMatch(app, 'Baloncesto')
 } else {
   app.innerHTML = `
   <h1 class="dev-title">Baloncesto · banco de pruebas local</h1>

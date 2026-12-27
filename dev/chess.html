@@ -10,6 +10,9 @@
       .dev-boards { display: flex; flex-wrap: wrap; gap: 24px; }
       .dev-boards section { flex: 1 1 420px; min-width: 0; }
       h2 { font-size: 1rem; margin: 8px 0; }
+      /* Con ?partida (ui/dev-match.ts) manda el estilo de la app. */
+      body.dev-match { padding: 0; background: var(--panel); font-family: var(--font, system-ui, sans-serif); }
+      .dev-hidden { position: absolute; left: -10000px; top: 0; width: 400px; }
       #log { font-family: ui-monospace, monospace; font-size: 0.85rem; }
     </style>
   </head>

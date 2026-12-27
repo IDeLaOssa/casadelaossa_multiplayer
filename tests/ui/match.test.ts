@@ -7,6 +7,8 @@ const h = vi.hoisted(() => ({
   mount: vi.fn(),
   preload: vi.fn(async () => ({})),
   mode: 'turns' as 'turns' | 'realtime' | 'racing',
+  immersive: false,
+  champion: null as string | null,
   setPlaying: vi.fn(async () => {}),
   reactions: undefined as undefined | { send: () => boolean; on: () => () => void },
 }))
@@ -42,9 +44,16 @@ vi.mock('../../src/games/registry', async () => {
         ? { id: 'chess', name: 'Ajedrez', mode: 'turns', mount: h.mount }
         : h.mode === 'racing'
           ? { id: 'racing', name: 'Carreras', mode: 'realtime', mount: h.mount, preload: h.preload, checkScore: raceScoreFits }
-          : { id: 'airhockey', name: 'Air hockey', mode: 'realtime', mount: h.mount, preload: h.preload },
+          : { id: 'airhockey', name: 'Air hockey', mode: 'realtime', mount: h.mount, preload: h.preload, immersive: h.immersive },
   }
 })
+vi.mock('../../src/ui/champion', async (original) => ({
+  ...(await original<typeof import('../../src/ui/champion')>()),
+  watchChampion: (cb: (uid: string | null) => void) => {
+    cb(h.champion)
+    return () => {}
+  },
+}))
 vi.mock('../../src/input/keyboard-mouse', () => ({
   createKeyboardMouseInput: () => ({ get: () => 0, destroy() {} }),
 }))
@@ -458,6 +467,98 @@ describe('pantalla de partida: reacciones', () => {
     const stop = render(host, { id: 'm1', uid: 'a' })
     h.match!(base({}))
     expect(host.querySelector('.reactions-toggle')).toBeNull()
+    stop()
+  })
+})
+
+describe('pantalla de partida: modo inmersivo', () => {
+  let host: HTMLElement
+  const main = () => host.querySelector('.screen-match')!
+  beforeEach(() => {
+    host = document.createElement('div')
+    document.body.replaceChildren(host)
+    h.finish.mockReset()
+    h.mount.mockReset().mockReturnValue({ destroy() {} })
+    h.mode = 'realtime'
+    h.immersive = true
+    h.reactions = { send: () => true, on: () => () => {} }
+  })
+  afterEach(() => {
+    h.mode = 'turns'
+    h.immersive = false
+    h.reactions = undefined
+    document.body.replaceChildren()
+  })
+
+  const open = () => {
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!({ ...base({}), game: 'airhockey' })
+    return stop
+  }
+
+  it('pone is-immersive al montar el juego y la quita al salir', () => {
+    const stop = open()
+    expect(main().classList.contains('is-immersive')).toBe(true)
+    const el = main()
+    stop()
+    expect(el.classList.contains('is-immersive')).toBe(false)
+  })
+
+  it('sin tarjetas ni VS: menú con 😀 a su izquierda y dos anclas para las burbujas', () => {
+    const stop = open()
+    expect(host.querySelector('.match-player')).toBeNull()
+    expect(host.querySelector('.match-vs')).toBeNull()
+    const corner = host.querySelector('.match-corner')!
+    const buttons = [...corner.querySelectorAll('button')]
+    const at = (sel: string) => buttons.indexOf(corner.querySelector<HTMLButtonElement>(sel)!)
+    expect(at('.reactions-toggle')).toBeGreaterThanOrEqual(0)
+    expect(at('.reactions-toggle')).toBeLessThan(at('.match-menu-btn'))
+    expect(host.querySelector('.match-anchor.match-me')).not.toBeNull()
+    expect(host.querySelector('.match-anchor.match-opponent')).not.toBeNull()
+    stop()
+  })
+
+  it('el campeón lleva el trofeo también en el marcador del juego, sin cambiar su nombre', () => {
+    h.champion = 'b'
+    h.mount.mockReset().mockImplementation((stage: HTMLElement) => {
+      for (const [side, name] of [['me', 'Ana'], ['opponent', 'Bea']]) {
+        const e = document.createElement('span')
+        e.dataset.player = side
+        e.textContent = name!
+        stage.append(e)
+      }
+      return { destroy() {} }
+    })
+    const stop = open()
+    const me = host.querySelector('[data-player="me"]')!
+    const opp = host.querySelector('[data-player="opponent"]')!
+    expect(opp.hasAttribute('data-champion')).toBe(true)
+    expect(me.hasAttribute('data-champion')).toBe(false)
+    expect(opp.textContent).toBe('Bea')
+    stop()
+    h.champion = null
+  })
+
+  it('«Abandonar» del menú pide confirmación antes de rendirse', async () => {
+    const stop = open()
+    host.querySelector<HTMLButtonElement>('.match-menu-btn')!.click()
+    host.querySelector<HTMLButtonElement>('.btn-leave')!.click()
+    const dialog = document.querySelector('dialog')!
+    expect(dialog.textContent).toContain('¿Abandonar la partida?')
+    expect(h.finish).not.toHaveBeenCalled()
+    ;[...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Abandonar')!.click()
+    await Promise.resolve()
+    expect(h.finish).toHaveBeenCalledWith({ winner: 'opponent', reason: 'resign' })
+    stop()
+  })
+
+  it('el ajedrez no la lleva y sigue con sus tarjetas', () => {
+    h.mode = 'turns'
+    const stop = render(host, { id: 'm1', uid: 'a' })
+    h.match!(base({}))
+    expect(main().classList.contains('is-immersive')).toBe(false)
+    expect(host.querySelectorAll('.match-player')).toHaveLength(2)
+    expect(host.querySelector('.match-corner')).toBeNull()
     stop()
   })
 })

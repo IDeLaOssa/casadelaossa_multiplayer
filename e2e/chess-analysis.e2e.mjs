@@ -266,8 +266,16 @@ async function run(browser) {
   await step('Mate del pastor con Nf6?? y resultado con «🔍 Analizar partida»', async () => {
     await move(a, b, 'e2', 'e4', 'w')
     await move(b, a, 'e7', 'e5', 'b')
+    // Jugada preparada: B deja Cc6 lista en el turno de A y sale sola al llegar Ac4.
+    await b.locator('[data-square=b8]').click()
+    await b.locator('[data-square=c6]').click()
+    const marcadas = [await b.locator('.chess-sq.premove').count(), await a.locator('.chess-sq.premove').count()]
+    if (marcadas.join() !== '2,0') throw new Error('casillas preparadas (B, A): ' + marcadas.join())
+    if (await a.locator('[data-square=c6] .chess-piece.b').count()) throw new Error('la preparada ha salido antes de tiempo')
     await move(a, b, 'f1', 'c4', 'w')
-    await move(b, a, 'b8', 'c6', 'b')
+    await a.locator('[data-square=c6] .chess-piece.b').waitFor()
+    await b.locator('[data-square=c6] .chess-piece.b').waitFor()
+    if (await b.locator('.chess-sq.premove').count()) throw new Error('la preparada sigue marcada')
     await move(a, b, 'd1', 'h5', 'w')
     await move(b, a, 'g8', 'f6', 'b')
     await a.locator('[data-square=h5]').click()

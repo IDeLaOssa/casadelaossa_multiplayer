@@ -303,7 +303,29 @@ button.sticker { cursor: pointer; }
 .jc-empty { grid-column: 1 / -1; align-self: center; text-align: center; color: var(--al-soft); }
 .jc-rivals:has(.jc-empty) { grid-auto-rows: 72px; }
 /* En móvil el botón se queda a la vista, justo encima de la barra de secciones. */
-.jc-play { position: sticky; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); z-index: 2; width: 100%; }
+.jc-actions { position: sticky; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); z-index: 2; display: flex; flex-direction: column; gap: 8px; background: var(--al-paper); }
+.jc-play { width: 100%; }
+/* Secundario: con borde y sin relleno, para que «Retar» siga mandando. */
+.jc-train { align-self: stretch; min-height: 44px; margin: 0 0 8px; padding: 0 14px; border: 2px solid var(--al-ink); background: transparent; color: var(--al-ink); font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; }
+.jc-train[hidden] { display: none; }
+@media (hover: hover) { .jc-train:hover { background: var(--al-ink); color: #fff; } }
+
+/* Móvil: los dos en una fila, para tapar menos rivales. En el ajedrez, «Retar» se queda todo el ancho. */
+@media (max-width: 900px) {
+  .jc-actions { flex-direction: row; gap: 0; }
+  .jc-actions .jc-play { flex: 1; min-width: 0; }
+  .jc-actions .jc-train { flex: none; margin: 0 0 0 8px; }
+}
+
+/* ---------- Entrenar: elegir circuito y menú ---------- */
+.pr-back { display: inline-flex; flex: none; align-items: center; min-height: 44px; color: #fff; font-weight: 700; }
+.pr-legend { margin: 0 0 10px; color: var(--al-ink); font-size: 20px; }
+.pr-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.pr-circuit { color: var(--al-ink); text-decoration: none; }
+.screen-practice-pick .pr-circuit .option-card-face { width: 100%; border-color: var(--al-ink); border-radius: 0; }
+.screen-practice-pick .pr-circuit .option-card-detail { color: var(--al-soft); }
+.screen-practice-pick .pr-circuit:hover .option-card-face { background: #ffdb57; }
+.pr-menu-actions { display: flex; flex-direction: column; gap: 0.5rem; }
 
 /* ---------- Clasificación ---------- */
 .rk-podium { display: grid; grid-template-columns: 1fr 1.28fr 1fr; gap: 9px; align-items: end; justify-content: center; max-width: 520px; margin: 0 auto; padding-top: 8px; }
@@ -439,7 +461,8 @@ button.sticker { cursor: pointer; }
   .jc-info { padding: 24px; }
   .jc-name, .jc-elo { font-size: 36px; }
   .jc-rivals { grid-auto-rows: 160px; gap: 14px; margin-top: 20px; }
-  .jc-play { position: static; align-self: end; min-height: 72px; font-size: 28px; }
+  .jc-actions { position: static; align-self: end; }
+  .jc-play { min-height: 72px; font-size: 28px; }
   .rk-layout { display: grid; grid-template-columns: 440px minmax(0, 1fr); gap: 8px 36px; align-items: start; }
   .rk-layout:has(.rk-table[hidden]) { grid-template-columns: 1fr; }
   .rk-table { margin-top: 0; }

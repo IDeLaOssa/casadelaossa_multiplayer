@@ -303,3 +303,65 @@ describe('módulo de las carreras', () => {
     expect(createRaceRenderer).not.toHaveBeenCalled()
   })
 })
+
+describe('fantasma y récord en el HUD', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('al cerrar vuelta enseña la diferencia; si es récord, «¡Mejor vuelta!»; después vuelve «Mejor · Última»', () => {
+    const { container } = setup('host')
+    const best = q(container, '.rc-best')
+    ctl.onFrame!(view({ lapNews: { id: 1, ms: 30_000, diffMs: null, record: false } }))
+    expect(best.textContent).toBe('Mejor — · Última —')
+    ctl.onFrame!(view({ lapNews: { id: 2, ms: 31_200, diffMs: 1200, record: false } }))
+    expect(best.textContent).toBe('Vuelta +1,2 s')
+    expect(best.dataset.news).toBe('slow')
+    now += 5000
+    ctl.onFrame!(view({ lapNews: { id: 2, ms: 31_200, diffMs: 1200, record: false } }))
+    expect(best.textContent).toBe('Mejor — · Última —')
+    expect(best.dataset.news).toBeUndefined()
+    ctl.onFrame!(view({ lapNews: { id: 3, ms: 29_200, diffMs: -800, record: true } }))
+    expect(best.textContent).toBe('¡Mejor vuelta! −0,8 s')
+    expect(best.dataset.news).toBe('record')
+  })
+
+  it('el botón del fantasma lo apaga, se recuerda y el dibujo deja de recibirlo', async () => {
+    const { container } = setup('host')
+    await flush()
+    rendererReady!()
+    const ghost = { x: 1, y: 2, angle: 0 }
+    const btn = q<HTMLButtonElement>(container, '.rc-ghost-btn')
+    expect(btn.textContent).toBe('Fantasma: sí')
+    ctl.onFrame!(view({ ghost }))
+    expect(renderer.draw.mock.lastCall![0].ghost).toEqual(ghost)
+    btn.click()
+    expect(btn.textContent).toBe('Fantasma: no')
+    expect(btn.getAttribute('aria-pressed')).toBe('false')
+    ctl.onFrame!(view({ ghost }))
+    expect(renderer.draw.mock.lastCall![0].ghost).toBeNull()
+    document.body.replaceChildren()
+    const again = setup('host').container
+    expect(q(again, '.rc-ghost-btn').textContent).toBe('Fantasma: no')
+  })
+})
+
+describe('entrenamiento', () => {
+  it('monta el mismo campo y mandos sin canal ni controlador de red, y se destruye', async () => {
+    const container = document.createElement('div')
+    document.body.append(container)
+    const game = racingModule.practice!(container, {
+      me: { uid: 'a', name: 'Ana', avatar: null, elo: 1200 },
+      input: { get: () => 0, destroy: vi.fn() },
+      options: { circuit: 'monaco' },
+      exit: vi.fn(),
+    })
+    await flush()
+    await new Promise((r) => setTimeout(r, 60))
+    expect(container.querySelector('canvas')).not.toBeNull()
+    expect(container.textContent).toContain('Entrenamiento')
+    expect(container.textContent).not.toContain('1.º')
+    expect(container.textContent).toContain('Sin récord')
+    expect(container.querySelector<HTMLElement>('.rc-wait')!.hidden).toBe(true)
+    game.destroy()
+    expect(container.children.length).toBe(0)
+  })
+})
