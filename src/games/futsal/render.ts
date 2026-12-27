@@ -424,7 +424,7 @@ export function createPitchRenderer(
         overlay = layer(5000)
         goalText = this.add
           .text(MX + SCREEN_W / 2, MT + SCREEN_H * 0.4, '¡GOL!', {
-            fontFamily: 'Anton, Impact, sans-serif',
+            fontFamily: '"Casa Rótulo", sans-serif',
             fontSize: '110px',
             color: GOAL_T_COLORS.mine,
             stroke: '#000000',

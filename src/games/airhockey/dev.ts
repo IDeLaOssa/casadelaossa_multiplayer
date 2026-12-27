@@ -5,9 +5,7 @@
  */
 import { createKeyboardMouseInput } from '../../input/keyboard-mouse'
 import { createLocalSession } from '../local-session'
-import '@fontsource/anton/400.css'
-import '@fontsource/barlow/400.css'
-import '@fontsource/barlow/700.css'
+import '../../ui/fonts.css'
 import '../../ui/styles.css'
 import { airhockeyModule } from './index'
 

@@ -1,0 +1,35 @@
+/*
+ * Una sola familia en toda la web: Bricolage Grotesque. Cada nombre fija el
+ * tamaño aparente de su papel, para no retocar cuerpo a cuerpo cada regla:
+ *   Casa Texto   texto corrido, tablas y botones pequeños (400 y 700)
+ *   Casa Título  títulos y cifras del álbum
+ *   Casa Rótulo  marcadores y rótulos en mayúsculas, que van más justos de ancho
+ */
+@font-face {
+  font-family: 'Casa Texto';
+  font-weight: 400;
+  font-display: swap;
+  size-adjust: 94%;
+  src: url('@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Casa Texto';
+  font-weight: 700;
+  font-display: swap;
+  size-adjust: 94%;
+  src: url('@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-700-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Casa Título';
+  font-weight: 100 900;
+  font-display: swap;
+  size-adjust: 112%;
+  src: url('@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-800-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Casa Rótulo';
+  font-weight: 100 900;
+  font-display: swap;
+  size-adjust: 88%;
+  src: url('@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-800-normal.woff2') format('woff2');
+}
