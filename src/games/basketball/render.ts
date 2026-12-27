@@ -13,7 +13,10 @@ import type { Avatar } from '../../core/types'
 import { createStrideAnimator, FRAMES, POSES, type Frame, type StrideAnimator } from '../court/anim'
 import { avatarCanvas, defaultAvatar, type Team } from '../court/avatars'
 import { screenToField, type Cam } from '../court/camera'
+import { fitArt, loadArt } from '../court/art'
 import { createJuice } from '../court/juice'
+import ballArt from './assets/ball.webp'
+import hoopArt from './assets/hoop.webp'
 import { createCourtView, type CourtViewport } from '../court/view'
 import {
   BALL_R,
@@ -132,6 +135,9 @@ const contestText = (c: number) => (c >= SMOTHERED ? 'Muy defendido' : c >= CONT
 const SHOOT_FRAME = 'shoot'
 /** Cuántas u de pantalla sube el balón por cada u de z. */
 const LIFT = 0.5
+/** Dibujos de Blender: ancho (u) del balón con su contorno, y de la canasta con su centro en la pista. */
+const BALL_ART = 26
+const HOOP_ART = { x: 900, y: RIM.y, w: 64, h: 148 }
 const SHOOT_WARN = 'Saca de la línea de 3'
 
 /** Cuánto se ve el rótulo «+2/+3» (ms), cuánto sube (u) y colores según de quién es la canasta. */
@@ -281,6 +287,22 @@ export function createCourtRenderer(
     return null
   }
 
+  /** Balón y canasta de Blender, cuando llegan. */
+  let ballImg: Img | null = null
+  let rolled: Vec | null = null
+
+  async function useArt() {
+    const art = await loadArt({ ball: ballArt, hoop: hoopArt })
+    if (!art || !scene || !courtG) return
+    scene.textures.addCanvas('bc-ball', fitArt(art.ball, BALL_ART))
+    scene.textures.addCanvas('bc-hoop', fitArt(art.hoop, HOOP_ART.w))
+    ballImg = scene.add.image(-1000, -1000, 'bc-ball')
+    scene.add.image(HOOP_ART.x + MX, HOOP_ART.y + MT, 'bc-hoop').setDisplaySize(HOOP_ART.w, HOOP_ART.h).setDepth(1)
+    courtG.clear()
+    drawCourt(courtG)
+    if (pending) paint(pending)
+  }
+
   function drawCourt(t: G) {
     const W = COURT_W
     const H = COURT_H
@@ -311,6 +333,12 @@ export function createCourtRenderer(
     t.beginPath().arc(0, H / 2, 110, -Math.PI / 2, Math.PI / 2).strokePath()
     t.strokeRect(0, 0, W, H)
     t.fillStyle(C.line, 0.8).fillCircle(CHECK.x, CHECK.y, 5)
+    if (ballImg) {
+      // La canasta es una imagen: aquí solo su sombra en el suelo.
+      t.fillStyle(C.shadow, 0.16).fillRoundedRect(BOARD_X + 6, BOARD_Y0 + 14, 9, BOARD_Y1 - BOARD_Y0, 4)
+      t.lineStyle(6, C.shadow, 0.14).strokeCircle(RIM.x + 7, RIM.y + 12, RIM_R)
+      return
+    }
     // Tablero y aro.
     t.lineStyle(6, C.board, 1).lineBetween(BOARD_X, BOARD_Y0, BOARD_X, BOARD_Y1)
     t.lineStyle(3, C.rim, 1).lineBetween(BOARD_X, RIM.y, RIM.x + RIM_R, RIM.y)
@@ -569,6 +597,13 @@ export function createCourtRenderer(
         t.fillStyle(C.meterHot, 0.7 * k).fillCircle(q.x, q.y, r * (0.35 + 0.85 * k))
       })
     } else greenTrail.length = 0
+    if (ballImg) {
+      // Rueda con lo que se mueve en pantalla.
+      if (rolled) ballImg.rotation += Math.max(-0.6, Math.min(0.6, (b.x - rolled.x + (by - rolled.y) * 0.5) / (BALL_R * 1.6)))
+      rolled = { x: b.x, y: by }
+      ballImg.setPosition(b.x + MX, by + MT).setDisplaySize(BALL_ART * s, BALL_ART * s).setDepth(b.depth + 0.01)
+      return
+    }
     t.fillStyle(C.ball).fillCircle(b.x, by, r)
     t.lineStyle(1.5, C.ballLine, 0.9).strokeCircle(b.x, by, r)
     t.lineBetween(b.x - r, by, b.x + r, by)
@@ -730,6 +765,7 @@ export function createCourtRenderer(
           .setVisible(false)
         if (pending) paint(pending)
         onReady?.()
+        void useArt()
       },
       // Sin fotogramas nuevos (partido acabado), la sacudida y las partículas terminan solas.
       update() {
@@ -754,6 +790,7 @@ export function createCourtRenderer(
       view.destroy()
       scene = null
       courtG = ground = ballG = overlay = sparks = null
+      ballImg = null
       warn = basketText = judge = guard = null
       pending = null
       game.destroy(true)

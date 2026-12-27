@@ -15,7 +15,7 @@ import { avatarCanvas, defaultAvatar, type Team } from '../court/avatars'
 import { createAdaptiveCanvas } from '../court/canvas'
 import { createJuice } from '../court/juice'
 import { cameraFor, type Camera } from './camera'
-import { CAR_ART_H, CAR_ART_W, GHOST_PAD, carCanvas, ghostCanvas } from './car-art'
+import { CAR_ART_H, CAR_ART_W, GHOST_PAD, carCanvas, ghostCanvas, loadCarArt } from './car-art'
 import type { Car } from './car'
 import { BOOST_MIN_CHARGE } from './config'
 import type { RcView } from './controller'
@@ -43,7 +43,7 @@ export const SKID_STYLE: Record<'default' | 'snow', { width: number; alpha: numb
   snow: { width: 6, alpha: 0.62 },
 }
 /** Anchura (px) de las texturas de coche: cerca de su tamaño en pantalla, para que no brillen al reducirlas. */
-const CAR_TEX_PX = 128
+const CAR_TEX_PX = 160
 /** Las marcas se ven a partir de este derrape y duran tanto (ms). */
 const SKID_MIN = 0.5
 const SKID_LIFE_MS = 2500
@@ -202,6 +202,8 @@ export function createRaceRenderer(
   let underG: G | null = null
   let overG: G | null = null
   let ghostCar: Img | null = null
+  /** Sufijo de las texturas: cambia cuando llegan los dibujos de Blender. */
+  let artKey = ''
   const reduced = prefersReducedMotion()
   const juice = createJuice(() => reduced)
   let crashesSeen = 0
@@ -389,8 +391,7 @@ export function createRaceRenderer(
   }
 
   function newGhostSprite(sc: PhaserNS.Scene): Img {
-    const key = `rc-ghost-${track.car}`
-    if (!sc.textures.exists(key)) sc.textures.addCanvas(key, ghostCanvas(track.car, CAR_COLORS.mine, CAR_DARK.mine, CAR_TEX_PX))
+    const key = ghostTexture(sc)
     return sc.add
       .image(-10000, -10000, key)
       .setDisplaySize(CAR_ART_W + 2 * GHOST_PAD, CAR_ART_H + 2 * GHOST_PAD)
@@ -399,9 +400,25 @@ export function createRaceRenderer(
       .setVisible(false)
   }
 
+  function ghostTexture(sc: PhaserNS.Scene): string {
+    const key = `rc-ghost-${track.car}${artKey}`
+    if (!sc.textures.exists(key)) sc.textures.addCanvas(key, ghostCanvas(track.car, CAR_COLORS.mine, CAR_DARK.mine, CAR_TEX_PX))
+    return key
+  }
+
+  /** Han llegado los dibujos de Blender: se cambia la textura de los coches que ya están en la pista. */
+  function useCarArt() {
+    if (!scene) return
+    const sc = scene
+    artKey = '-art'
+    mineCar?.setTexture(carTexture(sc, 'mine')).setDisplaySize(CAR_ART_W, CAR_ART_H)
+    for (const img of rivalCars) img?.setTexture(carTexture(sc, 'rival')).setDisplaySize(CAR_ART_W, CAR_ART_H)
+    ghostCar?.setTexture(ghostTexture(sc)).setDisplaySize(CAR_ART_W + 2 * GHOST_PAD, CAR_ART_H + 2 * GHOST_PAD)
+  }
+
   /** Una textura por equipo y estilo de circuito: se crea la primera vez y se reutiliza. */
   function carTexture(sc: PhaserNS.Scene, team: Team): string {
-    const key = `rc-car-${team}-${track.car}`
+    const key = `rc-car-${team}-${track.car}${artKey}`
     if (!sc.textures.exists(key)) sc.textures.addCanvas(key, carCanvas(track.car, CAR_COLORS[team], CAR_DARK[team], CAR_TEX_PX))
     return key
   }
@@ -547,6 +564,9 @@ export function createRaceRenderer(
           this.textures.addCanvas(key, avatarBadge(avatars[team] ?? defaultAvatar(team), team))
           badges[team] = this.add.image(-10000, -10000, key).setDisplaySize(BADGE_U, BADGE_U).setDepth(team === 'mine' ? 21 : 20)
         }
+        void loadCarArt(track.car).then((ok) => {
+          if (ok) useCarArt()
+        })
         if (pending) paint(pending)
         onReady?.()
       },

@@ -5,7 +5,11 @@
  */
 import type * as PhaserNS from 'phaser'
 import { prefersReducedMotion } from '../../ui/motion'
+import { fitArt, loadArt } from '../court/art'
 import { createJuice } from '../court/juice'
+import malletMine from './assets/mallet-mine.webp'
+import malletRival from './assets/mallet-rival.webp'
+import puckArt from './assets/puck.webp'
 import {
   BANNER_COVERED_ALPHA,
   FASTER_MS,
@@ -45,6 +49,9 @@ export const TABLE_COLORS = {
 }
 const C = TABLE_COLORS
 const RAIL = 16
+/** Ancho (u) de los dibujos de Blender: la pieza más su contorno. */
+const MALLET_ART = 72
+const PUCK_ART = 40
 const GOAL_L = (TABLE_W - GOAL_W) / 2
 
 export type TableRenderer = {
@@ -73,6 +80,9 @@ export function createTableRenderer(
   let banner: PhaserNS.GameObjects.Text | null = null
   let scene: PhaserNS.Scene | null = null
   let pending: View | null = null
+  /** Piezas de Blender, cuando llegan, y la capa de las partículas por encima de ellas. */
+  let pieces: Record<'mine' | 'rival' | 'puck', PhaserNS.GameObjects.Image> | null = null
+  let top: PhaserNS.GameObjects.Graphics | null = null
   // ---- sensación (solo dibujo) ----
   const juice = createJuice(prefersReducedMotion)
   const trail = createTrail()
@@ -130,7 +140,7 @@ export function createTableRenderer(
 
   /** Girada 90° (no reflejada): mi portería, a la izquierda. */
   function orientLayers() {
-    for (const t of [ground, g]) t?.setPosition(landscape ? TABLE_H : 0, 0).setAngle(landscape ? 90 : 0)
+    for (const t of [ground, g, top]) t?.setPosition(landscape ? TABLE_H : 0, 0).setAngle(landscape ? 90 : 0)
   }
 
   /** En el extremo de la línea central que deja libre el marcador: derecha en vertical, abajo en horizontal. */
@@ -174,6 +184,34 @@ export function createTableRenderer(
     banner?.setAlpha(Math.min(1, (FASTER_MS - age) / 250) * (bannerCovered(v) ? BANNER_COVERED_ALPHA : 1))
   }
 
+  /** Las piezas no giran con la mesa (la luz viene siempre de arriba a la izquierda); la sombra, hacia abajo a la derecha. */
+  function placePieces(t: PhaserNS.GameObjects.Graphics, v: View, rival: Side) {
+    const put = (img: PhaserNS.GameObjects.Image, at: Vec, r: number, drop: number) => {
+      const p = worldToView(at, mySide, landscape)
+      img.setPosition(p.x, p.y)
+      // La capa va girada en horizontal: la sombra se da en sus ejes.
+      const s = flip(at)
+      t.fillStyle(0x0b2a3a, 0.22).fillCircle(s.x + drop, s.y + (landscape ? -drop : drop), r)
+    }
+    put(pieces!.puck, v.world.puck, PUCK_R, 3)
+    put(pieces!.rival, v.world.mallets[rival], MALLET_R, 6)
+    put(pieces!.mine, v.world.mallets[mySide], MALLET_R, 6)
+  }
+
+  async function usePieces() {
+    const art = await loadArt({ mine: malletMine, rival: malletRival, puck: puckArt })
+    const sc = scene
+    if (!art || !sc) return
+    const piece = (id: 'mine' | 'rival' | 'puck', w: number) => {
+      sc.textures.addCanvas(`ah-${id}`, fitArt(art[id], w))
+      return sc.add.image(0, 0, `ah-${id}`).setDisplaySize(w, w)
+    }
+    pieces = { puck: piece('puck', PUCK_ART), rival: piece('rival', MALLET_ART), mine: piece('mine', MALLET_ART) }
+    top = sc.add.graphics()
+    orientLayers()
+    if (pending) paint(pending)
+  }
+
   function paint(v: View) {
     if (!g || !ground) return
     const now = performance.now()
@@ -188,11 +226,15 @@ export function createTableRenderer(
     const level = rallyLevel(v.world.rally)
     trail.push(puck, now)
     for (const d of trail.points(now, level)) g.fillStyle(C.trail[level], d.alpha).fillCircle(d.x, d.y, d.r)
-    g.fillStyle(C.puckRing).fillCircle(puck.x, puck.y, PUCK_R)
-    g.fillStyle(C.puck).fillCircle(puck.x, puck.y, PUCK_R - 4)
-    drawMallet(g, flip(v.world.mallets[rival]), C.rival, C.rivalDark)
-    drawMallet(g, flip(v.world.mallets[mySide]), C.mine, C.mineDark)
-    for (const p of juice.particles(now)) g.fillStyle(p.color, p.alpha).fillCircle(p.x, p.y, p.r)
+    if (pieces) placePieces(g, v, rival)
+    else {
+      g.fillStyle(C.puckRing).fillCircle(puck.x, puck.y, PUCK_R)
+      g.fillStyle(C.puck).fillCircle(puck.x, puck.y, PUCK_R - 4)
+      drawMallet(g, flip(v.world.mallets[rival]), C.rival, C.rivalDark)
+      drawMallet(g, flip(v.world.mallets[mySide]), C.mine, C.mineDark)
+    }
+    top?.clear()
+    for (const p of juice.particles(now)) (top ?? g).fillStyle(p.color, p.alpha).fillCircle(p.x, p.y, p.r)
   }
 
   const game = new Phaser.Game({
@@ -226,6 +268,7 @@ export function createTableRenderer(
         if (pending) paint(pending)
         else drawTable(ground)
         onReady?.()
+        void usePieces()
       },
     },
   })
@@ -252,6 +295,8 @@ export function createTableRenderer(
       g = null
       ground = null
       banner = null
+      pieces = null
+      top = null
       scene = null
       pending = null
       game.destroy(true)

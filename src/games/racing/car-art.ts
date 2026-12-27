@@ -2,6 +2,13 @@
 // tarjetas de circuito. El coche mira a +x y su caja de colisión (36 × 20 u) queda centrada en el
 // lienzo, con margen para alerones y ruedas que sobresalen.
 
+import { loadArt } from '../court/art'
+import f1Mine from './assets/f1-mine.webp'
+import f1Rival from './assets/f1-rival.webp'
+import rallyMine from './assets/rally-mine.webp'
+import rallyRival from './assets/rally-rival.webp'
+import snowMine from './assets/rally-snow-mine.webp'
+import snowRival from './assets/rally-snow-rival.webp'
 import type { CarStyle } from './track'
 
 export const CAR_STYLE_LABEL: Record<CarStyle, string> = { f1: 'Fórmula 1', rally: 'Rally', 'rally-snow': 'Rally de invierno' }
@@ -9,6 +16,20 @@ export const CAR_STYLE_LABEL: Record<CarStyle, string> = { f1: 'Fórmula 1', ral
 /** Lienzo en unidades del mundo: la caja del coche (36 × 20) más margen. */
 export const CAR_ART_W = 48
 export const CAR_ART_H = 28
+
+/** Los dibujos de Blender, por estilo y color del equipo (amarillo, rojo). */
+const ART_URL: Record<CarStyle, Record<string, string>> = {
+  f1: { facc15: f1Mine, ef4444: f1Rival },
+  rally: { facc15: rallyMine, ef4444: rallyRival },
+  'rally-snow': { facc15: snowMine, ef4444: snowRival },
+}
+const art: Partial<Record<CarStyle, Record<string, HTMLImageElement>>> = {}
+
+/** Carga los coches de `style`; desde entonces `carCanvas` los usa. `false` si no se pudo (se queda el dibujo sencillo). */
+export async function loadCarArt(style: CarStyle): Promise<boolean> {
+  art[style] ??= (await loadArt(ART_URL[style])) ?? undefined
+  return !!art[style]
+}
 
 const hex = (n: number): string => '#' + n.toString(16).padStart(6, '0')
 
@@ -116,7 +137,11 @@ export function carCanvas(style: CarStyle, color: number, dark: number, px: numb
     box(ctx, 'rgba(0,0,0,0.28)', -17, -9, 34, 18, 6)
     ctx.restore()
   }
-  if (style === 'f1') drawF1(ctx, hex(color), hex(dark))
+  const img = art[style]?.[color.toString(16)]
+  if (img) {
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(img, -CAR_ART_W / 2, -CAR_ART_H / 2, CAR_ART_W, CAR_ART_H)
+  } else if (style === 'f1') drawF1(ctx, hex(color), hex(dark))
   else drawRally(ctx, hex(color), hex(dark), style === 'rally-snow')
   ctx.restore()
   return canvas

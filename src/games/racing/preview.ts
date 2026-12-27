@@ -2,7 +2,7 @@
 // dando vueltas. Se usa en las tarjetas del reto, en el aviso y en el VS.
 
 import type { GameOption } from '../../core/contracts'
-import { CAR_STYLE_LABEL, carCanvas } from './car-art'
+import { CAR_STYLE_LABEL, carCanvas, loadCarArt } from './car-art'
 import { pointAt } from './track'
 import { CIRCUIT_IDS, TRACKS, type CircuitId } from './tracks'
 
@@ -44,7 +44,8 @@ export function trackPreview(id: CircuitId | 'random', opts: { animate?: boolean
   const ctx = canvas.getContext('2d')
   if (!ctx) return canvas
   // ...y se ve como icono en una esquina.
-  const icon = carCanvas(track.car, 0xfacc15, 0xa16207, ICON_PX)
+  const newIcon = () => carCanvas(track.car, 0xfacc15, 0xa16207, ICON_PX)
+  let icon = newIcon()
 
   const { bounds: b } = track
   const pad = 14
@@ -95,6 +96,11 @@ export function trackPreview(id: CircuitId | 'random', opts: { animate?: boolean
     }
   }
   draw(opts.animate ? 0 : null)
+  void loadCarArt(track.car).then((ok) => {
+    if (!ok) return
+    icon = newIcon()
+    if (!opts.animate) draw(null)
+  })
   if (!opts.animate) return canvas
 
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0

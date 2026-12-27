@@ -12,7 +12,10 @@
  */
 import type * as PhaserNS from 'phaser'
 import type { Avatar } from '../../core/types'
+import { fitArt, loadArt } from '../court/art'
 import { createJuice } from '../court/juice'
+import ballArt from './assets/ball.webp'
+import goalArt from './assets/goal.webp'
 import { createStrideAnimator, FRAMES, POSES, type Frame, type StrideAnimator } from '../court/anim'
 import { avatarCanvas, defaultAvatar, type Team } from '../court/avatars'
 import type { Cam, Size } from '../court/camera'
@@ -68,6 +71,11 @@ const STALE_MS = 50
 const GOAL_FADE_MS = 400
 const GOAL_T_COLORS = { mine: '#facc15', rival: '#f87171' }
 const GOAL_DEPTH = 26
+/** Dibujos de Blender: ancho (u) del balón con su contorno y sus fotogramas de una vuelta; portería con márgenes. */
+const BALL_ART = 22
+const BALL_FRAMES = 12
+const BALL_TURN = 2 * Math.PI * BALL_R
+const GOAL_ART = { w: 40, h: 200 }
 const GOAL_T = (SCREEN_H - GOAL_W) / 2
 const AREA_R = GOAL_W / 2 + 60
 const CENTER_R = 80
@@ -216,6 +224,46 @@ export function createPitchRenderer(
   /** Últimas posiciones de cada jugador mientras regatea (estela). */
   const trails: Record<Team, Vec[]> = { mine: [], rival: [] }
 
+  /** Balón y porterías de Blender, cuando llegan. */
+  let ballImg: Img | null = null
+  let rolledAt: Vec | null = null
+  let rolled = 0
+
+  async function useArt() {
+    const art = await loadArt({ ball: ballArt, goal: goalArt })
+    if (!art || !scene || !pitchG) return
+    const sheet = fitArt(art.ball, BALL_ART, BALL_FRAMES)
+    const tex = scene.textures.addCanvas('fs-ball', sheet)
+    for (let i = 0; i < BALL_FRAMES; i++) tex?.add(i, 0, i * sheet.height, 0, sheet.height, sheet.height)
+    scene.textures.addCanvas('fs-goal', fitArt(art.goal, GOAL_ART.w))
+    ballImg = scene.add.image(-1000, -1000, 'fs-ball', 0).setDisplaySize(BALL_ART, BALL_ART)
+    for (const left of [true, false])
+      scene.add
+        .image(MX + (left ? -GOAL_DEPTH / 2 : SCREEN_W + GOAL_DEPTH / 2), MT + SCREEN_H / 2, 'fs-goal')
+        .setDisplaySize(GOAL_ART.w, GOAL_ART.h)
+        .setFlipX(!left)
+        .setDepth(1)
+    pitchG.clear()
+    drawPitch(pitchG)
+    if (pending) paint(pending)
+  }
+
+  /** El balón rueda: el fotograma sale de lo recorrido y el giro, de hacia dónde va. */
+  function rollBall(b: Placed) {
+    const img = ballImg!
+    const d = rolledAt ? Math.hypot(b.x - rolledAt.x, b.y - rolledAt.y) : 0
+    if (!rolledAt || d > 0.4) {
+      if (rolledAt && d < 200) {
+        img.setRotation(Math.atan2(b.y - rolledAt.y, b.x - rolledAt.x))
+        // Muy rápido, los fotogramas parecerían ir hacia atrás: como mucho, un tercio de vuelta por fotograma.
+        rolled += Math.min(d, BALL_TURN / 3)
+      }
+      rolledAt = { x: b.x, y: b.y }
+    }
+    img.setFrame(Math.floor((rolled / BALL_TURN) * BALL_FRAMES) % BALL_FRAMES, false, false)
+    img.setPosition(b.x + MX, b.y + MT).setDepth(b.depth + 0.01)
+  }
+
   function drawPitch(t: G) {
     const W = SCREEN_W
     const H = SCREEN_H
@@ -236,6 +284,7 @@ export function createPitchRenderer(
     t.strokeCircle(W / 2, H / 2, CENTER_R)
     t.fillCircle(W / 2, H / 2, 5)
     t.strokeRect(0, 0, W, H)
+    if (ballImg) return // las porterías son imágenes
     // Porterías, por detrás de la línea de gol, con red.
     for (const x0 of [-GOAL_DEPTH, W]) {
       t.fillStyle(C.goalBack).fillRect(x0, GOAL_T, GOAL_DEPTH, GOAL_W)
@@ -349,6 +398,7 @@ export function createPitchRenderer(
     const t = ballG!
     t.clear().setDepth(b.depth)
     t.fillStyle(C.shadow, 0.3).fillEllipse(b.x + 3, b.y + 5, BALL_R * 2.2, BALL_R * 1.5)
+    if (ballImg) return rollBall(b)
     t.fillStyle(C.ball).fillCircle(b.x, b.y, BALL_R)
     t.fillStyle(C.ballMark).fillCircle(b.x, b.y, BALL_R * 0.35)
     t.lineStyle(1.5, C.ballMark, 0.8).strokeCircle(b.x, b.y, BALL_R)
@@ -500,6 +550,7 @@ export function createPitchRenderer(
           .setVisible(false)
         if (pending) paint(pending)
         onReady?.()
+        void useArt()
       },
       // Sin fotogramas nuevos (partido acabado), la sacudida y las partículas terminan solas.
       update() {
@@ -527,6 +578,7 @@ export function createPitchRenderer(
       pitchG = ground = ballG = overlay = sparks = null
       seen = null
       goalText = null
+      ballImg = null
       ballTrail.length = 0
       pending = null
       game.destroy(true)
