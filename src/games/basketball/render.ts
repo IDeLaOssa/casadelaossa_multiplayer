@@ -102,6 +102,8 @@ const HELD_METER_MS = 600
 /** Hueco entre el rótulo y el centro de quien tira (el balón sale por el otro lado), y ancho supuesto. */
 const LABEL_GAP = 18
 const LABEL_W = 200
+/** Alto de una línea del rótulo si el texto aún no se ha medido. */
+const LABEL_H = 28
 const LABEL_PAD = 8
 const FLASH_MS = 280
 /** Puntos de la estela verde de un tiro perfecto. */
@@ -476,7 +478,9 @@ export function createCourtRenderer(
     const k = Math.max(1, Math.min(2, 0.75 / cam.zoom))
     judge.setText(TIMING_TEXT[r.timing]).setColor(TIMING_COLOR[r.timing]).setScale(k)
     guard.setText(contestText(r.contest)).setScale(k)
-    const l = labelSpot(cam, at, lifts[team], k, (judge.width || LABEL_W) * k)
+    // De la primera línea al pie de la segunda, que va 24 u más abajo.
+    const below = 24 * k + ((guard.height || LABEL_H) * k) / 2
+    const l = labelSpot(cam, at, lifts[team], k, (judge.width || LABEL_W) * k, below)
     for (const [text, dy] of [[judge, 0], [guard, 24 * k]] as const) {
       text.setOrigin(l.originX, 0.5).setPosition(l.x + MX, l.y + MT + dy).setVisible(true)
     }
@@ -484,9 +488,9 @@ export function createCourtRenderer(
 
   /**
    * Dónde va el rótulo sin tapar el balón, que sale hacia arriba y hacia el aro: arriba y al lado
-   * contrario del aro; si ahí no cabe (`width`, u), bajo los pies.
+   * contrario del aro; si ahí no cabe (`width`, u), bajo los pies, sin salirse por abajo (`below`, u).
    */
-  function labelSpot(cam: Cam, feet: Vec, lift: number, k: number, width: number): { x: number; y: number; originX: number } {
+  function labelSpot(cam: Cam, feet: Vec, lift: number, k: number, width: number, below: number): { x: number; y: number; originX: number } {
     const meter = meterArc(feet, cam.zoom)
     const side = meter.side
     const shown = view.camera()!.view
@@ -499,7 +503,7 @@ export function createCourtRenderer(
       return { x, y: Math.max(min.y + 14 * k, feet.y - top - 40 * k), originX: side < 0 ? 1 : 0 }
     }
     const centre = Math.min(max.x - width / 2, Math.max(min.x + width / 2, feet.x))
-    return { x: centre, y: feet.y + RING_RY + 22 * k, originX: 0.5 }
+    return { x: centre, y: Math.min(max.y - below, feet.y + RING_RY + 22 * k), originX: 0.5 }
   }
 
   /** `at` (u de pista) metido en lo que se ve, con `padX`/`padY` px de margen. */

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Avatar } from '../../../src/core/types'
 import { FRAMES } from '../../../src/games/court/anim'
-import { BALL_R, PLAYER_R, RIM } from '../../../src/games/basketball/config'
+import { BALL_R, COURT_H, PLAYER_R, RIM } from '../../../src/games/basketball/config'
 import type { BcView } from '../../../src/games/basketball/controller'
 import { initialWorld } from '../../../src/games/basketball/physics'
 import {
@@ -88,7 +88,7 @@ function fakeGraphics(log: Call[]) {
   return chain
 }
 type FakeImage = { id: string; key: string; x: number; y: number; depth: number; alpha: number; rotation: number; originY: number; displayHeight: number }
-type FakeText = { text: string; visible: boolean; x: number; y: number; alpha: number; color: string; originX?: number }
+type FakeText = { text: string; visible: boolean; x: number; y: number; alpha: number; color: string; originX?: number; width?: number; height?: number }
 function fakePhaser() {
   const textures: string[] = []
   const images: FakeImage[] = []
@@ -103,6 +103,8 @@ function fakePhaser() {
       text: (x: number, y: number, text: string) => {
         const t: FakeText = { text, visible: true, x, y, alpha: 1, color: '' }
         const api = {
+          get width() { return t.width },
+          get height() { return t.height },
           setOrigin(x: number) { t.originX = x; return api },
           setDepth: () => api,
           setScale: () => api,
@@ -138,7 +140,7 @@ function fakePhaser() {
     Scale: { FIT: 1, CENTER_BOTH: 1 },
     Game: vi.fn(function (this: unknown, c: typeof config) { config = c; return { destroy, scale: { resize } } }),
   }
-  return { Phaser, textures, images, resize, texts, log, destroy, create: () => config!.scene.create.call(scene), config: () => config! }
+  return { Phaser, textures, images, resize, texts, log, destroy, camera: scene.cameras.main, create: () => config!.scene.create.call(scene), config: () => config! }
 }
 
 describe('createCourtRenderer con Phaser simulado', () => {
@@ -297,6 +299,35 @@ describe('createCourtRenderer con Phaser simulado', () => {
         expect(t.originX).toBe(1) // acaba en x y crece hacia la izquierda
         expect(t.x).toBeLessThanOrEqual(600 + COURT_MARGIN.x - BALL_R)
       }
+    })
+
+    it('pegado al borde inferior, las dos líneas del rótulo bajo los pies no se salen de la vista', () => {
+      const f = fakePhaser()
+      const r = createCourtRenderer(f.Phaser as never, document.createElement('div'), 'host', undefined, undefined, () => ({
+        insets: { top: 0, right: 0, bottom: 200, left: 0 },
+        minSpan: Infinity,
+      }))
+      f.create()
+      const now = vi.spyOn(performance, 'now')
+      const draw = (t: number, shot: boolean) => {
+        now.mockReturnValue(t)
+        r.draw(view('host', (w) => {
+          w.players.host = { ...w.players.host, x: 300, y: COURT_H - PLAYER_R }
+          if (shot) w.shot = { n: 1, by: 'host', points: 2, make: true, from: { x: 300, y: 350 }, t: 10, T: 900, seed: 1, kind: 'jump', timing: 'early', contest: 0 }
+        }))
+      }
+      draw(0, false)
+      // Tan anchas que no caben al lado: van bajo los pies.
+      for (const t of f.texts) Object.assign(t, { width: 2000, height: 40 })
+      draw(100, true)
+      const [judge, guard] = f.texts.filter((t) => t.visible && t.originX === 0.5)
+      const zoom = vi.mocked(f.camera.setZoom).mock.lastCall![0] as number
+      const centre = vi.mocked(f.camera.centerOn).mock.lastCall![1] as number
+      // El canvas sin medir es de 800 × 500; `k` agranda el texto con la cámara lejos.
+      const k = Math.max(1, Math.min(2, 0.75 / zoom))
+      const bottom = centre + (500 / 2 - 200 - 8) / zoom
+      expect(guard.y + (40 * k) / 2).toBeLessThanOrEqual(bottom + 1e-6)
+      expect(guard.y - judge.y).toBeCloseTo(24 * k)
     })
 
     const trail = (log: Call[]) => log.filter((c) => c[0] === 'fillStyle' && c[1] === COURT_COLORS.meterHot && (c[2] as number) < 1).length
