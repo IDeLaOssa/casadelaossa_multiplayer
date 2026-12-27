@@ -25,6 +25,16 @@ export function createAdaptiveCanvas(parent: HTMLElement) {
     }
   }
 
+  /** Cambiar el tamaño vacía el lienzo: se repinta y se dibuja ya, sin esperar al otro fotograma. */
+  function redraw(game: PhaserNS.Game, changed: () => void) {
+    apply(game)
+    changed()
+    if (!game.renderer || !game.scene) return
+    game.renderer.preRender()
+    game.scene.render(game.renderer as PhaserNS.Renderer.WebGL.WebGLRenderer)
+    game.renderer.postRender()
+  }
+
   return {
     /** Tamaño CSS del lienzo. */
     size: () => size,
@@ -37,8 +47,7 @@ export function createAdaptiveCanvas(parent: HTMLElement) {
         ro = new ResizeObserver(() => {
           size = measure()
           quality.resize(size)
-          apply(game)
-          changed()
+          redraw(game, changed)
         })
         ro.observe(parent)
       }
@@ -48,9 +57,7 @@ export function createAdaptiveCanvas(parent: HTMLElement) {
         raf = requestAnimationFrame(tick)
         const slow = last !== null && quality.frame(t - last)
         last = t
-        if (!slow) return
-        apply(game)
-        changed()
+        if (slow) redraw(game, changed)
       }
       raf = requestAnimationFrame(tick)
     },

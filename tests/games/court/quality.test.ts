@@ -78,12 +78,14 @@ describe('bajada por lentitud', () => {
     slow(q, 55, 40)
     expect(q.scale).toBe(1.5)
   })
-  it('salta el escalón que casi no quita píxeles: no se podría saber si ha servido', () => {
-    // Presupuesto → 1,55: pasar a 1,5 solo quitaría un 6 % de píxeles.
-    const q = createQuality(2, { w: 1000, h: 1250 })
-    expect(q.scale).toBeCloseTo(1.549, 3)
-    slow(q, 55, 30)
-    expect(q.scale).toBe(1.25)
+  it('desde 1,05 por presupuesto y con 25 ms no salta a 0,75', () => {
+    const size = { w: 1650, h: 1650 }
+    const q = createQuality(2, size)
+    expect(q.scale).toBeCloseTo(1.0497, 3)
+    feed(q, 55, 25)
+    expect(q.scale).toBe(1)
+    feed(q, 2000, 25)
+    expect(q.scale).toBeGreaterThanOrEqual(1)
   })
   it('ignora los saltos de más de 500 ms (pestaña oculta)', () => {
     const q = createQuality(2, small)
@@ -93,44 +95,47 @@ describe('bajada por lentitud', () => {
   })
 })
 
-describe('si bajar no sirve (rAF limitado a 30 fps)', () => {
-  it('prueba un escalón, vuelve al anterior y se queda', () => {
+/** Una ventana completa (10 descartados + 45) por cada tiempo: el de la escala en la que esté. */
+const windows = (q: Q, ...ms: number[]) =>
+  ms.map((m) => {
+    feed(q, 55, m)
+    return q.scale
+  })
+
+describe('bajada a prueba (vsync, rAF limitado)', () => {
+  it('no se rinde en el primer escalón que no mejora: 33 → 33 → 16,7 se queda abajo', () => {
     const q = createQuality(2, small)
-    expect(feed(q, 55, 33)).toBe(1)
-    expect(q.scale).toBe(1.5)
-    expect(feed(q, 54, 33)).toBe(0)
-    expect(feed(q, 1, 33)).toBe(1)
-    expect(q.scale).toBe(2)
+    expect(windows(q, 33, 33, 16.7)).toEqual([1.5, 1.25, 1.25])
+    expect(feed(q, 2000, 16.7)).toBe(0)
+  })
+  it('33 fijo baja hasta 1, vuelve a la escala inicial y no prueba más', () => {
+    const q = createQuality(2, small)
+    expect(windows(q, 33, 33, 33, 33)).toEqual([1.5, 1.25, 1, 2])
     expect(feed(q, 2000, 33)).toBe(0)
     expect(feed(q, 2000, 100)).toBe(0)
     expect(q.scale).toBe(2)
   })
-  it('mejorar menos de un 10 % no vale; un 10 % sí', () => {
-    const poor = createQuality(2, small)
-    feed(poor, 55, 40)
-    feed(poor, 55, 36.5)
-    expect(poor.scale).toBe(2)
-    resetQualityMemory()
-    const good = createQuality(2, small)
-    feed(good, 55, 40)
-    feed(good, 55, 36)
-    expect(good.scale).toBe(1.25)
-  })
-  it('deshace solo el último escalón', () => {
+  it('mejorar menos de un 10 % respecto a la inicial no vale', () => {
     const q = createQuality(2, small)
-    feed(q, 55, 100)
-    feed(q, 55, 60)
-    expect(q.scale).toBe(1.25)
-    feed(q, 55, 60)
-    expect(q.scale).toBe(1.5)
+    expect(windows(q, 40, 38, 37, 36.5)).toEqual([1.5, 1.25, 1, 2])
+  })
+  it('si mejora, se queda en la escala más alta que dio esa mejora', () => {
+    const q = createQuality(2, small)
+    expect(windows(q, 100, 60, 40, 39)).toEqual([1.5, 1.25, 1, 1.25])
+    expect(feed(q, 2000, 40)).toBe(0)
+    expect(createQuality(2, small).scale).toBe(1.25)
+  })
+  it('con dpr 1 solo queda 0,75: si no mejora, vuelve a 1', () => {
+    const q = createQuality(1, small)
+    expect(windows(q, 50, 50)).toEqual([0.75, 1])
+    expect(feed(q, 2000, 90)).toBe(0)
   })
   it('la sesión recuerda que no hay que volver a probar', () => {
     const q = createQuality(2, small)
-    feed(q, 110, 33)
+    windows(q, 33, 33, 33, 33)
     const next = createQuality(2, small)
     expect(next.scale).toBe(2)
     expect(feed(next, 1000, 100)).toBe(0)
-    expect(next.scale).toBe(2)
   })
 })
 

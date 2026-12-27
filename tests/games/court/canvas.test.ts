@@ -30,10 +30,13 @@ const setup = () => {
   Object.defineProperty(parent, 'clientWidth', { get: () => size.w })
   Object.defineProperty(parent, 'clientHeight', { get: () => size.h })
   const canvas = document.createElement('canvas')
-  const scale = { zoom: 0.5, resize: vi.fn() }
-  const changed = vi.fn()
+  const order: string[] = []
+  const scale = { zoom: 0.5, resize: vi.fn(() => order.push('resize')) }
+  const changed = vi.fn(() => order.push('changed'))
+  const renderer = { preRender: () => order.push('preRender'), postRender: () => order.push('postRender') }
+  const scenes = { render: (r: unknown) => order.push(r === renderer ? 'render' : '?') }
   const c = createAdaptiveCanvas(parent)
-  return { c, parent, canvas, scale, changed, game: { canvas, scale } as never, setSize: (s: typeof size) => (size = s) }
+  return { c, parent, canvas, scale, changed, game: { canvas, scale, renderer, scene: scenes } as never, order, setSize: (s: typeof size) => (size = s) }
 }
 
 describe('lienzo adaptable', () => {
@@ -51,6 +54,28 @@ describe('lienzo adaptable', () => {
     expect([canvas.style.width, canvas.style.height]).toEqual(['400px', '600px'])
     expect(c.size()).toEqual({ w: 400, h: 600 })
     expect(changed).toHaveBeenCalledTimes(1)
+  })
+
+  const drawn = ['resize', 'changed', 'preRender', 'render', 'postRender']
+
+  it('tras cambiar de escala dibuja en el acto: el lienzo no se queda vacío', () => {
+    const { c, game, changed, order } = setup()
+    c.watch(game, changed)
+    run(56, 40)
+    expect(order).toEqual(drawn)
+  })
+
+  it('también cuando cambia de tamaño el contenedor', () => {
+    let notify = () => {}
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { notify = cb }
+      observe() {}
+      disconnect() {}
+    })
+    const { c, game, changed, order } = setup()
+    c.watch(game, changed)
+    notify()
+    expect(order).toEqual(drawn)
   })
 
   it('a buen ritmo no toca nada', () => {
