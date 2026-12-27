@@ -181,7 +181,7 @@ async function signIn(page, email) {
 }
 
 /** uid de quien ha entrado en la página (sale del enlace de su Perfil en el menú). */
-const uidOf = async (page) => decodeURIComponent((await page.locator('.sticker-me').getAttribute('href')).split('/').pop())
+const uidOf = async (page) => decodeURIComponent((await page.locator('.person-me').getAttribute('href')).split('/').pop())
 
 const go = (page, hash) => page.evaluate((h) => (location.hash = h), hash)
 
@@ -283,6 +283,7 @@ const advance = {
 
 async function run(browser) {
   let resultHash = ''
+  let resultElo = '1220'
 
   // 1. Foto del menú desde Admin.
   await step('El admin sube una foto generada y el menú la muestra', async () => {
@@ -351,12 +352,14 @@ async function run(browser) {
     await shot(b, 'escritorio-resultado-derrota')
   })
 
-  // 5. Rótulo y clasificación del menú.
-  await step('Menú: el rótulo dice «GANA A» y el cromo de A brilla por ser n.º 1', async () => {
+  // 5. Últimos partidos y clasificación del menú (en escritorio ya no hay rótulo).
+  await step('Menú: «Últimos partidos» cuenta la victoria y A lleva el brazalete por ser n.º 1', async () => {
     await go(b, '#/menu')
     await go(a, '#/menu')
-    await a.locator('.ticker:not([hidden]) .ticker-item', { hasText: 'GANA A' }).first().waitFor()
-    await a.locator('.sticker-me.is-foil .sticker-elo', { hasText: '1220' }).waitFor()
+    await a.locator('.gm-list li', { hasText: 'ana ganó a bea' }).first().waitFor()
+    await a.locator('.person-me .fp-tag', { hasText: '1220' }).waitFor()
+    await a.locator('.person-me .badge-captain').waitFor()
+    if (await a.locator('.screen-menu .ticker:visible').count()) throw new Error('en escritorio no debe haber rótulo')
     await a.locator('.elo-chip', { hasText: 'ANA · 1220' }).waitFor()
     await shot(a, 'escritorio-menu')
   })
@@ -391,6 +394,42 @@ async function run(browser) {
     await number(a)
   })
 
+  await step('Campo: tocar a alguien libre abre su ficha con el historial, se reta desde ella y quien juega sale «Jugando»', async () => {
+    await go(b, '#/menu')
+    await go(a, '#/menu')
+    await a.locator('.field .person.is-free', { hasText: 'bea' }).click()
+    const card = a.locator('.person-card')
+    await card.locator('.pc-duel', { hasText: 'Le ganas 1 a 0' }).waitFor()
+    await shot(a, 'escritorio-ficha')
+    await a.keyboard.press('Escape')
+    await card.waitFor({ state: 'detached' })
+    await a.locator('.field .person', { hasText: 'bea' }).click()
+    await card.getByRole('button', { name: 'Retar a bea' }).click()
+    const form = a.locator('.challenge-form')
+    await form.locator('.game-choice', { hasText: 'Ajedrez' }).click()
+    await form.getByRole('button', { name: 'Enviar reto' }).click()
+    await b.locator('.toast-accept').click()
+    await Promise.all([a.locator('.chess-board').waitFor(), b.locator('.chess-board').waitFor()])
+    // Una tercera persona, con las reglas reales, ve a la pareja en el campo.
+    const ctx = await browser.newContext(DESKTOP)
+    const third = await ctx.newPage()
+    await signIn(third, ADMIN)
+    await third.locator('.field-pair-sign', { hasText: 'Jugando' }).waitFor()
+    if ((await third.locator('.field .person.is-playing').count()) !== 2) throw new Error('la pareja no son dos')
+    await shot(third, 'escritorio-campo-jugando')
+    await b.getByRole('button', { name: 'Rendirse' }).click()
+    await b.getByRole('button', { name: 'Sí, rendirme' }).click()
+    await Promise.all([a.locator('.screen-result').waitFor(), b.locator('.screen-result').waitFor()])
+    await third.locator('.field-pair').waitFor({ state: 'detached' })
+    // La pantalla de resultado solo enseña el ELO de la última partida: el móvil mira esta.
+    const mine = await a.locator('.screen-result').evaluate(() => location.hash)
+    await a.waitForTimeout(1500) // fin del conteo del ELO
+    resultElo = await a.locator('.result-player.is-me .result-elo-num').innerText()
+    if (!(Number(resultElo) > 1220)) throw new Error('ELO de A tras ganar otra vez: ' + resultElo)
+    resultHash = mine
+    await ctx.close()
+  })
+
   await ctxA.close()
   await ctxB.close()
 
@@ -406,8 +445,17 @@ async function run(browser) {
     await shot(pa, 'movil-portada', { mobile: true })
     await signIn(pb, BEA)
     await signIn(pa, ANA)
-    await pa.locator('.ticker:not([hidden])').waitFor()
+    await pa.locator('.ticker:not([hidden]) .ticker-item', { hasText: 'GANA A' }).first().waitFor()
     await shot(pa, 'movil-menu', { mobile: true })
+    // La ficha sale como hoja inferior, por encima de la barra de secciones.
+    await pa.locator('.album-page .person', { hasText: 'bea' }).click()
+    const sheet = pa.locator('.person-card.is-sheet')
+    await sheet.locator('.pc-duel', { hasText: 'Le ganas' }).waitFor()
+    await shot(pa, 'movil-ficha', { mobile: true })
+    const [card, nav] = await Promise.all([sheet.boundingBox(), pa.locator('.section-nav').boundingBox()])
+    if (card.y + card.height > nav.y + 1) throw new Error('la ficha queda tapada por la barra de secciones')
+    await sheet.getByRole('button', { name: 'Cerrar la ficha' }).click()
+    await sheet.waitFor({ state: 'detached' })
     await go(pa, '#/juegos/chess')
     await pa.locator('.jc-card .jc-figs').waitFor()
     await shot(pa, 'movil-juegos', { mobile: true })
@@ -426,7 +474,7 @@ async function run(browser) {
     await pa.locator('.pf-history-body', { hasText: 'bea' }).waitFor()
     await shot(pa, 'movil-perfil', { mobile: true, settle: 1600 })
     await go(pa, resultHash)
-    await pa.waitForFunction(() => document.querySelector('.result-player.is-me .result-elo-num')?.textContent === '1220', null, { timeout: 10_000 })
+    await pa.waitForFunction((elo) => document.querySelector('.result-player.is-me .result-elo-num')?.textContent === elo, resultElo, { timeout: 10_000 })
     await shot(pa, 'movil-resultado', { mobile: true })
   })
 

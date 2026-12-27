@@ -217,17 +217,6 @@ button.sticker { cursor: pointer; }
   #app:has(.al) .section-nav a { color: #fff; }
   #app:has(.al) .section-nav a[aria-current] { background: #fff; color: var(--al-ink); }
 
-  /* Primera fila: el hueco del rótulo del álbum, para que las dos columnas empiecen a la vez. */
-  .screen-menu { grid-template-columns: minmax(0, 1fr) 380px; grid-template-rows: 30px repeat(5, auto) 1fr; gap: 14px; align-items: start; }
-  .screen-menu:has(.menu-tournament[hidden]) { grid-template-rows: 16px repeat(5, auto) 1fr; }
-  .album { grid-column: 1; grid-row: 1 / span 7; }
-  .screen-menu > :not(.album, .sr-only) { grid-column: 2; }
-  .menu-tournament { grid-row: 2; }
-  .album-games { grid-row: 3; }
-  .album-photo { grid-row: 4; transform: rotate(-0.8deg); }
-  .menu-ticker { grid-row: 5; }
-  .screen-menu > .install-hint { grid-row: 6; }
-  .album-page { grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 166px; gap: 12px; padding: 16px; }
   .sticker { font-size: 17px; }
   .sticker-elo { font-size: 16px; }
   .sticker-band { top: 58px; }

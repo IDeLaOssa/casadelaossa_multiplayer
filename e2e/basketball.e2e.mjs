@@ -181,7 +181,8 @@ async function newPlayer(browser, opts, email) {
 async function startMatch(a, b) {
   await go(a, '#/menu')
   await a.locator('.screen-menu').waitFor()
-  await a.getByRole('button', { name: 'Retar a bea' }).click()
+  await a.locator('.screen-menu .person', { hasText: 'bea' }).click()
+  await a.locator('.person-card').getByRole('button', { name: 'Retar a bea' }).click()
   const form = a.locator('.challenge-form')
   await form.waitFor()
   await form.locator('.game-choice', { hasText: 'Baloncesto' }).click()

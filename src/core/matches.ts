@@ -249,6 +249,18 @@ export function watchActiveMatches(
 }
 
 /**
+ * Partidas en marcha de todo el grupo, en vivo. Una sola condición de igualdad
+ * (sin índice compuesto).
+ */
+export function watchGroupActiveMatches(
+  cb: (list: MatchWithId[]) => void,
+  fb: FirebaseHandles = getDefaultFirebase(),
+): () => void {
+  const q = query(collection(fb.db, 'matches'), where('status', '==', 'active'))
+  return onSnapshot(q, (snap) => cb(snap.docs.map((d) => ({ ...(d.data() as MatchDoc), id: d.id }))), listenError('partidas en marcha'))
+}
+
+/**
  * Partidas con ELO aplicado terminadas desde `sinceMs`, en vivo, la más nueva
  * primero. Una sola condición de rango (sin índice compuesto): el estado se
  * filtra y se ordena en el cliente.

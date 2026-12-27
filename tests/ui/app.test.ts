@@ -59,6 +59,7 @@ vi.mock('../../src/core/matches', () => ({
   claimAbandon: vi.fn(),
   listMatchesOf: vi.fn(async () => []),
   watchRecentMatches: vi.fn(() => () => {}),
+  watchGroupActiveMatches: vi.fn(() => () => {}),
   watchActiveMatches: (_uid: string, cb: (l: Array<{ id: string }>) => void) => {
     h.active.push(cb)
     return () => {

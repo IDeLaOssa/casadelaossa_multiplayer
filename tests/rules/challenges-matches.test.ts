@@ -16,7 +16,9 @@ import {
   reportResult,
   resumeActiveMatch,
   settlePendingMatches,
+  watchGroupActiveMatches,
   watchMatch,
+  type MatchWithId,
 } from '../../src/core/matches';
 import type { FirebaseHandles } from '../../src/core/firebase';
 import type { ChallengeDoc, MatchDoc } from '../../src/core/types';
@@ -63,6 +65,17 @@ async function startMatch(from: P, to: P): Promise<string> {
   const cid = await sendChallenge(to.uid, 'chess', { time: '5+3' }, from.fb);
   return acceptChallenge(cid, to.fb);
 }
+
+describe('partidas en marcha del grupo', () => {
+  it('cualquiera de la lista ve en vivo las activas de los demás', async () => {
+    let seen: MatchWithId[] = [];
+    const stop = watchGroupActiveMatches((l) => (seen = l), carol.fb);
+    const mid = await startMatch(alice, bob);
+    await until(() => seen, (l) => l.some((m) => m.id === mid));
+    expect(seen.map((m) => [m.players, m.status])).toEqual([[[alice.uid, bob.uid], 'active']]);
+    stop();
+  });
+});
 
 describe('retos', () => {
   it('enviar y aceptar crea la partida con el retador como anfitrión', async () => {
