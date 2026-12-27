@@ -94,6 +94,7 @@ export async function setPlaying(
 export function watchPresence(
   cb: (m: Record<string, PresenceState>) => void,
   fb: FirebaseHandles = getDefaultFirebase(),
+  onError?: () => void,
 ): () => void {
   return onValue(
     ref(fb.rtdb, 'status'),
@@ -107,6 +108,9 @@ export function watchPresence(
       cb(out)
     },
     // Al cerrar sesión o salir de la lista blanca, las reglas cortan la escucha.
-    (err) => console.warn('presencia: escucha cortada', (err as { code?: string })?.code ?? err),
+    (err) => {
+      console.warn('presencia: escucha cortada', (err as { code?: string })?.code ?? err)
+      onError?.()
+    },
   )
 }

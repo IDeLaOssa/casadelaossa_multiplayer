@@ -51,13 +51,18 @@ export async function saveAvatar(
 export function watchUsers(
   cb: (users: UserDoc[]) => void,
   fb: FirebaseHandles = getDefaultFirebase(),
+  onError?: () => void,
 ): () => void {
+  const log = listenError('usuarios')
   return onSnapshot(
     collection(fb.db, 'users'),
     (snap) => {
       cb(snap.docs.map((d) => d.data() as UserDoc))
     },
-    listenError('usuarios'),
+    (err) => {
+      log(err)
+      onError?.()
+    },
   )
 }
 

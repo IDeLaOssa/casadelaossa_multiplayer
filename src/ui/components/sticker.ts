@@ -3,6 +3,7 @@ import type { UserDoc } from '../../core/types'
 import { avatarCanvas } from '../avatar-canvas'
 import { h } from '../dom'
 import { routeHash } from '../router'
+import { silhouette } from '../group/badges'
 import { trophyIcon } from './game-icon'
 
 /** Fondos de los cromos; se reparten por posición para que no se repitan seguidos. */
@@ -26,6 +27,10 @@ export type StickerParams = {
   onChallenge?: () => void
   /** En Jugar el cromo no reta: se elige como rival (y esto dice si es el elegido). */
   picked?: boolean
+  /** En Grupo: cualquier cromo que no sea el mío abre su ficha (y quien no está sale apagado). */
+  onOpen?: () => void
+  /** Brazalete y racha (Grupo). */
+  badges?: HTMLElement[]
 }
 
 /**
@@ -38,7 +43,7 @@ export function sticker(p: StickerParams): HTMLElement {
   const href = routeHash('profile', { uid: user.uid })
   const won = p.champion ? h('span', { class: 'sr-only' }, ', ganó el último torneo') : null
 
-  if (!p.me && state === 'offline') {
+  if (!p.me && state === 'offline' && !p.onOpen) {
     return h(
       'a',
       { class: 'sticker is-offline', href, title: user.name },
@@ -54,15 +59,22 @@ export function sticker(p: StickerParams): HTMLElement {
     h(
       'span',
       { class: 'sticker-pic', 'aria-hidden': 'true' },
-      user.avatar ? avatarCanvas(user.avatar, p.me ? 240 : 120) : h('span', { class: 'sticker-slot' }, number),
+      user.avatar ? avatarCanvas(user.avatar, p.me ? 240 : 120) : p.onOpen || p.badges ? silhouette() : h('span', { class: 'sticker-slot' }, number),
     ),
     h('span', { class: 'sticker-number', 'aria-hidden': 'true' }, number),
     p.champion ? h('span', { class: 'sticker-cup' }, trophyIcon(p.me ? 34 : 24)) : null,
     h('span', { class: 'sticker-foot' }, h('span', { class: 'sticker-name' }, p.name), h('span', { class: 'sticker-elo' }, String(p.elo ?? '—'))),
     !p.me && state === 'playing' ? h('span', { class: 'sticker-band' }, 'Jugando') : null,
+    p.onOpen && !p.me && state === 'offline' ? h('span', { class: 'sticker-away' }, 'No está') : null,
+    p.badges?.length ? h('span', { class: 'sticker-badges' }, ...p.badges) : null,
     won,
   ]
   const style = `--tint:${p.tint}`
+  if (p.onOpen && !p.me) {
+    const open = h('button', { class: cls, type: 'button', style, title: user.name, 'aria-haspopup': 'dialog' }, ...inside)
+    open.addEventListener('click', p.onOpen)
+    return open
+  }
   if (p.me || state !== 'online') return h('a', { class: cls, href, style, title: p.me ? null : user.name }, ...inside)
 
   const btn = h(

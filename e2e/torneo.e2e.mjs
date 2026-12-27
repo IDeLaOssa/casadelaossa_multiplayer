@@ -379,8 +379,8 @@ async function run(browser) {
     const t = await readDoc(`tournaments/${tid}`)
     if (t.status !== 'finished' || !t.champion) throw new Error('torneo: ' + JSON.stringify(t))
     for (const p of [beto, bea, carla]) await go(p.page, '#/menu')
-    // La copa, en el cromo de la campeona. La tarjeta desaparece.
-    for (const p of [bea, beto, carla]) await p.page.locator('.album-cell', { hasText: 'bea' }).locator('.sticker-cup').waitFor()
+    // La copa, con la campeona (a sus pies en el campo; en su cromo en móvil). La tarjeta desaparece.
+    for (const p of [bea, beto, carla]) await p.page.locator('.screen-menu .person').filter({ has: p.page.locator('.fp-name, .sticker-name', { hasText: /^bea$/ }) }).locator('.badge-cup, .sticker-cup').waitFor()
     for (const p of [beto, bea, carla]) await p.page.locator('.menu-tournament').waitFor({ state: 'hidden' })
     await shot(bea.page, 'campeona-menu-escritorio')
     await carla.page.locator('.album-page').scrollIntoViewIfNeeded()
@@ -397,7 +397,8 @@ async function run(browser) {
       await go(p, '#/menu')
       await p.locator('.screen-menu').waitFor()
     }
-    await a.getByRole('button', { name: 'Retar a carla' }).click()
+    await a.locator('.screen-menu .person').filter({ has: a.locator('.fp-name, .sticker-name', { hasText: /^carla$/ }) }).click()
+    await a.locator('.person-card').getByRole('button', { name: 'Retar a carla' }).click()
     const form = a.locator('.challenge-form')
     await form.locator('.game-choice', { hasText: 'Carreras' }).click()
     await form.locator('.option-cards .option-card', { hasText: GP }).click()

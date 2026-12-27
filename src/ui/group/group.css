@@ -1,0 +1,231 @@
+/*
+ * Grupo: el equipo en el campo (≥ 901 px), las insignias y la ficha.
+ * Usa los colores y tipos del álbum (album.css).
+ */
+
+/* ---------- insignias: brazalete, copa y racha ---------- */
+.badge { display: inline-flex; flex: none; align-items: center; justify-content: center; }
+.badge > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.badge-captain, .badge-cup { width: 24px; height: 24px; }
+.badge-streak { position: relative; width: 28px; height: 30px; }
+.badge-n { position: absolute; left: 0; right: 0; bottom: 2px; color: var(--al-ink); font: 400 13px/1 var(--al-display); text-align: center; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 2px #fff; }
+
+.silhouette { position: relative; display: block; height: 100%; aspect-ratio: 1; }
+.silhouette svg { display: block; width: 100%; height: 100%; }
+.silhouette-q { position: absolute; inset: 14% 0 auto; color: #fff; font: 400 clamp(22px, 2.4em, 60px)/1 var(--al-display); text-align: center; }
+
+/* ---------- cromos en móvil ---------- */
+.sticker-badges { position: absolute; top: 26px; left: 5px; display: flex; flex-direction: column; gap: 2px; }
+.sticker-me .sticker-badges { top: 36px; left: 8px; }
+.sticker-badges .badge { background: #fff; padding: 1px; }
+.sticker-away { position: absolute; left: 50%; bottom: 28px; padding: 1px 6px; transform: translateX(-50%); background: var(--al-ink); color: #fff; font-size: 13px; white-space: nowrap; }
+.screen-menu .album-cell .sticker.is-offline { align-items: stretch; justify-content: flex-start; gap: 0; background: #e6edf7; }
+.screen-menu .album-cell .sticker.is-offline .sticker-pic { background: #cfd9ea; }
+.screen-menu .album-cell .sticker.is-offline .sticker-pic > :is(canvas, .silhouette) { filter: saturate(0.3) opacity(0.6); }
+
+/* ---------- el marco en escritorio ---------- */
+#app:has(.screen-menu.is-field) .app-outlet { padding: 0; }
+.screen-menu.is-field { display: block; max-width: none; margin: 0; }
+
+.squad {
+  position: relative;
+  height: clamp(380px, max(48vh, 100vh - 610px), 720px);
+  overflow: hidden;
+  isolation: isolate;
+  background: #3aa655;
+}
+.squad-back, .squad-bg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.squad-back { z-index: -1; }
+
+.squad-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 2000;
+  width: max-content;
+  max-width: calc(100% - 300px);
+  margin: 0;
+  padding: 7px 24px 9px;
+  transform: translateX(-50%);
+  background: var(--al-ink);
+  color: var(--al-yellow);
+  font: 400 clamp(18px, 1.5vw, 26px)/1.25 var(--al-display);
+  box-shadow: 0 0 0 2px #ffffff40;
+  text-align: center;
+}
+.squad-banner a { display: block; margin: -7px -24px -9px; padding: 7px 24px 9px; color: inherit; text-underline-offset: 4px; }
+.squad-count { position: absolute; top: 12px; right: 16px; z-index: 2000; display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; background: #fff; color: var(--al-ink); font-weight: 700; text-underline-offset: 3px; white-space: nowrap; }
+.squad-count[hidden] { display: none; }
+#app:has(.al) .squad :focus-visible { outline: 3px solid var(--al-ink); outline-offset: 0; box-shadow: 0 0 0 6px #fff; }
+
+/* Cada persona: un nodo que se mueve con transform; dentro, el lienzo escalado y la placa. */
+.fp {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--al-ink);
+  font: 700 18px/1.15 var(--al-text);
+  text-decoration: none;
+  cursor: pointer;
+}
+.fp-fig {
+  position: absolute;
+  top: 0;
+  left: calc(50% - 170px);
+  width: 340px;
+  height: 340px;
+  transform-origin: 50% 0;
+  pointer-events: none;
+}
+.fp-body { position: relative; display: block; width: 340px; height: 340px; transform-origin: 50% 96%; }
+.fp-body > canvas { display: block; }
+/* El brazalete va en la manga, en unidades del dibujo: la misma en todas las posturas. */
+.fp-body .badge-captain { position: absolute; top: 162px; left: 77px; width: 48px; height: 48px; rotate: 26deg; }
+.fp-fig .silhouette { width: 340px; height: 340px; }
+.fp-fig .silhouette-q { font-size: 100px; }
+.fp.is-away .fp-fig > * { filter: saturate(0.45) brightness(0.72); }
+.squad[data-band='night'] .fp:not(.is-away) .fp-fig > * { filter: drop-shadow(0 0 10px #ffffff59); }
+@media (hover: hover) {
+  .fp:hover .fp-fig > * { translate: 0 -5px; }
+  .fp:hover .fp-plate { box-shadow: 0 0 0 3px var(--al-ink); }
+}
+
+.fp-plate {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: min(100%, 44px);
+  max-width: var(--plate-w);
+  height: var(--plate-h);
+  padding: 0 10px;
+  transform: translateX(-50%);
+  background: #fff;
+  white-space: nowrap;
+}
+.fp-plate.is-stacked { flex-direction: column; gap: 0; padding: 0 6px; font-size: 15px; }
+.fp-name { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.fp-tag { flex: none; font-size: 0.85em; }
+.fp.person-me .fp-tag { color: var(--al-red); }
+.fp.is-free:not(.person-me) .fp-plate { background: var(--al-yellow); }
+.fp.is-free:not(.person-me) .fp-tag { text-decoration: underline; text-underline-offset: 2px; }
+.fp.is-away .fp-plate { background: var(--al-ink); color: #fff; font-size: 15px; }
+.fp.is-away .fp-tag { color: #c3cee4; font-weight: 400; }
+.fp.is-playing .fp-plate { font-size: 16px; }
+.fp.is-playing .fp-tag { color: var(--al-red); }
+.fp.is-away .fp-plate.is-stacked, .fp.is-playing .fp-plate.is-stacked { font-size: 14px; }
+
+/* Insignias sobre la figura (--s es el lado del lienzo): dentro de su caja, sin tapar la cara. */
+.fp-badges .badge { position: absolute; width: clamp(16px, calc(var(--s) * 0.13), 32px); height: clamp(16px, calc(var(--s) * 0.13), 32px); }
+.fp-badges .badge-cup { top: calc(var(--s) * 0.79); right: calc(50% - var(--s) * 0.34); width: clamp(20px, calc(var(--s) * 0.17), 42px); height: clamp(20px, calc(var(--s) * 0.17), 42px); }
+.fp-badges .badge-streak { top: calc(var(--s) * 0.5); right: calc(50% - var(--s) * 0.34); width: clamp(20px, calc(var(--s) * 0.15), 36px); height: clamp(22px, calc(var(--s) * 0.17), 40px); }
+.fp-badges .badge-n { font-size: clamp(12px, calc(var(--s) * 0.065), 16px); }
+
+.squad-pair-icon { position: absolute; display: flex; justify-content: center; }
+.squad-pair-icon svg { max-width: 100%; height: auto; filter: drop-shadow(0 0 3px #fff) drop-shadow(0 0 3px #fff); }
+.squad-pair-sign { position: absolute; display: flex; align-items: center; justify-content: center; height: 24px; background: var(--al-red); color: #fff; font-size: 14px; font-weight: 700; }
+
+/* Quien llega corre desde la fila de atrás y da un saltito. */
+.squad.is-moving .fp { transition: transform 0.5s ease-in-out; }
+.squad.is-moving .fp-fig { transition: transform 0.5s ease-in-out; }
+.fp.is-arriving .fp-fig > * { animation: fp-run 0.125s ease-in-out 4, fp-hop 0.2s ease-out 0.5s; }
+@keyframes fp-run { 50% { translate: 0 -12px; rotate: 4deg; } }
+@keyframes fp-hop { 45% { translate: 0 -26px; } }
+@media (prefers-reduced-motion: reduce) {
+  .squad.is-moving .fp, .squad.is-moving .fp-fig { transition: none; }
+  .fp.is-arriving .fp-fig > * { animation: none; }
+}
+
+/* ---------- debajo del campo ---------- */
+.gm-under { display: flex; flex-direction: column; gap: 14px; box-sizing: border-box; max-width: 1920px; margin: 0 auto; padding: 14px 28px 28px; }
+.gm-under > * { min-width: 0; }
+.gm-games { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.gm-games a { position: relative; display: block; height: clamp(96px, 13vh, 180px); overflow: hidden; background: #fff; color: var(--al-ink); }
+.gm-games svg { display: block; width: 100%; height: 100%; }
+.gm-games span { position: absolute; bottom: 0; left: 0; padding: 4px 12px 5px 10px; background: #fff; font-size: 18px; font-weight: 700; }
+@media (max-width: 1100px) {
+  .gm-games span { padding: 3px 7px 4px; font-size: 15px; }
+  /* Cabecera estrecha: mi ELO ya está en mi placa. */
+  #app:has(.screen-menu.is-field) .elo-chip { display: none; }
+}
+@media (hover: hover) {
+  .gm-games a:hover span { background: var(--al-yellow); }
+}
+
+/* El aviso del torneo, en una sola línea. */
+.gm-under .tc-body { gap: 4px 20px; }
+.gm-under .tc-title, .gm-under .tc-sub, .gm-under .tc-entries { flex: 0 1 auto; order: 0; }
+.gm-under .tc-actions { margin-left: auto; }
+
+/* Las columnas que haya se reparten todo el ancho (sin foto, las otras dos). */
+.gm-cols { display: flex; align-items: stretch; gap: 14px; }
+.gm-panel { flex: 1.2 1 0; min-width: 0; padding: 14px 20px 16px; background: var(--al-paper); }
+.gm-rank { flex-grow: 1; }
+.gm-panel h2 { margin: 0 0 8px; color: var(--al-ink); font: 400 23px/1.15 var(--al-display); letter-spacing: 0; text-transform: none; text-shadow: none; }
+.gm-list { margin: 0; padding: 0; list-style: none; }
+.gm-list li { display: flex; align-items: center; gap: 10px; box-sizing: border-box; height: 52px; border-top: 2px solid #dfe7f2; font-size: 17px; }
+.gm-list li.is-me { margin: 0 -10px; padding: 0 10px; background: var(--al-yellow); }
+.gm-list .thumb { border: 0; border-radius: 0; background: #dbe5f3; }
+.gm-list .thumb-initial { color: var(--al-soft); }
+.gm-icon { display: inline-flex; flex: none; }
+.gm-pos { flex: none; width: 22px; font: 400 19px/1 var(--al-display); }
+.gm-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; }
+a.gm-name { line-height: 48px; text-decoration: none; }
+a.gm-name:hover { text-decoration: underline; }
+.gm-value { flex: none; color: var(--al-red); font-weight: 700; }
+.gm-when { flex: none; width: 34px; color: var(--al-soft); font-size: 15px; text-align: right; }
+.gm-empty { margin: 8px 0 0; color: var(--al-soft); }
+.gm-empty a { color: var(--al-ink); font-weight: 700; }
+.screen-menu.is-field .album-photo { position: relative; flex: 0.9 1 0; min-width: 0; min-height: 250px; }
+.screen-menu.is-field .album-photo[hidden] { display: none; }
+.screen-menu.is-field .album-photo img { position: absolute; inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); max-height: none; object-position: center 62%; }
+
+/* ---------- ficha ---------- */
+.person-card {
+  position: absolute;
+  z-index: 46;
+  box-sizing: border-box;
+  width: 290px;
+  padding: 14px 16px 16px;
+  background: #fff;
+  color: var(--al-ink);
+  box-shadow: 0 0 0 3px var(--al-ink), 0 12px 28px #13203f80;
+  font-family: var(--al-text);
+}
+.person-card p { margin: 4px 0 0; font-size: 17px; line-height: 1.3; }
+.person-card .pc-name { margin: 0 44px 0 0; overflow-wrap: anywhere; color: var(--al-ink); font: 400 24px/1.15 var(--al-display); letter-spacing: 0; text-transform: none; text-shadow: none; }
+.person-card .pc-elo { color: var(--al-red); font-weight: 700; }
+.person-card .pc-duel { font-weight: 700; }
+.person-card .pc-best, .person-card .pc-why { color: var(--al-soft); }
+.pc-close { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; border: 0; background: none; color: var(--al-ink); font-size: 28px; line-height: 1; cursor: pointer; }
+.pc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 12px; }
+.pc-retar { flex: 1; min-height: 48px; padding: 0 18px; border: 0; background: var(--al-yellow); color: var(--al-ink); font: 400 21px/1 var(--al-display); cursor: pointer; }
+.pc-retar:disabled { background: #e1e8f3; color: var(--al-soft); cursor: default; }
+.pc-profile { display: inline-flex; align-items: center; min-height: 44px; color: var(--al-ink); font-weight: 700; text-underline-offset: 3px; }
+.person-card :focus-visible { outline: 3px solid var(--al-ink); outline-offset: 2px; }
+.person-card.is-sheet {
+  position: fixed;
+  inset: auto 0 var(--nav-h) 0;
+  width: auto;
+  max-height: calc(100% - var(--nav-h) - 24px);
+  overflow-y: auto;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+}
+
+/* A 320 px, con «Admin», la cabecera no cabía. */
+@media (max-width: 370px) {
+  #app:has(.screen-menu) .app-header { gap: 0.35rem; padding-inline: 0.5rem; }
+  #app:has(.screen-menu) .brand { font-size: 1.1rem; }
+  #app:has(.screen-menu) .app-header .btn { padding-inline: 0.5rem; }
+}
