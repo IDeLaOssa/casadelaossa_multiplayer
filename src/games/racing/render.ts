@@ -279,12 +279,14 @@ export function createRaceRenderer(
     return key
   }
 
+  const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+
   function placeCamera(v: RcView, now: number) {
     if (!scene) return
     const main = scene.cameras.main
     const w = main.width / dpr
     const h = main.height / dpr
-    const target = cameraFor(v, w, h)
+    const target = cameraFor(v, w, h, touch)
     const car = v.me.car
     const tox = target.x - car.x
     const toy = target.y - car.y

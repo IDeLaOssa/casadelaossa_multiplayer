@@ -57,6 +57,14 @@ describe('cameraFor', () => {
     expect(fast.x - 100).toBeLessThan(W / 2 / fast.zoom)
   })
 
+  it('en pantalla táctil enseña más pista por delante, con el coche aún dentro', () => {
+    const v = view({}, { x: 0, y: 0, vx: MAX_SPEED, vy: 0 })
+    const ahead = (c: { x: number; zoom: number }) => c.x + 374 / 2 / c.zoom
+    const touch = cameraFor(v, 374, 430, true)
+    expect(ahead(touch)).toBeGreaterThan(ahead(cameraFor(v, 374, 430)) * 1.25)
+    expect(touch.x).toBeLessThan((374 / 2 / touch.zoom) * 0.8)
+  })
+
   it('hacia arriba, adelantada hacia arriba', () => {
     const c = cameraFor(view({}, { x: 0, y: 0, vx: 0, vy: -MAX_SPEED }), W, H)
     expect(c.y).toBeLessThan(-50)

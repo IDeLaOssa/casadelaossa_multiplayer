@@ -340,12 +340,12 @@ describe('inclinar el móvil', () => {
 })
 
 describe('selector de modo', () => {
-  it('muestra el modo actual y, al pulsarlo, las tres opciones', () => {
+  it('muestra el modo actual y, al pulsarlo, las cuatro opciones', () => {
     const { pad } = mk('wheel', fakeSensors())
     const open = pad.el.querySelector<HTMLButtonElement>('.rc-mode-btn')!
     expect(open.textContent).toContain('Volante')
     open.click()
-    expect([...pad.el.querySelectorAll('.rc-mode-opt')].map((b) => b.textContent)).toEqual(['Volante', 'Inclinar', 'Flechas'])
+    expect([...pad.el.querySelectorAll('.rc-mode-opt')].map((b) => b.textContent)).toEqual(['Joystick', 'Volante', 'Inclinar', 'Flechas'])
   })
 
   it('elegir Flechas guarda el modo y cambia el volante por ◀ ▶', async () => {
@@ -459,5 +459,63 @@ describe('screenGravity: inclinación en apaisado, bajo las dos convenciones', (
       const [tx, ty] = screenGravity(...device(Math.sin(rad(20)), Math.cos(rad(20)), c), 90, calib)
       expect(tiltAngle(tx, ty)).toBeCloseTo(20, 5)
     }
+  })
+})
+
+describe('joystick', () => {
+  function mkStick(car: { angle: number; vx: number; vy: number } | null = { angle: Math.PI / 2, vx: 0, vy: 300 }) {
+    const pad = createRacePad({ mode: 'stick', car: () => car })
+    pads.push(pad)
+    document.body.appendChild(pad.el)
+    return { pad, zone: pad.el.querySelector<HTMLElement>('.rc-stick')! }
+  }
+
+  it('bajando, empujar a la derecha de la pantalla gira a la izquierda del coche; soltar endereza', () => {
+    const { pad, zone } = mkStick()
+    zone.dispatchEvent(ptr('pointerdown', 1, 100, 100))
+    expect(pad.active()).toBe(true)
+    expect(pad.get('moveX')).toBe(0) // aún sin dirección
+    zone.dispatchEvent(ptr('pointermove', 1, 140, 100))
+    expect(pad.get('moveX')).toBe(-1)
+    zone.dispatchEvent(ptr('pointermove', 1, 60, 100))
+    expect(pad.get('moveX')).toBe(1)
+    zone.dispatchEvent(ptr('pointerup', 1, 60, 100))
+    expect(pad.get('moveX')).toBe(0)
+  })
+
+  it('tras irse lejos, volver un poco ya cambia de sentido (la base sigue al pulgar)', () => {
+    const { pad, zone } = mkStick()
+    zone.dispatchEvent(ptr('pointerdown', 1, 100, 100))
+    zone.dispatchEvent(ptr('pointermove', 1, 300, 100))
+    expect(pad.get('moveX')).toBe(-1)
+    zone.dispatchEvent(ptr('pointermove', 1, 230, 100))
+    expect(pad.get('moveX')).toBe(1)
+  })
+
+  it.each(['pointercancel', 'lostpointercapture'])('%s suelta el joystick', (type) => {
+    const { pad, zone } = mkStick()
+    zone.dispatchEvent(ptr('pointerdown', 1, 100, 100))
+    zone.dispatchEvent(ptr('pointermove', 1, 140, 100))
+    zone.dispatchEvent(ptr(type, 1))
+    expect(pad.get('moveX')).toBe(0)
+  })
+
+  it('un segundo dedo no toma el joystick', () => {
+    const { pad, zone } = mkStick()
+    zone.dispatchEvent(ptr('pointerdown', 1, 100, 100))
+    zone.dispatchEvent(ptr('pointermove', 1, 140, 100))
+    zone.dispatchEvent(ptr('pointerdown', 2, 20, 20))
+    zone.dispatchEvent(ptr('pointerup', 2, 20, 20))
+    expect(pad.get('moveX')).toBe(-1)
+  })
+
+  it('sin coche todavía, recto; y cambiar de modo lo suelta', async () => {
+    const { pad, zone } = mkStick(null)
+    zone.dispatchEvent(ptr('pointerdown', 1, 100, 100))
+    zone.dispatchEvent(ptr('pointermove', 1, 140, 100))
+    expect(pad.get('moveX')).toBe(0)
+    await pad.setMode('arrows')
+    expect(pad.el.querySelector('.rc-stick')).toBeNull()
+    expect(localStorage.getItem('rc-steer')).toBe('arrows')
   })
 })

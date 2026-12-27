@@ -101,9 +101,11 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
   const help = el('p', 'rc-help')
   help.append(
     el('span', 'rc-help-keys', 'Acelerar: W o ↑ · Frenar: S o ↓ · Girar: A/D o ←/→ · Derrapar: Espacio (freno de mano)'),
-    el('span', 'rc-help-touch', 'Acelera solo · Gira con el volante · Frenar · Derrapar'),
+    el('span', 'rc-help-touch', 'Acelera solo en cuanto tocas los mandos'),
   )
-  const pad = createRacePad()
+  // El joystick apunta a una dirección de la pantalla: necesita saber hacia dónde mira mi coche.
+  let myCar: RcView['me']['car'] | null = null
+  const pad = createRacePad({ car: () => myCar })
   root.append(box, help, pad.el)
   container.append(root)
   // Un clic o un toque en el juego no es el freno de mano (botón 0 del ratón = action1).
@@ -152,6 +154,7 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
 
   function onFrame(v: RcView) {
     if (destroyed) return
+    myCar = v.me.car
     const p = v.me.progress
     setText(lap, `Vuelta ${Math.min(v.laps, p.lap + 1)}/${v.laps}`)
     setText(time, formatRaceTime(v.raceMs))
