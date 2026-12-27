@@ -58,6 +58,8 @@
 .rc-root .rc-lap { font-weight: 700; font-size: 0.85rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted, #b4c4b8); }
 .rc-root .rc-time { font-family: var(--font-display, sans-serif); font-size: 1.15rem; letter-spacing: 0.04em; }
 .rc-root .rc-pos { font-family: var(--font-display, sans-serif); font-size: 1.6rem; color: var(--amber, #ffd23f); }
+.rc-root .rc-record { font-family: var(--font-display, sans-serif); font-size: 1rem; color: var(--amber, #ffd23f); }
+.rc-root .rc-practice { margin: 0; font-weight: 700; font-size: 0.8rem; letter-spacing: 0.04em; text-transform: uppercase; }
 .rc-root .rc-gap { font-weight: 700; font-size: 0.95rem; }
 .rc-root .rc-gap[data-sign='behind'] { color: #fca5a5; }
 .rc-root .rc-gap[data-sign='ahead'] { color: #86efac; }

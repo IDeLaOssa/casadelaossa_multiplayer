@@ -1,12 +1,14 @@
 import type { GameInstance, InputSource, GameModule, MatchSession } from '../../core/contracts'
+import { practiceMatchSession } from '../court/practice'
 import { matchMs } from './config'
 import { startFutsal, type FsView } from './controller'
 import { createMouseAim } from './mouse-aim'
+import { startFutsalPractice } from './practice'
 import type { PitchRenderer } from './render'
 import { createTouchPad, mergeInputs } from '../court/touch'
 import { screenToField } from '../court/camera'
 import { HELP_MS, formatClock, measureViewport, netLevel, netText } from '../court/hud'
-import type { Side } from './types'
+import type { Side, Vec } from './types'
 import '../court/court.css'
 import './futsal.css'
 
@@ -23,7 +25,10 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
   return e
 }
 
-export function mountFutsal(container: HTMLElement, session: MatchSession): GameInstance {
+/** En el entrenamiento, el bucle local que sustituye al controlador de la partida. */
+type PracticeStart = (input: InputSource, onFrame: (v: FsView) => void, touchAim: () => Vec | null) => { ready(): void; stop(): void }
+
+export function mountFutsal(container: HTMLElement, session: MatchSession, practice?: PracticeStart): GameInstance {
   // Lo primero: pedir Phaser y la capa de dibujo, en paralelo con el montaje del DOM.
   const loading = Promise.all([loadPhaser(), import('./render')])
   const mySide: Side = session.isHost ? 'host' : 'guest'
@@ -52,6 +57,15 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
   myName.dataset.player = 'me'
   rivalName.dataset.player = 'opponent'
   score.append(myName, middle, rivalName, net)
+  if (practice) {
+    score.classList.add('is-practice')
+    // Solo cuentan mis goles; sin rival, reloj ni conexión.
+    rivalName.textContent = 'Entrenamiento'
+    delete rivalName.dataset.player
+    goals.replaceChildren(myGoals)
+    clock.textContent = 'goles'
+    net.hidden = true
+  }
   const wait = el('p', 'fs-wait', 'Esperando al rival…')
   wait.setAttribute('role', 'status')
   wait.hidden = true
@@ -139,10 +153,12 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
     const w = v.world
     myPlayer = w.players[mySide]
     setScore(w.score[mySide], w.score[rival])
-    clock.textContent = w.golden ? 'GOL DE ORO' : formatClock(w.clockMs)
-    clock.classList.toggle('fs-golden', w.golden)
+    if (!practice) {
+      clock.textContent = w.golden ? 'GOL DE ORO' : formatClock(w.clockMs)
+      clock.classList.toggle('fs-golden', w.golden)
+      showNet(v)
+    }
     wait.hidden = !v.waiting
-    showNet(v)
     if (exposeTransport) {
       root.dataset.transport = v.transport
       ;(window as unknown as { __fsView?: FsView }).__fsView = v
@@ -166,7 +182,8 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
     hasPointer: () => aimPoint() !== null,
     destroy: () => merged.destroy(),
   }
-  const controller = startFutsal({ ...session, input }, onFrame, undefined, { touchAim: () => pad.aimDir() })
+  const touchAim = () => pad.aimDir()
+  const controller = practice ? practice(input, onFrame, touchAim) : startFutsal({ ...session, input }, onFrame, undefined, { touchAim })
 
   // ---- Phaser, de forma diferida ----
   // Con el campo dibujado, el controlador empieza a saludar al rival.
@@ -230,6 +247,10 @@ export const futsalModule: GameModule = {
     },
   ],
   preload: loadPhaser,
-  mount: mountFutsal,
+  mount: (container, session) => mountFutsal(container, session),
+  practice: (container, session) =>
+    mountFutsal(container, practiceMatchSession('futsal', session, 'Portero'), (input, onFrame, touchAim) =>
+      startFutsalPractice(input, onFrame, undefined, { touchAim }),
+    ),
   immersive: true,
 }

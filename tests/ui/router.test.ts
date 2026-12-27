@@ -99,3 +99,17 @@ describe('rutas del menú', () => {
     expect(routeHash('juegos', { game: 'chess' })).toBe('#/juegos/chess')
   })
 })
+
+describe('ruta de entrenamiento', () => {
+  it('lleva el juego y, en carreras, el circuito', () => {
+    expect(parseRoute('#/entrenar/futsal')).toEqual({ name: 'entrenar', params: { game: 'futsal' } })
+    expect(parseRoute('#/entrenar/racing/monaco')).toEqual({ name: 'entrenar', params: { game: 'racing', circuit: 'monaco' } })
+    expect(routeHash('entrenar', { game: 'racing', circuit: 'monaco' })).toBe('#/entrenar/racing/monaco')
+    expect(routeHash('entrenar', { game: 'futsal' })).toBe('#/entrenar/futsal')
+  })
+
+  it('sin juego o con trozos de más, al menú', () => {
+    expect(parseRoute('#/entrenar').name).toBe('menu')
+    expect(parseRoute('#/entrenar/racing/monaco/x').name).toBe('menu')
+  })
+})

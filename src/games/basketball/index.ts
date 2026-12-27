@@ -1,12 +1,18 @@
-import type { GameInstance, GameModule, MatchSession } from '../../core/contracts'
+import type { GameInstance, GameModule, InputSource, MatchSession } from '../../core/contracts'
+import { practiceMatchSession } from '../court/practice'
 import { matchMs } from './config'
 import { startBasketball, type BcView } from './controller'
+import { startBasketballPractice, type PracticeBcView } from './practice'
 import type { CourtRenderer } from './render'
 import { createTouchPad, mergeInputs } from '../court/touch'
 import { HELP_MS, formatClock, measureViewport, netLevel, netText } from '../court/hud'
 import type { Side } from './types'
 import '../court/court.css'
 import './basketball.css'
+
+function setText(e: HTMLElement, text: string): void {
+  if (e.textContent !== text) e.textContent = text
+}
 
 /** Carga Phaser cuanto antes; el navegador reutiliza la misma promesa del módulo. */
 const loadPhaser = () => import('phaser')
@@ -21,7 +27,10 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
   return e
 }
 
-export function mountBasketball(container: HTMLElement, session: MatchSession): GameInstance {
+/** En el entrenamiento, el bucle local que sustituye al controlador de la partida. */
+type PracticeStart = (input: InputSource, onFrame: (v: PracticeBcView) => void) => { ready(): void; stop(): void }
+
+export function mountBasketball(container: HTMLElement, session: MatchSession, practice?: PracticeStart): GameInstance {
   // Lo primero: pedir Phaser y la capa de dibujo, en paralelo con el montaje del DOM.
   const loading = Promise.all([loadPhaser(), import('./render')])
   const mySide: Side = session.isHost ? 'host' : 'guest'
@@ -50,6 +59,16 @@ export function mountBasketball(container: HTMLElement, session: MatchSession): 
   myName.dataset.player = 'me'
   rivalName.dataset.player = 'opponent'
   score.append(myName, middle, rivalName, net)
+  if (practice) {
+    score.classList.add('is-practice')
+    // La racha en el sitio del marcador y la mejor en el del reloj; sin rival ni conexión.
+    rivalName.textContent = 'Entrenamiento'
+    delete rivalName.dataset.player
+    points.replaceChildren('Racha ', myPoints)
+    myPoints.textContent = '0'
+    clock.textContent = 'Mejor 0'
+    net.hidden = true
+  }
   const wait = el('p', 'bc-wait', 'Esperando al rival…')
   wait.setAttribute('role', 'status')
   wait.hidden = true
@@ -79,7 +98,7 @@ export function mountBasketball(container: HTMLElement, session: MatchSession): 
     myPoints.textContent = String(mine)
     rivalPoints.textContent = String(theirs)
   }
-  setScore(0, 0)
+  if (!practice) setScore(0, 0)
 
   let netAt = -Infinity
   function showNet(v: BcView) {
@@ -98,12 +117,18 @@ export function mountBasketball(container: HTMLElement, session: MatchSession): 
   function onFrame(v: BcView) {
     if (destroyed) return
     const w = v.world
-    setScore(w.score[mySide], w.score[rival])
-    clock.textContent = w.golden ? 'CANASTA DE ORO' : formatClock(w.clockMs)
-    clock.classList.toggle('bc-golden', w.golden)
+    if (practice) {
+      const p = (v as PracticeBcView).practice
+      setText(myPoints, String(p.streak))
+      setText(clock, `Mejor ${p.best}`)
+    } else {
+      setScore(w.score[mySide], w.score[rival])
+      clock.textContent = w.golden ? 'CANASTA DE ORO' : formatClock(w.clockMs)
+      clock.classList.toggle('bc-golden', w.golden)
+      showNet(v)
+    }
     pad.setLabel('steal', v.canBlock ? 'Tapón' : 'Robar')
     wait.hidden = !v.waiting
-    showNet(v)
     if (exposeTransport) {
       root.dataset.transport = v.transport
       ;(window as unknown as { __bcView?: BcView }).__bcView = v
@@ -112,7 +137,8 @@ export function mountBasketball(container: HTMLElement, session: MatchSession): 
   }
 
   // El controlador lee la entrada de la partida (teclado y ratón) sumada al pad táctil.
-  const controller = startBasketball({ ...session, input: mergeInputs(session.input, pad) }, onFrame)
+  const input = mergeInputs(session.input, pad)
+  const controller = practice ? practice(input, onFrame) : startBasketball({ ...session, input }, onFrame)
 
   // ---- Phaser, de forma diferida ----
   // Con la pista dibujada, el controlador empieza a saludar al rival.
@@ -159,6 +185,8 @@ export const basketballModule: GameModule = {
   name: 'Baloncesto',
   mode: 'realtime',
   preload: loadPhaser,
-  mount: mountBasketball,
+  mount: (container, session) => mountBasketball(container, session),
+  practice: (container, session) =>
+    mountBasketball(container, practiceMatchSession('basketball', session, ''), (input, onFrame) => startBasketballPractice(input, onFrame)),
   immersive: true,
 }

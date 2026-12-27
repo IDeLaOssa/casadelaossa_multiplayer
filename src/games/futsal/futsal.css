@@ -100,6 +100,11 @@
   font-weight: 700;
   background: rgba(0, 0, 0, 0.35);
 }
+.fs-root .fs-net[hidden] { display: none; }
+/* Entrenando no hace falta mi nombre: «Entrenamiento» se tiene que leer entero. */
+.fs-root .fs-score.is-practice { display: flex; align-items: center; justify-content: space-around; gap: 0.6rem; }
+.fs-root .is-practice .fs-me { display: none; }
+.fs-root .is-practice .fs-name { flex: none; font-size: 0.66rem; letter-spacing: 0; }
 .fs-root .fs-wait {
   position: absolute;
   top: 40%;

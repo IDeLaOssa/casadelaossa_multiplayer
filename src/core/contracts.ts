@@ -66,6 +66,15 @@ export interface MatchSession {
   finish(result: MatchResult): void
 }
 
+/** Entrenamiento en solitario: sin red, sin partida, sin ELO. */
+export type PracticeSession = {
+  me: PlayerInfo
+  input: InputSource
+  options: Record<string, string>
+  /** Vuelve a «Jugar». */
+  exit(): void
+}
+
 export interface GameInstance {
   destroy(): void
 }
@@ -80,6 +89,8 @@ export interface GameModule {
   /** Precarga opcional de lo que el juego carga de forma diferida (se llama al entrar en la partida, antes del VS). */
   preload?(): Promise<unknown>
   mount(container: HTMLElement, session: MatchSession): GameInstance
+  /** Entrenamiento en solitario, con el mismo campo, mandos y física que la partida. */
+  practice?(container: HTMLElement, session: PracticeSession): GameInstance
   /** El juego ocupa toda la pantalla, con el marcador y los mandos encima (sin cabecera ni tarjetas). */
   immersive?: boolean
   /**

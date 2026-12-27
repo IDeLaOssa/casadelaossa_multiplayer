@@ -21,6 +21,7 @@ import * as amigos from './screens/amigos'
 import * as games from './screens/games'
 import * as match from './screens/match'
 import * as menu from './screens/menu'
+import * as practice from './screens/practice'
 import * as profile from './screens/profile'
 import * as rankings from './screens/rankings'
 import * as result from './screens/result'
@@ -52,7 +53,7 @@ function mountAnalysisLazy(c: HTMLElement, p: { matchId: string; uid: string }):
 type Ready = Extract<SessionState, { status: 'ready' }>
 
 /** Rutas que se conservan al recargar (si no hay partida activa a la que volver). */
-const KEEP_ON_BOOT: ReadonlySet<Route['name']> = new Set(['menu', 'juegos', 'amigos', 'result', 'rankings', 'profile', 'admin', 'analisis', 'torneo'])
+const KEEP_ON_BOOT: ReadonlySet<Route['name']> = new Set(['menu', 'juegos', 'entrenar', 'amigos', 'result', 'rankings', 'profile', 'admin', 'analisis', 'torneo'])
 
 /**
  * Arranca la web: escucha la sesión, monta el marco (cabecera con el usuario)
@@ -205,6 +206,9 @@ export function startApp(root: HTMLElement): void {
         if (lastRoute === 'juegos' && (r.params.game ?? null) === emittedGame) return
         emittedGame = r.params.game ?? null
         show((c) => games.render(c, { uid: s.uid, game: r.params.game, onGame: (g) => (emittedGame = g) }), 'juegos')
+        return
+      case 'entrenar':
+        show((c) => practice.render(c, { uid: s.uid, game: r.params.game, circuit: r.params.circuit }))
         return
       case 'menu':
         show((c) => menu.render(c, { uid: s.uid }))

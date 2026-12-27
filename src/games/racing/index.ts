@@ -1,15 +1,17 @@
-import type { GameInstance, GameModule, MatchSession } from '../../core/contracts'
+import type { GameInstance, GameModule, InputSource, MatchSession } from '../../core/contracts'
 import { mergeInputs } from '../court/touch'
 import { HELP_MS, netLevel, netText } from '../court/hud'
+import { practiceMatchSession } from '../court/practice'
 import { raceLaps } from './config'
 import { startRacing, type RcView } from './controller'
 import { loadGhostOn, saveGhostOn, type LapNews } from './ghost'
 import { createMinimap } from './minimap'
+import { startRacingPractice, type PracticeRcView } from './practice'
 import { circuitOption } from './preview'
 import { bestLast, formatGap, formatRaceTime, lapTimes, raceScoreFits } from './race'
 import type { RaceRenderer } from './render'
 import { createRacePad } from './touch'
-import { resolveCircuit, trackById } from './tracks'
+import { resolveCircuit, trackById, type CircuitId } from './tracks'
 import './racing.css'
 
 /** Carga Phaser cuanto antes; el navegador reutiliza la misma promesa del módulo. */
@@ -42,7 +44,15 @@ export { formatGap }
 
 const newsText = (n: LapNews) => `${n.record ? '¡Mejor vuelta!' : 'Vuelta'} ${formatGap(n.diffMs!)}`
 
-export function mountRacing(container: HTMLElement, session: MatchSession): GameInstance {
+/** En el entrenamiento, el bucle local que sustituye al controlador de la partida. */
+type PracticeStart = (
+  input: InputSource,
+  circuit: CircuitId,
+  onFrame: (v: PracticeRcView) => void,
+  autoThrottle: () => boolean,
+) => { ready(): void; stop(): void }
+
+export function mountRacing(container: HTMLElement, session: MatchSession, practice?: PracticeStart): GameInstance {
   // Lo primero: pedir Phaser y la capa de dibujo, en paralelo con el montaje del DOM.
   const loading = Promise.all([loadPhaser(), import('./render')])
   // Las opciones de la sesión llegan sin resolver: «Al azar» se concreta aquí con el matchId.
@@ -111,6 +121,13 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
   ghostBtn.addEventListener('mousedown', (e) => e.preventDefault())
   paintGhostBtn()
   hud.append(row1, row2, best, names, net, ghostBtn)
+  // Entrenando no hay posición ni rival: el récord del circuito y que se vea que es un entrenamiento.
+  const record = el('span', 'rc-record')
+  if (practice) {
+    row2.replaceChildren(record)
+    names.replaceWith(el('p', 'rc-practice', 'Entrenamiento'))
+    net.remove()
+  }
 
   const minimap = createMinimap(track)
   const countdown = el('div', 'rc-countdown')
@@ -205,8 +222,15 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
     if (destroyed) return
     myCar = v.me.car
     const p = v.me.progress
-    setText(lap, `Vuelta ${Math.min(v.laps, p.lap + 1)}/${v.laps}`)
-    setText(time, formatRaceTime(v.raceMs))
+    if (practice) {
+      const { lapMs, recordMs } = v as PracticeRcView
+      setText(lap, `Vuelta ${p.lap + 1}`)
+      setText(time, formatRaceTime(lapMs))
+      setText(record, recordMs === null ? 'Sin récord' : `Récord ${formatRaceTime(recordMs)}`)
+    } else {
+      setText(lap, `Vuelta ${Math.min(v.laps, p.lap + 1)}/${v.laps}`)
+      setText(time, formatRaceTime(v.raceMs))
+    }
     showBest(v)
     const place = v.order.indexOf(v.me.side)
     setText(pos, `${place < 0 ? 1 : place + 1}.º`)
@@ -225,10 +249,10 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
     if (cd) setText(countdown, cd)
     countdown.classList.toggle('rc-go', cd === '¡YA!')
     // Antes de la salida el aviso va centrado; en plena carrera es una tira pequeña arriba.
-    setHidden(wait, v.phase !== 'waiting' && !v.rivalSilent)
+    setHidden(wait, practice !== undefined || (v.phase !== 'waiting' && !v.rivalSilent))
     wait.classList.toggle('rc-wait-race', v.phase !== 'waiting')
     showResult(v)
-    showNet(v)
+    if (!practice) showNet(v)
     minimap.draw(v.me.car, v.rivals.map((r) => r.car))
     if (expose) {
       root.dataset.transport = v.transport
@@ -239,9 +263,11 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
 
   // El controlador lee la entrada de la partida (teclado) sumada al pad táctil; con el pad en
   // uso, se acelera solo mientras no se frena.
-  const controller = startRacing({ ...session, input: mergeInputs(session.input, pad) }, circuit, onFrame, undefined, {
-    autoThrottle: () => pad.active(),
-  })
+  const input = mergeInputs(session.input, pad)
+  const autoThrottle = () => pad.active()
+  const controller = practice
+    ? practice(input, circuit, onFrame, autoThrottle)
+    : startRacing({ ...session, input }, circuit, onFrame, undefined, { autoThrottle })
 
   // ---- Phaser, de forma diferida ----
   // Con el circuito dibujado, el controlador empieza a saludar al rival.
@@ -289,7 +315,11 @@ export const racingModule: GameModule = {
   options: [circuitOption],
   resolveOptions: (options, matchId) => ({ ...options, circuit: resolveCircuit(options.circuit, matchId) }),
   preload: loadPhaser,
-  mount: mountRacing,
+  mount: (container, session) => mountRacing(container, session),
+  practice: (container, session) =>
+    mountRacing(container, practiceMatchSession('racing', session, ''), (input, circuit, onFrame, autoThrottle) =>
+      startRacingPractice(input, circuit, onFrame, undefined, { autoThrottle }),
+    ),
   immersive: true,
   checkScore: raceScoreFits,
 }

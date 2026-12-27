@@ -393,6 +393,23 @@ async function run(browser) {
     if (await pa.locator('.vs-screen').count()) throw new Error('hay un .vs-screen tras recargar')
   })
 
+  await step('iPhone 13: entrenar en los cuatro juegos desde «Jugar» y salir', async () => {
+    for (const [name, id] of [['Fútbol sala', 'futsal'], ['Baloncesto', 'basketball'], ['Carreras', 'racing'], ['Air hockey', 'airhockey']]) {
+      await go(pa, '#/juegos')
+      await pa.locator('.screen-games').waitFor()
+      await pa.getByRole('button', { name, exact: true }).click()
+      // Con la partida de ajedrez a medias también se puede entrenar.
+      await pa.getByRole('button', { name: 'Entrenar' }).click()
+      if (id === 'racing') await pa.locator('.pr-circuit').first().click()
+      await pa.locator('.screen-practice .match-stage canvas').first().waitFor()
+      await shot(pa, `movil-entrenar-${id}`, { mobile: true })
+      await pa.getByRole('button', { name: 'Menú del entrenamiento' }).click()
+      await pa.getByRole('button', { name: 'Salir del entrenamiento' }).click()
+      await pa.locator('.screen-games').waitFor()
+      if (await pa.locator('.screen-practice').count()) throw new Error(`${name}: sigue el entrenamiento`)
+    }
+  })
+
   await mA.close()
   await mB.close()
 

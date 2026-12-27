@@ -313,3 +313,22 @@ describe('módulo del baloncesto', () => {
     expect(ctl.stop).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('entrenamiento', () => {
+  it('monta el mismo campo y mandos sin canal ni controlador de red, y se destruye', async () => {
+    const container = document.createElement('div')
+    document.body.append(container)
+    const game = basketballModule.practice!(container, {
+      me: { uid: 'a', name: 'Ana', avatar: null, elo: 1200 },
+      input: { get: () => 0, destroy: vi.fn() },
+      options: {},
+      exit: vi.fn(),
+    })
+    await flush()
+    expect(container.querySelector('canvas')).not.toBeNull()
+    expect(container.textContent).toContain('Entrenamiento')
+    expect(container.textContent).toContain('Ana')
+    game.destroy()
+    expect(container.children.length).toBe(0)
+  })
+})

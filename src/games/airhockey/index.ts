@@ -1,7 +1,9 @@
 import type { GameInstance, GameModule, MatchSession } from '../../core/contracts'
+import { practiceMatchSession } from '../court/practice'
 import { startAirHockey, type View } from './controller'
 import { isLandscape, pointerToWorld } from './orient'
 import { initialWorld, type Side, type Vec } from './physics'
+import { startAirHockeyPractice } from './practice'
 import type { TableRenderer } from './render'
 import './airhockey.css'
 
@@ -21,7 +23,10 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
   return e
 }
 
-export function mountAirHockey(container: HTMLElement, session: MatchSession): GameInstance {
+/** En el entrenamiento, el bucle local que sustituye al controlador de la partida. */
+type PracticeStart = (toWorld: (px: Vec) => Vec | null, onFrame: (v: View) => void) => { ready(): void; stop(): void }
+
+export function mountAirHockey(container: HTMLElement, session: MatchSession, practice?: PracticeStart): GameInstance {
   // Lo primero: pedir Phaser y la capa de dibujo, en paralelo con el montaje del DOM.
   const loading = Promise.all([loadPhaser(), import('./render')])
   const mySide: Side = session.isHost ? 'host' : 'guest'
@@ -52,6 +57,11 @@ export function mountAirHockey(container: HTMLElement, session: MatchSession): G
   stage.append(el('p', 'ah-loading', 'Cargando la mesa…'))
   const tableBox = el('div', 'ah-table')
   tableBox.append(stage, wait)
+  if (practice) {
+    delete rivalName.dataset.player
+    netInfo.textContent = 'Entrenamiento'
+    netInfo.classList.add('ah-practice')
+  }
   root.append(score, netInfo, tableBox)
   container.append(root)
 
@@ -121,11 +131,11 @@ export function mountAirHockey(container: HTMLElement, session: MatchSession): G
     setScore(v.world.score[mySide], v.world.score[rival])
     wait.hidden = !v.waiting
     if (exposeTransport) root.dataset.transport = v.transport
-    showNet(v)
+    if (!practice) showNet(v)
     table?.draw(v)
   }
 
-  const controller = startAirHockey(session, toWorld, onFrame)
+  const controller = practice ? practice(toWorld, onFrame) : startAirHockey(session, toWorld, onFrame)
 
   // ---- Phaser, de forma diferida ----
   // Con la mesa dibujada, el controlador empieza a saludar al rival (y a contar la pausa de salida).
@@ -169,6 +179,10 @@ export const airhockeyModule: GameModule = {
   name: 'Air hockey',
   mode: 'realtime',
   preload: loadPhaser,
-  mount: mountAirHockey,
+  mount: (container, session) => mountAirHockey(container, session),
+  practice: (container, session) =>
+    mountAirHockey(container, practiceMatchSession('airhockey', session, 'Máquina'), (toWorld, onFrame) =>
+      startAirHockeyPractice(session.input, toWorld, onFrame),
+    ),
   immersive: true,
 }

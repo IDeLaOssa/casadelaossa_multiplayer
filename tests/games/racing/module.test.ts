@@ -343,3 +343,25 @@ describe('fantasma y récord en el HUD', () => {
     expect(q(again, '.rc-ghost-btn').textContent).toBe('Fantasma: no')
   })
 })
+
+describe('entrenamiento', () => {
+  it('monta el mismo campo y mandos sin canal ni controlador de red, y se destruye', async () => {
+    const container = document.createElement('div')
+    document.body.append(container)
+    const game = racingModule.practice!(container, {
+      me: { uid: 'a', name: 'Ana', avatar: null, elo: 1200 },
+      input: { get: () => 0, destroy: vi.fn() },
+      options: { circuit: 'monaco' },
+      exit: vi.fn(),
+    })
+    await flush()
+    await new Promise((r) => setTimeout(r, 60))
+    expect(container.querySelector('canvas')).not.toBeNull()
+    expect(container.textContent).toContain('Entrenamiento')
+    expect(container.textContent).not.toContain('1.º')
+    expect(container.textContent).toContain('Sin récord')
+    expect(container.querySelector<HTMLElement>('.rc-wait')!.hidden).toBe(true)
+    game.destroy()
+    expect(container.children.length).toBe(0)
+  })
+})

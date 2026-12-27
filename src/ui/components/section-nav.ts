@@ -19,7 +19,7 @@ const ITEMS: readonly { id: Section; label: string; icon: string }[] = [
 /** Sección de la barra a la que pertenece una ruta; null en las que no están en la barra. */
 export function sectionOf(r: Route, uid: string): Section | null {
   if (r.name === 'menu') return 'grupo'
-  if (r.name === 'juegos') return 'jugar'
+  if (r.name === 'juegos' || r.name === 'entrenar') return 'jugar'
   if (r.name === 'rankings') return 'clasificacion'
   if (r.name === 'avatar') return 'cromo'
   if (r.name === 'profile' && r.params.uid === uid) return 'cromo'

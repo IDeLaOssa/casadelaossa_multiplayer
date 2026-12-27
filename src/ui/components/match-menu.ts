@@ -12,11 +12,11 @@ export type MatchMenu = {
  * Menú de la partida a pantalla completa: un botón redondo que abre un panel con el nombre del
  * juego y «Abandonar» (`leave`, que conserva su escucha). Se cierra al tocar fuera o con Escape.
  */
-export function createMatchMenu(p: { title: string; leave: HTMLElement }): MatchMenu {
+export function createMatchMenu(p: { title: string; leave: HTMLElement; label?: string }): MatchMenu {
   const slot = h('div', { class: 'match-corner-slot' })
   const toggle = h(
     'button',
-    { class: 'match-menu-btn', type: 'button', 'aria-label': 'Menú de la partida', 'aria-expanded': 'false' },
+    { class: 'match-menu-btn', type: 'button', 'aria-label': p.label ?? 'Menú de la partida', 'aria-expanded': 'false' },
     '⋮',
   )
   const panel = h('div', { class: 'match-menu', hidden: true }, h('p', { class: 'match-menu-title' }, p.title), p.leave)

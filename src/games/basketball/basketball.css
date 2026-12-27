@@ -100,6 +100,11 @@
   font-weight: 700;
   background: rgba(0, 0, 0, 0.35);
 }
+.bc-root .bc-net[hidden] { display: none; }
+/* Entrenando no hace falta mi nombre: «Entrenamiento» se tiene que leer entero. */
+.bc-root .bc-score.is-practice { display: flex; align-items: center; justify-content: space-around; gap: 0.6rem; }
+.bc-root .is-practice .bc-me { display: none; }
+.bc-root .is-practice .bc-name { flex: none; font-size: 0.66rem; letter-spacing: 0; }
 .bc-root .bc-wait {
   position: absolute;
   top: 40%;
