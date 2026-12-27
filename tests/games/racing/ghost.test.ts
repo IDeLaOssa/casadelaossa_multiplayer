@@ -185,3 +185,37 @@ describe('solo vueltas corridas enteras, y sin contradecir lo guardado', () => {
     expect(poses.filter((q) => q.lap === 2 && q.pose).length).toBeGreaterThan(100)
   })
 })
+
+describe('vuelta cruzada con la traza aún pendiente', () => {
+  /** Mi primera vuelta a 500 u/s; con `discard`, se deja de correr en el mismo paso en que se cruza la meta. */
+  function firstLap(discard: boolean) {
+    localStorage.clear()
+    const tr = createGhostTracker(track, 'indianapolis')
+    let done = false
+    const { news } = drive(
+      {
+        ...tr,
+        step(p, car, ms) {
+          tr.step(p, car, ms)
+          if (discard && !done && p.lap === 1) {
+            done = true
+            // El tiempo aún no era firme: nada anunciado todavía.
+            expect(tr.news()).toBeNull()
+            tr.discard()
+          }
+        },
+      },
+      500,
+      2,
+    )
+    return { news, saved: loadGhost('indianapolis') }
+  }
+
+  it('no se pierde, y su tiempo es el mismo que dejándola asentar (no sale más rápida)', () => {
+    const calm = firstLap(false)
+    const cut = firstLap(true)
+    expect(cut.news[0]).toMatchObject({ id: 1 })
+    expect(cut.saved).not.toBeNull()
+    expect(Math.abs(cut.news[0]!.ms - calm.news[0]!.ms)).toBeLessThanOrEqual(30)
+  })
+})

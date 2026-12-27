@@ -218,7 +218,10 @@ export function startRacing(
   if (typeof document !== 'undefined') {
     const onVisibility = () => {
       hidden = pageHidden()
-      if (!hidden && isReady) sendHi()
+      // Sin mirar no se conduce: la vuelta en curso no cuenta. Aquí y no en el bucle, que puede
+      // estar congelado todo el rato que la pestaña no se ve.
+      if (hidden) ghost.discard()
+      else if (isReady) sendHi()
     }
     document.addEventListener('visibilitychange', onVisibility)
     cancels.push(() => document.removeEventListener('visibilitychange', onVisibility))

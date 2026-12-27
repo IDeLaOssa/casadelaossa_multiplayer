@@ -51,6 +51,11 @@ function fakeClock() {
       do this.advance(TICK)
       while (!cond() && t < end)
     },
+    /** Pasa el tiempo sin que salte ningún temporizador (pestaña congelada): luego siguen desde ahí. */
+    freeze(ms: number) {
+      t += ms
+      for (const tm of timers.values()) tm.due += ms
+    },
     pending: () => timers.size,
   }
 }
@@ -711,5 +716,39 @@ describe('startRacing: la mejor vuelta solo con vueltas corridas', () => {
     expect(host.last().lapNews).toEqual(news)
     expect(localStorage.getItem('rc-ghost-indianapolis-v1')).toBe(stored)
     expect(host.last().ghost).toBeNull()
+  })
+})
+
+describe('startRacing: una vuelta con la pestaña oculta no cuenta', () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(() => localStorage.clear())
+
+  it.each(['con los temporizadores andando', 'con la pestaña congelada'])('%s: ni fantasma ni récord; la siguiente vuelta entera sí', (how) => {
+    let visibility: DocumentVisibilityState = 'visible'
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
+    const show = (v: DocumentVisibilityState) => {
+      visibility = v
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    host.pilot = { waitMs: 0 }
+    start(host, clock, { laps: 3 })
+    start(guest, clock, { laps: 3 })
+    clock.until(() => (host.last()?.me.progress.dist ?? 0) > TRACK.length / 2, 60_000)
+    show('hidden')
+    if (how === 'con la pestaña congelada') clock.freeze(5000)
+    else clock.advance(5000)
+    show('visible')
+    clock.until(() => host.last().me.progress.lap === 1, 120_000)
+    clock.advance(1000)
+    expect(localStorage.getItem('rc-ghost-indianapolis-v1')).toBeNull()
+    expect(host.last().lapNews?.record ?? false).toBe(false)
+    expect(host.last().ghost).toBeNull()
+    clock.until(() => host.last().me.progress.lap === 2, 120_000)
+    clock.advance(1000)
+    expect(localStorage.getItem('rc-ghost-indianapolis-v1')).not.toBeNull()
+    expect(host.last().lapNews).toMatchObject({ id: 2 })
+    expect(host.last().ghost).not.toBeNull()
   })
 })

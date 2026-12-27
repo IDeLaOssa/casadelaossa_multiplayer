@@ -104,7 +104,7 @@ const r2 = (v: number) => Math.round(v * 100) / 100
 export type GhostTracker = {
   /** Tras cada paso de mi coche en carrera, con su progreso ya actualizado. */
   step(p: Progress, car: Car, raceMs: number): void
-  /** Se deja de correr: la vuelta en curso no cuenta (una ya cruzada, sí). */
+  /** Se deja de correr (o de mirar): la vuelta en curso no cuenta (una ya cruzada, sí). */
   discard(): void
   /** El fantasma ahora: null antes de cruzar la meta, sin vuelta guardada o cuando ya habría terminado. */
   pose(raceMs: number): Pose | null
@@ -123,8 +123,8 @@ export function createGhostTracker(t: Track, circuit: CircuitId): GhostTracker {
   /** Vuelta en curso (desde 0) y cuándo cruzó la meta. */
   let rec: { lap: number; t0: number; s: number[] } | null = null
   let progress: Progress | null = null
-  /** Vuelta `n` completada que espera a que la traza fije su tiempo. */
-  let pending: { n: number; s: number[] | null } | null = null
+  /** Vuelta `n` completada que espera a que la traza fije su tiempo. `cross`: cuándo cruzó la meta. */
+  let pending: { n: number; s: number[] | null; cross: number | null } | null = null
   let lapsSeen: number | null = null
   let startedLap = -1
   let last: LapNews | null = null
@@ -143,12 +143,17 @@ export function createGhostTracker(t: Track, circuit: CircuitId): GhostTracker {
 
   function resolve(p: Progress, now = false) {
     if (!pending) return
-    const { n, s } = pending
+    const { n, s, cross } = pending
     // El tiempo de la vuelta es firme con la traza un escalón por delante de la meta (o al terminar).
-    if (!now && p.finishMs === null && p.trace.length <= Math.floor((n * t.length) / TRACE_STEP) + 1) return
+    const step = Math.floor((n * t.length) / TRACE_STEP)
+    const firm = p.finishMs !== null || p.trace.length > step + 1
+    if (!now && !firm) return
     pending = null
-    const ms = lapTimes(p, t)[n - 1]
-    if (ms === undefined || ms <= 0) return
+    let ms = lapTimes(p, t)[n - 1]
+    if (ms === undefined) return
+    // Sin ese escalón, la traza da el paso por el anterior (antes de la meta): se completa hasta el cruce.
+    if (!firm && cross !== null) ms += Math.round(cross - p.trace[step]!)
+    if (ms <= 0) return
     // Manda la más rápida entre lo guardado y lo de esta carrera (guardar puede fallar).
     const stored = loadGhost(circuit)
     if (stored && (!best || stored.ms < best.ms)) best = stored
@@ -167,16 +172,17 @@ export function createGhostTracker(t: Track, circuit: CircuitId): GhostTracker {
       const completed = lapsSeen !== null && p.lap > lapsSeen
       lapsSeen = p.lap
       sample(now)
+      // Paso por la meta hacia delante en este paso, y cuándo.
+      const line = p.lap * t.length
+      const cross = prev && prev.dist < line && p.dist >= line ? lerp(prev.ms, raceMs, (line - prev.dist) / (p.dist - prev.dist)) : null
       if (completed) {
-        pending = { n: p.lap, s: rec && rec.lap === p.lap - 1 ? rec.s : null }
+        pending = { n: p.lap, s: rec && rec.lap === p.lap - 1 ? rec.s : null, cross }
         rec = null
       }
-      // Paso por la meta hacia delante que abre la vuelta `p.lap`.
-      const line = p.lap * t.length
-      if (p.finishMs === null && p.lap > startedLap && prev && prev.dist < line && p.dist >= line) {
+      // El cruce abre la vuelta `p.lap`.
+      if (p.finishMs === null && p.lap > startedLap && cross !== null) {
         startedLap = p.lap
-        const f = (line - prev.dist) / (p.dist - prev.dist)
-        rec = { lap: p.lap, t0: lerp(prev.ms, raceMs, f), s: [] }
+        rec = { lap: p.lap, t0: cross, s: [] }
         sample(now)
       }
       prev = now
@@ -185,6 +191,8 @@ export function createGhostTracker(t: Track, circuit: CircuitId): GhostTracker {
     },
     discard() {
       rec = null
+      // Tras el hueco no se interpola con lo de antes.
+      prev = null
       if (progress) resolve(progress, true)
     },
     pose: (raceMs) => (best && rec ? ghostPose(best, raceMs - rec.t0) : null),

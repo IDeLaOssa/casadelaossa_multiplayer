@@ -50,8 +50,52 @@ describe('carga por derrape', () => {
     expect(drifting * DT).toBeCloseTo(DRIFT_FILL_S, 1)
   })
 
-  it('llena en 1 s', () => {
-    expect(DRIFT_FILL_S).toBe(1)
+  it('llena en 1 s de derrape', () => {
+    let c = car()
+    let ticks = 0
+    for (let i = 0; i < 200 && (c.charge ?? 0) < 1; i++) {
+      const before = c.charge ?? 0
+      c = stepCar(c, { ...DRIFT, steer: 0.5 }, t, DT)
+      if ((c.charge ?? 0) > before) ticks++
+    }
+    expect(c.charge).toBe(1)
+    // 60 pasos de 1/60 s (uno más por el redondeo, como mucho).
+    expect(ticks / 60).toBeGreaterThanOrEqual(1.0)
+    expect(ticks / 60).toBeLessThanOrEqual(1.02)
+  })
+
+  it('al bajar de 220 u/s en pleno derrape la carga se queda como estaba', () => {
+    let c = car()
+    for (let i = 0; i < 30; i++) c = stepCar(c, { ...DRIFT, steer: 0.5 }, t, DT)
+    expect(c.charge).toBeGreaterThan(0.2)
+    expect(speed(c)).toBeGreaterThan(220)
+    // Frenando sin soltar el freno de mano.
+    let atSlow: number | null = null
+    for (let i = 0; i < 60; i++) {
+      c = stepCar(c, { throttle: -1, steer: 0.5, handbrake: true }, t, DT)
+      if (speed(c) <= 220) atSlow ??= c.charge!
+    }
+    expect(speed(c)).toBeLessThan(220)
+    expect(atSlow).toBeGreaterThan(0.2)
+    expect(c.charge).toBe(atSlow)
+  })
+
+  it('salirse de la pista derrapando pierde la carga acumulada', () => {
+    // Pista estrecha y volante a tope: carga y se acaba saliendo.
+    const narrow = ring(300)
+    let c = car()
+    let before = 0
+    let out = false
+    for (let i = 0; i < 120 && !out; i++) {
+      before = c.charge ?? 0
+      c = stepCar(c, DRIFT, narrow, DT)
+      out = Math.abs(project(narrow, c).d) > narrow.width / 2
+    }
+    expect(out).toBe(true)
+    expect(before).toBeGreaterThan(0.2)
+    // En el paso siguiente, ya fuera, no queda nada.
+    c = stepCar(c, DRIFT, narrow, DT)
+    expect(c.charge).toBe(0)
   })
 
   it('bajar de 220 u/s o de 12° pausa la carga, sin perderla', () => {
@@ -238,7 +282,7 @@ describe('hacer eses en recta no compensa', () => {
   type Weave = { amp: number; lead: number; target: number; pause: number }
 
   /** Segundos en recorrer `dist` u de recta. Con `w`: derrapa (volante `lead` s) hasta cargar `target`, suelta, endereza y alterna el lado. */
-  function time(v0: number, dist: number, w?: Weave): { s: number; boosts: number } {
+  function time(v0: number, dist: number, w?: Weave): { s: number; boosts: number; arrived: boolean } {
     let c = car({ x: 1000, y: 0, angle: 0, vx: v0, vy: 0 })
     let side = 1
     let held = -1
@@ -251,36 +295,47 @@ describe('hacer eses en recta no compensa', () => {
       if (w && held >= 0) {
         held += DT
         inp = { throttle: 1, steer: held < w.lead ? side * w.amp : 0, handbrake: true }
-        if ((c.charge ?? 0) >= w.target || held > 2.5) {
+        // Suelta al cargar, o antes de acabar mirando a la pared.
+        if ((c.charge ?? 0) >= w.target || held > 2.5 || Math.abs(c.angle) > 1) {
           held = -1
           rest = w.pause
           side = -side
         }
       } else if (w) {
         rest -= DT
-        if (rest <= 0 && (c.boost ?? 0) <= 0.05) held = 0
+        // Solo se derrapa cuando ya se puede cargar (y derecho): parado no lleva a ningún sitio.
+        if (rest <= 0 && (c.boost ?? 0) <= 0.05 && speed(c) > 300 && Math.cos(c.angle) > 0.9) held = 0
       }
       const before = c.boost ?? 0
       c = stepCar(c, inp, long, DT, hint)
       hint = project(long, c, hint).i
       if ((c.boost ?? 0) > before) boosts++
-      // Si se traba (trompo, muro), no llega: 20 s de tope.
-      if (c.x >= 1000 + dist || i >= 1200) return { s: i * DT, boosts }
+      if (c.x >= 1000 + dist) return { s: i * DT, boosts, arrived: true }
+      // Si se traba (trompo, muro), no llega: 20 s de tope, y se dice.
+      if (i >= 1200) return { s: i * DT, boosts, arrived: false }
     }
   }
 
   it.each([0, 600])('saliendo a %i u/s, ninguna forma de hacer eses mejora al recto a fondo', (v0) => {
-    const straight = time(v0, 4000).s
+    const straight = time(v0, 4000)
+    expect(straight.arrived).toBe(true)
     let weaves = 0
+    let stuck = 0
     for (const amp of [0.2, 0.4, 0.7, 1])
       for (const lead of [0.2, 0.5, 2])
         for (const target of [BOOST_MIN_CHARGE, 0.6, 1])
           for (const pause of [0, 1.5]) {
             const r = time(v0, 4000, { amp, lead, target, pause })
+            // Las que no llegan a la meta se cuentan aparte: no prueban nada sobre el tiempo.
+            if (!r.arrived) {
+              stuck++
+              continue
+            }
             if (r.boosts === 0) continue
             weaves++
-            expect(r.s).toBeGreaterThan(straight)
+            expect(r.s).toBeGreaterThan(straight.s)
           }
+    expect(stuck).toBe(0)
     // La búsqueda de verdad da turbos.
     expect(weaves).toBeGreaterThan(10)
   })
