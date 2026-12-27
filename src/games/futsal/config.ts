@@ -25,8 +25,15 @@ export const KEEPER_MIN_EXIT = 350 // u/s, alejándose de su portería
 export const CHARGE_MS = 1000 // de 0 a carga máxima
 /** Desvío máximo del chute respecto al encare al apuntar con el ratón (grados). */
 export const AIM_MAX_DEG = 20
+/** …y al apuntar arrastrando el botón Chutar (grados). */
+export const AIM_TOUCH_MAX_DEG = 35
 export const SHOT_MIN = 450 // u/s
 export const SHOT_MAX = 1100 // u/s
+// Efecto: el balón suelto curva con una aceleración perpendicular a su velocidad.
+export const CURVE_ACCEL = 420 // u/s² con efecto 1
+export const SPIN_HALF_LIFE_MS = 350
+/** Por debajo de esto el efecto es cero (el que queda al decaer, o el ruido al chutar recto). */
+export const SPIN_MIN = 0.02
 export const NO_TOUCH_MS = 250 // tras chutar o perder el balón, no se puede volver a tomar
 export const DRIBBLE_MS = 250
 export const DRIBBLE_SPEED = 1.8 // × PLAYER_SPEED_BALL
@@ -68,4 +75,11 @@ export const BALL_HIST_MAX = 16
 /** Y del centro del portero de `side` (sobre su línea de gol). */
 export function keeperY(side: Side): number {
   return side === 'host' ? FIELD_H - KEEPER_INSET : KEEPER_INSET
+}
+
+/** Sensación de cada suceso (solo dibujo, ver court/juice.ts). */
+export const JUICE = {
+  goal: { shake: { px: 10, ms: 260 }, freezeMs: 90, vibrateMs: 40, particles: 24 },
+  post: { shake: { px: 5, ms: 140 }, particles: 10 },
+  steal: { freezeMs: 50, vibrateMs: 20, particles: 12 },
 }

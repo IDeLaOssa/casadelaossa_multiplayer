@@ -95,7 +95,7 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
   const help = el('p', 'fs-help')
   help.append(
     el('span', 'fs-help-keys', 'Mover: WASD o flechas · Chutar: Espacio (mantén para cargar) · Apuntar: ratón · Regate / Robar: Shift'),
-    el('span', 'fs-help-touch', 'Arrastra a la izquierda para moverte · Mantén Chutar para cargar el tiro'),
+    el('span', 'fs-help-touch', 'Arrastra a la izquierda para moverte · Mantén Chutar para cargar y arrástralo para apuntar'),
   )
   const pad = createTouchPad({ action1: 'Chutar', dribble: 'Regate', steal: 'Robar' })
   root.append(pitchBox, score, help, pad.el)
@@ -152,7 +152,7 @@ export function mountFutsal(container: HTMLElement, session: MatchSession): Game
     hasPointer: () => aimPoint() !== null,
     destroy: () => merged.destroy(),
   }
-  const controller = startFutsal({ ...session, input }, onFrame)
+  const controller = startFutsal({ ...session, input }, onFrame, undefined, { touchAim: () => pad.aimDir() })
 
   // ---- Phaser, de forma diferida ----
   // Con el campo dibujado, el controlador empieza a saludar al rival.

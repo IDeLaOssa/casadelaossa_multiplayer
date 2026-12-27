@@ -13,6 +13,7 @@ import {
   fieldToScreen,
   goalMarker,
   leadFocus,
+  markerCovered,
   type Cam,
   type Circle,
   type Goal,
@@ -39,6 +40,8 @@ export type CourtScene = {
   goal: Goal
   /** Lo que ocupan mi jugador y el balón, para no taparlos con los mandos. */
   bodies: Rect[]
+  /** Los demás cuerpos: el indicador de portería se transparenta si tapa a alguno o a `bodies`. */
+  others?: Rect[]
 }
 
 const WHOLE: CourtViewport = () => ({ insets: { top: 0, right: 0, bottom: 0, left: 0 }, minSpan: Infinity })
@@ -75,7 +78,7 @@ export function createCourtView(
     camera: (): { cam: Cam; view: Size } | null => (cam ? { cam, view } : null),
     insets: () => insets,
     /** Coloca la cámara de la escena y los indicadores para este fotograma. */
-    follow(scene: PhaserNS.Scene, { me, ball, toward, goal, bodies }: CourtScene): Cam {
+    follow(scene: PhaserNS.Scene, { me, ball, toward, goal, bodies, others = [] }: CourtScene): Cam {
       // Los indicadores van al final del contenedor, ya vaciado por quien monta el campo.
       if (!arrow.isConnected) parent.append(arrow, marker)
       const now = performance.now()
@@ -93,23 +96,29 @@ export function createCourtView(
         arrow.style.top = `${a.y.toFixed(1)}px`
         arrow.style.transform = `translate(-50%, -50%) rotate(${a.angle}rad)`
       }
+      const c = cam
+      const toView = (b: Rect): Rect => {
+        const p0 = fieldToScreen(c, view, { x: b.x0, y: b.y0 })
+        const p1 = fieldToScreen(c, view, { x: b.x1, y: b.y1 })
+        return { x0: p0.x, y0: p0.y, x1: p1.x, y1: p1.y }
+      }
       const m = goalMarker(cam, view, insets, goal, a)
       marker.hidden = m === null
       if (m) {
         marker.dataset.side = m.side
         marker.style.left = `${m.x.toFixed(1)}px`
         marker.style.top = `${m.y.toFixed(1)}px`
+        marker.classList.toggle('ct-under', markerCovered(m, [...bodies, ...others].map(toView)))
       }
       if (v.controls) {
-        const c = cam
-        const boxes = bodies.map((b) => {
-          const p0 = fieldToScreen(c, view, { x: b.x0, y: b.y0 })
-          const p1 = fieldToScreen(c, view, { x: b.x1, y: b.y1 })
-          return { x0: p0.x, y0: p0.y, x1: p1.x, y1: p1.y }
-        })
-        coveredControls(v.controls, boxes).forEach((covered, i) => v.controls![i]!.el.classList.toggle('ct-dim', covered))
+        coveredControls(v.controls, bodies.map(toView)).forEach((covered, i) => v.controls![i]!.el.classList.toggle('ct-dim', covered))
       }
       return cam
+    },
+    /** Sacude la cámara ya colocada `shake` px, solo en la escena: `camera()` no cambia. */
+    nudge(scene: PhaserNS.Scene, shake: Point): void {
+      if (!cam) return
+      scene.cameras.main.centerOn(cam.x + offset.x + shake.x / cam.zoom, cam.y + offset.y + shake.y / cam.zoom)
     },
     /** El contenedor cambia de tamaño (giro del móvil, ventana): el lienzo lo sigue. */
     watch(game: PhaserNS.Game, repaint: () => void): void {

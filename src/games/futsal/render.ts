@@ -12,11 +12,13 @@
  */
 import type * as PhaserNS from 'phaser'
 import type { Avatar } from '../../core/types'
+import { createJuice } from '../court/juice'
 import { createStrideAnimator, FRAMES, POSES, type Frame, type StrideAnimator } from '../court/anim'
 import { avatarCanvas, defaultAvatar, type Team } from '../court/avatars'
 import type { Cam, Size } from '../court/camera'
 import { createCourtView, type CourtViewport } from '../court/view'
-import { BALL_R, DRIBBLE_CD_MS, GOAL_W, PLAYER_R, SHOT_MIN, keeperY } from './config'
+import { BALL_R, DRIBBLE_CD_MS, GOAL_W, JUICE, PLAYER_R, SHOT_MIN, keeperY } from './config'
+import { matchEvents } from './events'
 import { prefersReducedMotion } from '../../ui/motion'
 import type { FsView } from './controller'
 import { PITCH_MARGIN, SCREEN_H, SCREEN_W, worldDirToScreen, worldToScreen } from './screen'
@@ -61,6 +63,8 @@ export const TRAIL_MAX = 12
 /** Velocidad (u/s) del balón suelto a partir de la cual deja estela. */
 const TRAIL_SPEED = SHOT_MIN * 0.8
 const GOAL_POP_MS = 260
+/** Tanto tiempo sin fotograma es que la partida ya no dibuja (ms). */
+const STALE_MS = 50
 const GOAL_FADE_MS = 400
 const GOAL_T_COLORS = { mine: '#facc15', rival: '#f87171' }
 const GOAL_DEPTH = 26
@@ -198,6 +202,11 @@ export function createPitchRenderer(
       .setDepth(at.depth)
   }
   let pending: FsView | null = null
+  /** Sensación de gol, robo y poste; `seen` es el fotograma anterior, para detectarlos. */
+  const juice = createJuice(prefersReducedMotion)
+  let seen: FsView | null = null
+  let sparks: G | null = null
+  let drawnAt = 0
   /** Rótulo «¡GOL!» (un único objeto, reutilizado), último gol mostrado y cuándo empezó. */
   let goalText: PhaserNS.GameObjects.Text | null = null
   let goalSeen = 0
@@ -264,7 +273,7 @@ export function createPitchRenderer(
     t.fillStyle(C.star).fillPoints(pts, true)
   }
 
-  function drawPlayer(team: Team, p: Player, at: Placed, now: number, hasBall: boolean, aim: Vec | null) {
+  function drawPlayer(team: Team, p: Player, at: Placed, now: number, hasBall: boolean, aim: Vec | null, aimDir: Vec | null = null) {
     const fill = team === 'mine' ? C.mine : C.rival
     const dark = team === 'mine' ? C.mineDark : C.rivalDark
     const t = ground!
@@ -309,7 +318,7 @@ export function createPitchRenderer(
     }
     // Flecha de chute (solo la mía): hacia donde encaro, más larga cuanto más cargo.
     if (team === 'mine' && p.charging) {
-      const dir = shotDir(p, aim)
+      const dir = shotDir(p, aim, aimDir)
       const arrow = shotArrow(at, worldDirToScreen(dir.x, dir.y, mySide), p.charge)
       if (arrow) {
         const hot = Math.max(0, Math.min(1, p.charge))
@@ -386,10 +395,36 @@ export function createPitchRenderer(
     goalText.setAlpha(age > GOAL_TEXT_MS - GOAL_FADE_MS ? (GOAL_TEXT_MS - age) / GOAL_FADE_MS : 1)
   }
 
+  /** Lo que ocupa en pantalla quien está de pie en `at`. */
+  const bodyBox = (at: Vec) => ({ x0: at.x - RING_RX, y0: at.y - AVATAR_H, x1: at.x + RING_RX, y1: at.y + RING_RY })
+
+  function feel(v: FsView, now: number) {
+    for (const e of matchEvents(seen, v)) {
+      const fx = JUICE[e.kind]
+      const color = e.kind === 'post' ? C.line : e.by === mySide ? C.mine : C.rival
+      juice.add({ ...fx, burst: { ...worldToScreen(e.at, mySide), color, count: fx.particles } }, now)
+    }
+    seen = v
+  }
+
+  function drawSparks(now: number) {
+    sparks!.clear()
+    for (const p of juice.particles(now)) sparks!.fillStyle(p.color, p.alpha).fillCircle(p.x, p.y, p.r)
+  }
+
   function paint(v: FsView) {
     if (!ground || !scene) return
     const now = performance.now()
+    drawnAt = now
     const w = v.world
+    feel(v, now)
+    // Micropausa: se queda el fotograma anterior (la partida sigue por debajo).
+    if (juice.frozen(now)) {
+      view.nudge(scene, juice.offset(now))
+      drawSparks(now)
+      drawGoalText(v, now)
+      return
+    }
     const l = sceneLayout(v, mySide)
     // La cámara mira hacia la portería que ataco, o hacia la mía si el balón lo lleva el rival.
     const toward = w.owner === rival ? myGoal : rivalGoal
@@ -399,11 +434,10 @@ export function createPitchRenderer(
       ball: l.ball,
       toward: { x: toward.x, y: SCREEN_H / 2 },
       goal: rivalGoal,
-      bodies: [
-        { x0: me.x - RING_RX, y0: me.y - AVATAR_H, x1: me.x + RING_RX, y1: me.y + RING_RY },
-        { x0: l.ball.x - BALL_R, y0: l.ball.y - BALL_R, x1: l.ball.x + BALL_R, y1: l.ball.y + BALL_R },
-      ],
+      bodies: [bodyBox(me), { x0: l.ball.x - BALL_R, y0: l.ball.y - BALL_R, x1: l.ball.x + BALL_R, y1: l.ball.y + BALL_R }],
+      others: [bodyBox(l.players.rival), bodyBox(l.keepers.mine), bodyBox(l.keepers.rival)],
     })
+    view.nudge(scene, juice.offset(now))
     // El rótulo del gol, siempre en lo que se está viendo.
     goalText?.setPosition(MX + cam.x, MT + cam.y - 60)
     ground.clear()
@@ -413,10 +447,11 @@ export function createPitchRenderer(
     placeBody('kMine', l.keepers.mine, now)
     placeBody('kRival', l.keepers.rival, now)
     drawPlayer('rival', w.players[rival], l.players.rival, now, w.owner === rival, null)
-    drawPlayer('mine', w.players[mySide], l.players.mine, now, w.owner === mySide, v.aim)
+    drawPlayer('mine', w.players[mySide], l.players.mine, now, w.owner === mySide, v.aim, v.aimDir)
     drawCooldown(w.players[mySide], l.players.mine)
     drawTrail(v, l.ball)
     drawBall(l.ball)
+    drawSparks(now)
     drawGoalText(v, now)
   }
 
@@ -451,6 +486,7 @@ export function createPitchRenderer(
         marks.rival = layer(0)
         ballG = layer(0)
         overlay = layer(5000)
+        sparks = layer(5500)
         goalText = this.add
           .text(MX + SCREEN_W / 2, MT + SCREEN_H * 0.4, '¡GOL!', {
             fontFamily: '"Casa Rótulo", sans-serif',
@@ -464,6 +500,13 @@ export function createPitchRenderer(
           .setVisible(false)
         if (pending) paint(pending)
         onReady?.()
+      },
+      // Sin fotogramas nuevos (partido acabado), la sacudida y las partículas terminan solas.
+      update() {
+        const now = performance.now()
+        if (!scene || now - drawnAt < STALE_MS) return
+        view.nudge(scene, juice.offset(now))
+        drawSparks(now)
       },
     },
   })
@@ -481,7 +524,8 @@ export function createPitchRenderer(
     destroy() {
       view.destroy()
       scene = null
-      pitchG = ground = ballG = overlay = null
+      pitchG = ground = ballG = overlay = sparks = null
+      seen = null
       goalText = null
       ballTrail.length = 0
       pending = null

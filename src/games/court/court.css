@@ -116,40 +116,43 @@
   box-sizing: border-box;
   transform: translate(-50%, -50%);
   pointer-events: none;
+  opacity: 0.75;
   filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.9));
 }
 .ct-goal-marker[data-kind='goal'] {
-  width: 18px;
-  height: 44px;
-  border: 4px solid #fff;
+  width: 13.5px;
+  height: 33px;
+  border: 3px solid #fff;
   background:
-    repeating-linear-gradient(0deg, transparent 0 5px, rgba(255, 255, 255, 0.7) 5px 6px),
-    repeating-linear-gradient(90deg, transparent 0 4px, rgba(255, 255, 255, 0.7) 4px 5px),
+    repeating-linear-gradient(0deg, transparent 0 4px, rgba(255, 255, 255, 0.7) 4px 5px),
+    repeating-linear-gradient(90deg, transparent 0 3px, rgba(255, 255, 255, 0.7) 3px 4px),
     #0b1220;
 }
 /* La boca mira al campo. */
 .ct-goal-marker[data-kind='goal'][data-side='right'] { border-left-width: 0; }
 .ct-goal-marker[data-kind='goal'][data-side='left'] { border-right-width: 0; }
 .ct-goal-marker[data-kind='hoop'] {
-  width: 30px;
-  height: 30px;
-  border: 5px solid #ea580c;
+  width: 22.5px;
+  height: 22.5px;
+  border: 4px solid #ea580c;
   border-radius: 50%;
   background:
     repeating-linear-gradient(45deg, transparent 0 4px, rgba(255, 255, 255, 0.8) 4px 5px),
     repeating-linear-gradient(-45deg, transparent 0 4px, rgba(255, 255, 255, 0.8) 4px 5px),
     #1f2937;
-  box-shadow: 0 0 0 2px #fff;
+  box-shadow: 0 0 0 1.5px #fff;
 }
 /* Punta hacia fuera: es una señal de «por ahí», no una portería dibujada en el campo. */
 .ct-goal-marker::after {
   content: '';
   position: absolute;
   top: 50%;
-  border: 7px solid transparent;
+  border: 5px solid transparent;
   transform: translateY(-50%);
 }
-.ct-goal-marker[data-side='right']::after { left: calc(100% + 4px); border-left-color: #fff; border-right-width: 0; }
-.ct-goal-marker[data-side='left']::after { right: calc(100% + 4px); border-right-color: #fff; border-left-width: 0; }
-.ct-goal-marker[data-kind='goal'][data-side='right']::after { left: 100%; margin-left: 4px; }
+.ct-goal-marker[data-side='right']::after { left: calc(100% + 3px); border-left-color: #fff; border-right-width: 0; }
+.ct-goal-marker[data-side='left']::after { right: calc(100% + 3px); border-right-color: #fff; border-left-width: 0; }
+.ct-goal-marker[data-kind='goal'][data-side='right']::after { left: 100%; margin-left: 3px; }
+/* Con un jugador o el balón debajo, casi transparente. */
+.ct-goal-marker.ct-under { opacity: 0.35; }
 .ct-goal-marker[hidden] { display: none; }

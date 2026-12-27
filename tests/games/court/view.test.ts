@@ -40,4 +40,20 @@ describe('createCourtView: indicadores y mandos', () => {
     expect(marker.hidden).toBe(false)
     expect(marker.dataset).toMatchObject({ kind: 'goal', side: 'right' })
   })
+
+  it('el indicador se transparenta mientras otro jugador queda debajo', () => {
+    const parent = document.createElement('div')
+    const view = createCourtView(parent, { w: 1000, h: 600 }, { x: 0, y: 0 }, () => ({ insets: { top: 0, right: 0, bottom: 0, left: 0 }, minSpan: 300 }))
+    const me = { x: 100, y: 300 }
+    const follow = (others: { x0: number; y0: number; x1: number; y1: number }[]) =>
+      view.follow(scene(), { me, ball: me, toward: me, goal: { x: 1000, y0: 210, y1: 390 }, bodies: [box(me.x, me.y)], others })
+    const marker = () => parent.querySelector<HTMLElement>('.ct-goal-marker')!
+    const cam = follow([])
+    expect(marker().classList.contains('ct-under')).toBe(false)
+    // El rival, justo en el borde derecho de la vista, donde está el indicador.
+    follow([box(cam.x + 380 / cam.zoom, cam.y)])
+    expect(marker().classList.contains('ct-under')).toBe(true)
+    follow([])
+    expect(marker().classList.contains('ct-under')).toBe(false)
+  })
 })

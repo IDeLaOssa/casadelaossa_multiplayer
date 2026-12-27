@@ -7,6 +7,7 @@ import {
   courtViewport,
   edgeArrow,
   goalMarker,
+  markerCovered,
   leadFocus,
   fieldToScreen,
   screenToField,
@@ -258,5 +259,15 @@ describe('coveredControls', () => {
   it('las esquinas de la caja no cuentan de más', () => {
     // A 45°: la distancia real a la esquina es mayor que el radio más el margen.
     expect(coveredControls([button], [at(616 - 62, 342 - 62)])).toEqual([false])
+  })
+})
+
+describe('markerCovered', () => {
+  const m = { x: 100, y: 100 }
+  it('algo debajo o encima del indicador lo marca como tapado; lo apartado no', () => {
+    expect(markerCovered(m, [{ x0: 90, y0: 90, x1: 130, y1: 140 }])).toBe(true)
+    expect(markerCovered(m, [{ x0: 105, y0: 60, x1: 140, y1: 86 }])).toBe(true)
+    expect(markerCovered(m, [{ x0: 130, y0: 90, x1: 150, y1: 110 }, { x0: 90, y0: 130, x1: 110, y1: 150 }])).toBe(false)
+    expect(markerCovered(m, [])).toBe(false)
   })
 })

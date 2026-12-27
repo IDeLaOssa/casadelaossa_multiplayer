@@ -81,8 +81,12 @@ const goalsOk = (x: unknown): number | null =>
   Number.isInteger(x) && (x as number) >= 0 && (x as number) <= MAX_GOALS ? (x as number) : null
 const epochOk = (x: unknown): x is string => typeof x === 'string' && x.length > 0 && x.length <= EPOCH_MAX
 
+/** `spin` es opcional (ausente = sin efecto); si viene, un número en [−1, 1]. */
 function parseBody(x: unknown): Body | null {
-  return isObj(x) && num(x.x) && num(x.y) && num(x.vx) && num(x.vy) ? { x: x.x, y: x.y, vx: x.vx, vy: x.vy } : null
+  if (!isObj(x) || !num(x.x) || !num(x.y) || !num(x.vx) || !num(x.vy)) return null
+  const b: Body = { x: x.x, y: x.y, vx: x.vx, vy: x.vy }
+  if (x.spin === undefined) return b
+  return num(x.spin) && Math.abs(x.spin) <= 1 ? { ...b, spin: x.spin } : null
 }
 
 function parsePlayer(x: unknown): WirePlayer | null {
@@ -174,7 +178,7 @@ export function parseMsg(x: unknown): FsMsg | null {
 
 const r1 = (v: number) => Math.round(v * 10) / 10
 const r3 = (v: number) => Math.round(v * 1000) / 1000
-const wireBody = (b: Body) => ({ x: r1(b.x), y: r1(b.y), vx: r1(b.vx), vy: r1(b.vy) })
+const wireBody = (b: Body) => ({ x: r1(b.x), y: r1(b.y), vx: r1(b.vx), vy: r1(b.vy), ...(b.spin ? { spin: r3(b.spin) } : {}) })
 
 /** Forma en la red de un st: coordenadas y velocidades a 1 decimal, sin los campos que no van. */
 export function stWire(s: Omit<StMsg, 't'>): Record<string, unknown> {

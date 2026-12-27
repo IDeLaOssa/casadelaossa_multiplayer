@@ -128,6 +128,14 @@ export function goalMarker(cam: Cam, view: Size, insets: Insets, goal: Goal, avo
 export type Circle = { x: number; y: number; r: number }
 export type Rect = { x0: number; y0: number; x1: number; y1: number }
 
+/** Medio tamaño (px) de lo que ocupa dibujado el indicador de portería, con su punta. */
+const MARKER_HALF = { x: 10, y: 17 }
+
+/** Si alguna de las cajas (px de la vista) queda debajo del indicador de portería. */
+export function markerCovered(m: Point, bodies: Rect[]): boolean {
+  return bodies.some((b) => b.x1 > m.x - MARKER_HALF.x && b.x0 < m.x + MARKER_HALF.x && b.y1 > m.y - MARKER_HALF.y && b.y0 < m.y + MARKER_HALF.y)
+}
+
 /** Qué mandos (círculos) tienen debajo, o casi, alguna de las cajas que importan. Todo en px. */
 export function coveredControls(controls: Circle[], bodies: Rect[]): boolean[] {
   return controls.map((c) =>

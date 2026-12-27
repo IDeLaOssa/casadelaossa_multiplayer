@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FRAMES } from '../../../src/games/court/anim'
+import { PARTICLE_R } from '../../../src/games/court/juice'
 import type { Avatar } from '../../../src/core/types'
 import { FIELD_H, FIELD_W, PLAYER_R, keeperY } from '../../../src/games/futsal/config'
 import type { FsView } from '../../../src/games/futsal/controller'
@@ -407,6 +408,98 @@ describe('createPitchRenderer con Phaser simulado', () => {
     expect(TRAIL_MAX).toBeLessThanOrEqual(12)
     expect(maxTrail).toBeGreaterThan(5)
     expect(maxTrail).toBeLessThanOrEqual(TRAIL_MAX)
+  })
+
+  it.each(['host', 'guest'] as const)('%s: la flecha sigue el apuntado táctil hasta 35°', (side) => {
+    const f = fakePhaser()
+    const r = createPitchRenderer(f.Phaser as never, document.createElement('div'), side, undefined, { mine: null, rival: null })
+    f.create()
+    const base = view(side, (w) => {
+      w.players[side] = { ...w.players[side], x: 300, y: 500, charging: true, charge: 0.6 }
+      w.owner = side
+    })
+    const angle = (v: FsView) => {
+      f.log.length = 0
+      r.draw(v)
+      const pts = fills(f)[0]![1] as { x: number; y: number }[]
+      const at = worldToScreen({ x: 300, y: 500 }, side)
+      const tip = pts.reduce((a, b) => (Math.hypot(b.x - at.x, b.y - at.y) > Math.hypot(a.x - at.x, a.y - at.y) ? b : a))
+      return (Math.atan2(tip.y - at.y, tip.x - at.x) * 180) / Math.PI
+    }
+    const straight = angle(base)
+    // Arrastre hacia abajo en pantalla: el mundo de cada lado es distinto, la flecha baja en ambos.
+    const aimDir = side === 'host' ? { x: 1, y: 0 } : { x: -1, y: 0 }
+    expect(angle({ ...base, aimDir }) - straight).toBeCloseTo(35, 4)
+  })
+
+  describe('sensación (sacudida, micropausa y partículas)', () => {
+    const setup = () => {
+      const f = fakePhaser()
+      const r = createPitchRenderer(f.Phaser as never, document.createElement('div'), 'host', undefined, { mine: null, rival: null })
+      f.create()
+      const now = vi.spyOn(performance, 'now').mockReturnValue(0)
+      return { f, r, now }
+    }
+    const center = (f: ReturnType<typeof fakePhaser>) => vi.mocked(f.centerOn).mock.calls.at(-1) as unknown as [number, number]
+    const scored: FsView = { ...view('host'), lastGoal: { n: 1, by: 'host' } }
+
+    it('un gol congela el dibujo 90 ms y sacude la cámara sin moverla de sitio', () => {
+      const { f, r, now } = setup()
+      r.draw(view('host'))
+      const cam = { ...r.camera()!.cam }
+      const at = center(f)
+      now.mockReturnValue(100)
+      r.draw(scored)
+      const player = () => ({ ...f.images.find((i) => i.id === 'fs-avatar-mine')! })
+      const frozen = player()
+      now.mockReturnValue(130)
+      r.draw({ ...scored, world: { ...scored.world, players: { ...scored.world.players, host: { ...scored.world.players.host, y: 600 } } } })
+      expect(player()).toEqual(frozen)
+      expect(center(f)).not.toEqual(at)
+      // La cámara que usa el apuntado no se sacude.
+      expect(r.camera()!.cam).toEqual(cam)
+      now.mockReturnValue(1000)
+      r.draw(scored)
+      expect(center(f)[0]).toBeCloseTo(r.camera()!.cam.x + PITCH_MARGIN.x, 6)
+      expect(center(f)[1]).toBeCloseTo(r.camera()!.cam.y + PITCH_MARGIN.top, 6)
+    })
+
+    it('si dejan de llegar fotogramas (gol de oro), la sacudida y las partículas terminan solas', () => {
+      const { f, r, now } = setup()
+      r.draw(view('host'))
+      now.mockReturnValue(100)
+      r.draw(scored)
+      const update = (f.config().scene as unknown as { update(): void }).update
+      now.mockReturnValue(1000)
+      f.log.length = 0
+      update()
+      expect(center(f)[0]).toBeCloseTo(r.camera()!.cam.x + PITCH_MARGIN.x, 6)
+      expect(f.log.map((c) => c[0])).toEqual(['clear'])
+    })
+
+    it('un gol suelta partículas, como mucho 24', () => {
+      const { f, r, now } = setup()
+      r.draw(view('host'))
+      now.mockReturnValue(100)
+      f.log.length = 0
+      r.draw(scored)
+      const dots = () => f.log.filter((c) => c[0] === 'fillCircle' && c[3] === PARTICLE_R).length
+      expect(dots()).toBeGreaterThan(0)
+      expect(dots()).toBeLessThanOrEqual(24)
+    })
+
+    it('con movimiento reducido no hay nada de eso', () => {
+      vi.stubGlobal('matchMedia', () => ({ matches: true }))
+      const { f, r, now } = setup()
+      r.draw(view('host'))
+      const at = center(f)
+      now.mockReturnValue(100)
+      f.log.length = 0
+      r.draw(scored)
+      expect(center(f)[0]).toBeCloseTo(at[0], 6)
+      expect(f.log.filter((c) => c[0] === 'fillCircle' && c[3] === PARTICLE_R)).toHaveLength(0)
+      vi.unstubAllGlobals()
+    })
   })
 
   it('destroy() destruye el juego', () => {

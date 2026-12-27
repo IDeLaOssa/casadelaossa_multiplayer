@@ -2,7 +2,20 @@ import type { InputAction, InputSource } from '../../core/contracts'
 
 export type PadLabels = { action1: string; dribble: string; steal: string }
 export type PadButton = 'action1' | 'dribble' | 'steal'
-export type TouchPad = InputSource & { el: HTMLElement; setLabel(a: PadButton, text: string): void }
+export type TouchPad = InputSource & {
+  el: HTMLElement
+  setLabel(a: PadButton, text: string): void
+  /**
+   * El botón principal es también un mini-joystick: dirección (unitaria, en pantalla) del arrastre
+   * mientras se mantiene, o null sin arrastrar. Aguanta `AIM_HOLD_MS` tras soltar, para que
+   * el disparo (que sale al soltar) aún la vea.
+   */
+  aimDir(): { x: number; y: number } | null
+}
+
+/** Arrastre (px) a partir del cual el botón principal fija una dirección. */
+export const AIM_DRAG_MIN = 14
+export const AIM_HOLD_MS = 250
 
 /** Radio del recorrido del joystick (px) y zona muerta (fracción del radio). */
 const STICK_RADIUS = 48
@@ -102,6 +115,10 @@ export function createTouchPad(labels: PadLabels): TouchPad {
   const held = new Map<InputAction, number>() // acción → pointerId que la mantiene
   const cleanups: (() => void)[] = []
   const buttons = new Map<PadButton, HTMLButtonElement>()
+  // Apuntado del botón principal: desde donde se pulsó.
+  let aim: { x: number; y: number } | null = null
+  let aimFrom = { x: 0, y: 0 }
+  let aimUntil = Infinity
   for (const { cls, action } of BUTTONS) {
     const label = labels[action]
     const b = document.createElement('button')
@@ -115,13 +132,30 @@ export function createTouchPad(labels: PadLabels): TouchPad {
     const down = (e: PointerEvent) => {
       e.preventDefault()
       held.set(action, e.pointerId)
+      if (action === 'action1') {
+        aim = null
+        aimFrom = { x: e.clientX, y: e.clientY }
+        aimUntil = Infinity
+      }
       b.classList.add('ct-pressed')
       capture(b, e.pointerId)
     }
     const up = (e: PointerEvent) => {
       if (held.get(action) !== e.pointerId) return
       held.delete(action)
+      if (action === 'action1') aimUntil = performance.now() + AIM_HOLD_MS
       b.classList.remove('ct-pressed')
+    }
+    if (action === 'action1') {
+      const move = (e: PointerEvent) => {
+        if (held.get(action) !== e.pointerId) return
+        const dx = e.clientX - aimFrom.x
+        const dy = e.clientY - aimFrom.y
+        const len = Math.hypot(dx, dy)
+        aim = len > AIM_DRAG_MIN ? { x: dx / len, y: dy / len } : null
+      }
+      b.addEventListener('pointermove', move)
+      cleanups.push(() => b.removeEventListener('pointermove', move))
     }
     const noMenu = (e: Event) => e.preventDefault()
     b.addEventListener('pointerdown', down)
@@ -140,6 +174,7 @@ export function createTouchPad(labels: PadLabels): TouchPad {
 
   return {
     el,
+    aimDir: () => (aim && performance.now() <= aimUntil ? aim : null),
     setLabel(a, text) {
       const b = buttons.get(a)
       // Se llama en cada fotograma: solo se toca el DOM si cambia.
@@ -167,6 +202,7 @@ export function createTouchPad(labels: PadLabels): TouchPad {
       own.clear()
       cleanups.forEach((c) => c())
       held.clear()
+      aim = null
       actions.querySelectorAll('.ct-pressed').forEach((b) => b.classList.remove('ct-pressed'))
       releaseStick()
       el.remove()
