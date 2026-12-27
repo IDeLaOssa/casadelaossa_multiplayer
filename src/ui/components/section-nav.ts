@@ -21,6 +21,7 @@ export function sectionOf(r: Route, uid: string): Section | null {
   if (r.name === 'menu') return 'grupo'
   if (r.name === 'juegos') return 'jugar'
   if (r.name === 'rankings') return 'clasificacion'
+  if (r.name === 'avatar') return 'cromo'
   if (r.name === 'profile' && r.params.uid === uid) return 'cromo'
   return null
 }

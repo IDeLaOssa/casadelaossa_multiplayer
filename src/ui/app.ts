@@ -1,7 +1,7 @@
 import { signOutUser, watchSession, type SessionState } from '../core/auth'
 import { concedePendingAbandons, resumeActiveMatch } from '../core/matches'
 import { startPresence } from '../core/presence'
-import type { UserDoc } from '../core/types'
+import type { Avatar, UserDoc } from '../core/types'
 import { ensureUserDoc, saveAvatar, watchUsers } from '../core/users'
 import { globalRating } from '../core/elo'
 import { resetChampion, startChampion } from './champion'
@@ -119,6 +119,8 @@ export function startApp(root: HTMLElement): void {
   // ---- sesión ----
   let bootSeq = 0
   let session: Ready | null = null
+  /** Avatar propio, al día: punto de partida del editor. */
+  let myAvatar: Avatar | null = null
   let stopPresence: (() => void) | null = null
   /** Mantiene al día el chip de la cabecera (el ELO cambia tras cada partida). */
   let stopMe: (() => void) | null = null
@@ -131,6 +133,7 @@ export function startApp(root: HTMLElement): void {
   const teardown = (): void => {
     bootSeq++
     session = null
+    myAvatar = null
     offRoute?.()
     offRoute = null
     stopPresence?.()
@@ -177,9 +180,25 @@ export function startApp(root: HTMLElement): void {
     activeBanner?.setRoute(r)
     switch (r.name) {
       case 'login':
-      case 'avatar':
         navigate('#/menu', { replace: true })
         return
+      case 'avatar': {
+        const profileHash = routeHash('profile', { uid: s.uid })
+        show((c) =>
+          avatarEditor.render(c, {
+            initial: myAvatar,
+            cancelHref: profileHash,
+            onConfirm: async (avatar) => {
+              await saveAvatar(s.uid, avatar)
+              if (session?.uid !== s.uid) return
+              myAvatar = avatar
+              // Si mientras se guardaba se ha ido a otra pantalla, se queda en ella.
+              if (currentRoute().name === 'avatar') navigate(profileHash, { replace: true })
+            },
+          }),
+        )
+        return
+      }
       case 'juegos':
         // El carrusel cambia de juego con navigate(replace): no hay que rehacer la pantalla.
         // Un hash con otro juego (escrito a mano) sí la remonta.
@@ -226,6 +245,7 @@ export function startApp(root: HTMLElement): void {
       const user = await ensureUserDoc({ uid: s.uid, displayName: s.name, photoURL: s.photoURL })
       if (stale()) return
       setUser(user)
+      myAvatar = user.avatar
 
       if (!user.avatar) {
         navigate('#/avatar', { replace: true })
@@ -233,12 +253,8 @@ export function startApp(root: HTMLElement): void {
           show((c) =>
             avatarEditor.render(c, {
               onConfirm: async (avatar) => {
-                try {
-                  await saveAvatar(s.uid, avatar)
-                } catch (err) {
-                  // Ya tenía avatar (otra pestaña lo creó): seguimos al menú con el guardado.
-                  if (!(err instanceof Error && err.message === 'avatar-locked')) throw err
-                }
+                await saveAvatar(s.uid, avatar)
+                if (!stale()) myAvatar = avatar
                 resolve()
               },
             }),
@@ -266,7 +282,9 @@ export function startApp(root: HTMLElement): void {
 
       stopMe = watchUsers((list) => {
         const me = list.find((u) => u.uid === s.uid)
-        if (me && !stale()) setUser(me)
+        if (!me || stale()) return
+        setUser(me)
+        myAvatar = me.avatar
       })
       toasts = mountChallengeToasts(root, s.uid)
       activeBanner = mountActiveMatchBanner(root, outlet, s.uid)

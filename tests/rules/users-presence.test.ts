@@ -49,14 +49,14 @@ describe('usuarios', () => {
     expect(stored.createdAt.isEqual(a.createdAt)).toBe(true);
   });
 
-  it('saveAvatar dos veces: la segunda lanza avatar-locked', async () => {
+  it('saveAvatar dos veces: la segunda cambia el avatar', async () => {
     const fb = await signInTestUser('u2', 'alice@test.com');
     const uid = fb.auth.currentUser!.uid;
     await ensureUserDoc({ uid, displayName: 'Alice', photoURL: null }, fb);
     await saveAvatar(uid, avatar, fb);
-    await expect(saveAvatar(uid, { ...avatar, number: 9 }, fb)).rejects.toThrow('avatar-locked');
+    await saveAvatar(uid, { ...avatar, number: 9 }, fb);
     const snap = await getDoc(doc(fb.db, 'users', uid));
-    expect(snap.data()!.avatar.number).toBe(7);
+    expect(snap.data()!.avatar).toEqual({ ...avatar, number: 9 });
   });
 
   it('watchUsers entrega los usuarios', async () => {

@@ -474,15 +474,6 @@ p { margin: 0 0 0.75rem; }
   border-top: 1px solid var(--line);
 }
 .avatar-confirm .form-status { flex-basis: 100%; }
-.warning {
-  margin: 0;
-  flex: 1 1 260px;
-  padding: 0.6rem 0.85rem;
-  border-left: 4px solid var(--amber);
-  background: rgba(242, 177, 52, 0.1);
-  border-radius: 0 8px 8px 0;
-}
-
 .confirm-dialog {
   width: min(92vw, 400px);
   border: 0;
@@ -496,7 +487,6 @@ p { margin: 0 0 0.75rem; }
 .confirm-dialog::backdrop { background: rgba(10, 12, 16, 0.7); }
 .confirm-dialog p { color: var(--muted); }
 .confirm-dialog .row-actions { justify-content: center; }
-.dialog-preview { display: grid; place-items: center; margin-bottom: 0.5rem; }
 
 /* ---------- comunes de la fase de juego ---------- */
 h3 { font-family: var(--font-display); font-weight: 800; font-size: 1.05rem; margin: 0 0 0.2rem; letter-spacing: -0.01em; }
@@ -1042,8 +1032,7 @@ a.btn { text-decoration: none; }
   color: var(--chalk);
 }
 
-/* Editor de avatar y administración: paneles oscuros */
-.avatar-controls.panel { padding: 1.1rem 1.2rem 1.25rem; }
+/* Administración: paneles oscuros */
 .confirm-dialog { background: var(--panel); border: 2px solid var(--board-line); }
 .confirm-dialog h2 { font-family: var(--font-display); font-weight: 400; text-transform: uppercase; letter-spacing: 0.04em; color: var(--amber); }
 .admin-layout .panel h2 { font-family: var(--font-display); font-weight: 400; text-transform: uppercase; letter-spacing: 0.04em; color: var(--amber); }

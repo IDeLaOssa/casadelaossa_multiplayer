@@ -130,13 +130,12 @@ service cloud.firestore {
         && d.createdAt == request.time;
     }
 
-    // Propio: nombre y foto libres; avatar solo de null a un valor válido.
+    // Propio: nombre, foto y avatar; el avatar, siempre con un valor válido (nunca null).
     function ownProfileUpdate(uid) {
       return request.auth.uid == uid
         && changed().hasOnly(['name', 'photoURL', 'avatar'])
         && validProfile(request.resource.data)
-        && (!('avatar' in changed())
-            || (resource.data.avatar == null && validAvatar(request.resource.data.avatar)));
+        && (!('avatar' in changed()) || validAvatar(request.resource.data.avatar));
     }
 
     function adminAvatarReset() {

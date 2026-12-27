@@ -129,7 +129,7 @@ Los juegos no leen el teclado directamente; leen acciones abstractas (`moveX`, `
 ## 8. Avatar
 
 - La primera vez que alguien entra, antes del lobby, configura su avatar para fútbol y baloncesto: tono de piel, peinado, color de pelo, color de camiseta, color de pantalón, número de dorsal (0–99) y zapatillas (entre varias).
-- Vista previa en vivo. Al confirmar queda **bloqueado**: las reglas de Firestore impiden modificarlo; solo el administrador puede reiniciarlo.
+- Vista previa en vivo. Cada persona puede cambiar el suyo cuando quiera desde «Mi cromo»; el administrador puede reiniciar el de cualquiera.
 - El avatar se dibuja por capas para que los juegos lo pinten con los colores elegidos.
 
 ## 9. Los juegos
@@ -202,7 +202,7 @@ Todas las duraciones y valores son iniciales y se ajustan probando.
 ## 10. Pantallas
 
 1. **Entrar con Google** (y mensaje claro si tu correo no está en la lista).
-2. **Crear avatar** (solo la primera vez).
+2. **Crear avatar** (la primera vez; después se cambia desde «Mi cromo»).
 3. **Lobby:** cuadrícula de juegos + panel de amigos con estado y botón "Retar"; retos entrantes.
 4. **Partida:** contenedor del juego + marcador + nombres y avatares.
 5. **Resultado:** ganador, cambio de ELO, revancha, volver al lobby.

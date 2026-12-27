@@ -105,6 +105,14 @@ describe('pantalla Perfil', () => {
   })
 
   describe('tarjeta', () => {
+    it('«Cambiar avatar» solo sale en el cromo propio', async () => {
+      await open()
+      expect(q('.pf-edit').getAttribute('href')).toBe('#/avatar')
+      stop()
+      await open('ana')
+      expect(root.querySelector('.pf-edit')).toBeNull()
+    })
+
     it('muestra nombre, ELO global, puesto global y récord total', async () => {
       await open()
       expect(q('.pf-name').textContent).toBe('Mi cromo')

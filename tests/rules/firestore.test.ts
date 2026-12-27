@@ -205,10 +205,18 @@ describe('users', () => {
     ];
     for (const avatar of bad) await assertFails(updateDoc(doc(db('alice'), 'users/alice'), { avatar }));
   });
-  it('no puede cambiar un avatar ya puesto', async () => {
+  it('cambia su avatar por otro válido, pero no lo borra ni lo deja inválido', async () => {
     await seed(async (d) => updateDoc(doc(d, 'users/alice'), { avatar: VALID_AVATAR }));
-    await assertFails(updateDoc(doc(db('alice'), 'users/alice'), { avatar: { ...VALID_AVATAR, skin: 0 } }));
+    await assertSucceeds(updateDoc(doc(db('alice'), 'users/alice'), { avatar: { ...VALID_AVATAR, skin: 0 } }));
+    await assertFails(updateDoc(doc(db('alice'), 'users/alice'), { avatar: { ...VALID_AVATAR, skin: 6 } }));
     await assertFails(updateDoc(doc(db('alice'), 'users/alice'), { avatar: null }));
+  });
+  it('no puede cambiar el avatar de otra persona', async () => {
+    await seed(async (d) => updateDoc(doc(d, 'users/alice'), { avatar: VALID_AVATAR }));
+    await assertFails(updateDoc(doc(db('bob'), 'users/alice'), { avatar: { ...VALID_AVATAR, skin: 0 } }));
+  });
+  it('no puede colar su ELO al cambiar el avatar', async () => {
+    await assertFails(updateDoc(doc(db('alice'), 'users/alice'), { avatar: VALID_AVATAR, ratings: { chess: { elo: 3000, games: 1, wins: 1, losses: 0, draws: 0 } } }));
   });
   it('el admin pone avatar: null', async () => {
     await seed(async (d) => updateDoc(doc(d, 'users/alice'), { avatar: VALID_AVATAR }));

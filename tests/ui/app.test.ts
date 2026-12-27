@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({
   listeners: [] as Array<(s: SessionState) => void>,
   unwatch: vi.fn(),
   ensureUserDoc: vi.fn(),
+  saveAvatar: vi.fn(),
   startPresence: vi.fn(),
   stopPresence: vi.fn(),
   signOutUser: vi.fn(),
@@ -29,7 +30,7 @@ vi.mock('../../src/core/auth', () => ({
 }))
 vi.mock('../../src/core/users', () => ({
   ensureUserDoc: h.ensureUserDoc,
-  saveAvatar: vi.fn(),
+  saveAvatar: h.saveAvatar,
   watchUsers: vi.fn(() => () => {}),
   ratingOf: vi.fn(() => ({ elo: 1200, games: 0, wins: 0, losses: 0, draws: 0 })),
   rankings: vi.fn(() => []),
@@ -74,6 +75,7 @@ import { subscribeMenuPhoto } from '../../src/ui/menu-photo-cache'
 
 const ready: SessionState = { status: 'ready', uid: 'u1', isAdmin: false, name: 'Ana', photoURL: null }
 const emit = (s: SessionState): void => h.listeners[h.listeners.length - 1](s)
+import { navigate } from '../../src/ui/router'
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 const avatar = { skin: 0, hair: 0, hairColor: '#1f1a17', shirt: '#e63946', shorts: '#f4f1e8', number: 7, shoes: 0 }
 
@@ -112,6 +114,31 @@ describe('startApp', () => {
     await flush()
     expect(h.ensureUserDoc).toHaveBeenCalledTimes(1)
     expect(root.querySelector('.screen-avatar')).toBe(editor)
+  })
+
+  it('#/avatar abre el editor con el avatar propio; al guardar vuelve a Mi cromo', async () => {
+    h.ensureUserDoc.mockResolvedValue({ uid: 'u1', name: 'Ana', photoURL: null, avatar })
+    h.saveAvatar.mockReset().mockResolvedValue(undefined)
+    startApp(root)
+    emit(ready)
+    await flush()
+    navigate('#/avatar', { replace: true })
+    expect(root.querySelector('.section-nav [aria-current]')!.textContent).toBe('Mi cromo')
+    expect(root.querySelector<HTMLInputElement>('#av-number')!.value).toBe('7')
+    root.querySelector<HTMLButtonElement>('[aria-label="Sumar uno"]')!.click()
+    const save = root.querySelector<HTMLButtonElement>('.avatar-save')!
+    expect(save.textContent).toBe('Guardar cambios')
+    h.saveAvatar.mockRejectedValueOnce(new Error('offline'))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    save.click()
+    await flush()
+    log.mockRestore()
+    expect(root.querySelector('.form-status')!.textContent).toContain('No se ha podido guardar')
+    expect(save.disabled).toBe(false)
+    save.click()
+    await flush()
+    expect(h.saveAvatar).toHaveBeenLastCalledWith('u1', { ...avatar, number: 8 })
+    expect(window.location.hash).toBe('#/profile/u1')
   })
 
   it('un "ready" de otro usuario sí rearranca', async () => {
