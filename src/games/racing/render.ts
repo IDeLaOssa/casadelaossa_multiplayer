@@ -15,7 +15,7 @@ import { avatarCanvas, defaultAvatar, type Team } from '../court/avatars'
 import { createAdaptiveCanvas } from '../court/canvas'
 import { createJuice } from '../court/juice'
 import { cameraFor, type Camera } from './camera'
-import { CAR_ART_H, CAR_ART_W, carCanvas } from './car-art'
+import { CAR_ART_H, CAR_ART_W, GHOST_PAD, carCanvas, ghostCanvas } from './car-art'
 import type { Car } from './car'
 import { BOOST_MIN_CHARGE } from './config'
 import type { RcView } from './controller'
@@ -74,7 +74,7 @@ const RING_R = 27
 const SPARK_MAX = 30
 const SPARK_LIFE_MS = 280
 /** El fantasma, semitransparente. */
-export const GHOST_ALPHA = 0.28
+export const GHOST_ALPHA = 0.4
 /** Con turbo la cámara se aleja un poco. */
 const BOOST_ZOOM = 0.94
 /** Choque: sacudida corta y vibración. */
@@ -108,12 +108,15 @@ export function offscreenArrow(
 }
 
 export type Box = { x0: number; y0: number; x1: number; y1: number }
+/** Lo que tapa la vista (HUD, minimapa y mandos táctiles): la flecha no se pone debajo. */
+const OVERLAYS = '.rc-hud, .rc-minimap, .rc-wheel, .rc-stick-base, .rc-stick-hint, .rc-tilt, .rc-btn, .rc-mode-btn, .rc-mode-opt'
 /** Medio tamaño (px) de la flecha con su texto, para que no pise otras cajas. */
 const ARROW_HALF = { w: 30, h: 26 }
 
 /**
- * Aparta el punto de la flecha de las cajas del HUD y del minimapa: elige el sitio libre más
- * cercano (dentro de la vista con margen) tocando solo un eje. Sin sitio libre, se queda donde está.
+ * Aparta el punto de la flecha de las cajas del HUD, el minimapa y los mandos: elige el sitio libre
+ * más cercano (dentro de la vista con margen) tocando solo un eje y, si no lo hay, los dos. Sin
+ * sitio libre, se queda donde está.
  */
 export function avoidBoxes(pos: { x: number; y: number }, boxes: Box[], viewW: number, viewH: number): { x: number; y: number } {
   const { w, h } = ARROW_HALF
@@ -123,10 +126,15 @@ export function avoidBoxes(pos: { x: number; y: number }, boxes: Box[], viewW: n
   for (const b of boxes) {
     cands.push({ x: b.x0 - w, y: pos.y }, { x: b.x1 + w, y: pos.y }, { x: pos.x, y: b.y0 - h }, { x: pos.x, y: b.y1 + h })
   }
-  const ok = cands
-    .filter((c) => c.x >= w && c.x <= viewW - w && c.y >= h && c.y <= viewH - h && !hits(c.x, c.y))
-    .sort((a, b) => Math.hypot(a.x - pos.x, a.y - pos.y) - Math.hypot(b.x - pos.x, b.y - pos.y))
-  return ok[0] ?? pos
+  const nearest = (list: { x: number; y: number }[]) =>
+    list
+      .filter((c) => c.x >= w && c.x <= viewW - w && c.y >= h && c.y <= viewH - h && !hits(c.x, c.y))
+      .sort((a, b) => Math.hypot(a.x - pos.x, a.y - pos.y) - Math.hypot(b.x - pos.x, b.y - pos.y))[0]
+  const one = nearest(cands)
+  if (one) return one
+  const xs = [pos.x, ...boxes.flatMap((b) => [b.x0 - w, b.x1 + w])]
+  const ys = [pos.y, ...boxes.flatMap((b) => [b.y0 - h, b.y1 + h])]
+  return nearest(xs.flatMap((x) => ys.map((y) => ({ x, y })))) ?? pos
 }
 
 export type RaceRenderer = { draw(v: RcView): void; destroy(): void }
@@ -380,6 +388,17 @@ export function createRaceRenderer(
     return sc.add.image(-10000, -10000, carTexture(sc, team)).setDisplaySize(CAR_ART_W, CAR_ART_H).setDepth(10)
   }
 
+  function newGhostSprite(sc: PhaserNS.Scene): Img {
+    const key = `rc-ghost-${track.car}`
+    if (!sc.textures.exists(key)) sc.textures.addCanvas(key, ghostCanvas(track.car, CAR_COLORS.mine, CAR_DARK.mine, CAR_TEX_PX))
+    return sc.add
+      .image(-10000, -10000, key)
+      .setDisplaySize(CAR_ART_W + 2 * GHOST_PAD, CAR_ART_H + 2 * GHOST_PAD)
+      .setAlpha(GHOST_ALPHA)
+      .setDepth(8)
+      .setVisible(false)
+  }
+
   /** Una textura por equipo y estilo de circuito: se crea la primera vez y se reutiliza. */
   function carTexture(sc: PhaserNS.Scene, team: Team): string {
     const key = `rc-car-${team}-${track.car}`
@@ -442,23 +461,33 @@ export function createRaceRenderer(
     updateArrow(v)
   }
 
-  /** Cajas del HUD y del minimapa (hermanos del escenario) en px del escenario.
-   *  Se cachean 500 ms para no forzar un reflow en cada fotograma. */
-  let boxCache: { at: number; boxes: Box[] } | null = null
+  /** Cajas de lo que tapa la vista, en px del escenario. Se miden al montar y cuando algo cambia
+   *  de tamaño o de mando, no en cada fotograma (forzaría un reflow). */
+  const root = parent.closest('.rc-root') ?? parent.parentElement
+  let boxCache: Box[] | null = null
+  const stale = () => {
+    boxCache = null
+  }
+  const sizes = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(stale) : null
+  window.addEventListener('resize', stale)
+  // Cambiar de mando o abrir su menú cambia las zonas.
+  const pad = root?.querySelector('.rc-pad')
+  const padChanges = pad && typeof MutationObserver !== 'undefined' ? new MutationObserver(stale) : null
+  if (pad) padChanges?.observe(pad, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-steer'] })
   function overlayBoxes(): Box[] {
-    const t = performance.now()
-    if (boxCache && t - boxCache.at < 500) return boxCache.boxes
-    boxCache = { at: t, boxes: measureBoxes() }
-    return boxCache.boxes
+    return (boxCache ??= measureBoxes())
   }
   function measureBoxes(): Box[] {
     const stage = parent.getBoundingClientRect()
     const out: Box[] = []
-    for (const e of parent.parentElement?.querySelectorAll<HTMLElement>('.rc-hud, .rc-minimap') ?? []) {
+    for (const e of root?.querySelectorAll<HTMLElement>(OVERLAYS) ?? []) {
+      // Observar dos veces el mismo no hace nada.
+      sizes?.observe(e)
       const r = e.getBoundingClientRect()
       if (r.width === 0 && r.height === 0) continue
       out.push({ x0: r.left - stage.left, y0: r.top - stage.top, x1: r.right - stage.left, y1: r.bottom - stage.top })
     }
+    sizes?.observe(parent)
     return out
   }
 
@@ -501,7 +530,7 @@ export function createRaceRenderer(
         underG = this.add.graphics().setDepth(9)
         overG = this.add.graphics().setDepth(22)
         mineCar = newCarSprite(this, 'mine')
-        ghostCar = newCarSprite(this, 'mine').setAlpha(GHOST_ALPHA).setDepth(8).setVisible(false)
+        ghostCar = newGhostSprite(this)
         rivalSprite(0)
         arrowEl = document.createElement('div')
         arrowEl.className = 'rc-arrow'
@@ -536,6 +565,9 @@ export function createRaceRenderer(
     },
     destroy() {
       canvas.destroy()
+      window.removeEventListener('resize', stale)
+      sizes?.disconnect()
+      padChanges?.disconnect()
       scene = null
       skidG = partG = underG = overG = mineCar = ghostCar = null
       rivalCars.length = 0

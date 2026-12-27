@@ -99,7 +99,7 @@ function drawRally(ctx: Ctx, c: string, d: string, snow: boolean): void {
 }
 
 /** Lienzo con el coche (mirando a +x), a `px` de ancho. Alto = ancho × 28/48. */
-export function carCanvas(style: CarStyle, color: number, dark: number, px: number): HTMLCanvasElement {
+export function carCanvas(style: CarStyle, color: number, dark: number, px: number, shadow = true): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   canvas.width = px
   canvas.height = Math.max(1, Math.round((px * CAR_ART_H) / CAR_ART_W))
@@ -110,12 +110,43 @@ export function carCanvas(style: CarStyle, color: number, dark: number, px: numb
   ctx.scale(k, k)
   ctx.translate(CAR_ART_W / 2, CAR_ART_H / 2)
   // Sombra suave.
-  ctx.save()
-  ctx.translate(2.5, 2.5)
-  box(ctx, 'rgba(0,0,0,0.28)', -17, -9, 34, 18, 6)
-  ctx.restore()
+  if (shadow) {
+    ctx.save()
+    ctx.translate(2.5, 2.5)
+    box(ctx, 'rgba(0,0,0,0.28)', -17, -9, 34, 18, 6)
+    ctx.restore()
+  }
   if (style === 'f1') drawF1(ctx, hex(color), hex(dark))
   else drawRally(ctx, hex(color), hex(dark), style === 'rally-snow')
   ctx.restore()
+  return canvas
+}
+
+/** Margen (u) del lienzo del fantasma para el contorno. */
+export const GHOST_PAD = 2
+/** Grosor (u) del contorno. */
+const GHOST_LINE = 1.2
+const GHOST_EDGE = '#f8fafc'
+
+/** El coche del fantasma: sin sombra y con un contorno claro fino, para que se vea sobre el asfalto. */
+export function ghostCanvas(style: CarStyle, color: number, dark: number, px: number): HTMLCanvasElement {
+  const k = px / CAR_ART_W
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round((CAR_ART_W + 2 * GHOST_PAD) * k)
+  canvas.height = Math.round((CAR_ART_H + 2 * GHOST_PAD) * k)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return canvas
+  const car = carCanvas(style, color, dark, px, false)
+  const at = GHOST_PAD * k
+  // La silueta, desplazada en ocho direcciones y teñida de claro; encima, el coche.
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4
+    ctx.drawImage(car, at + Math.cos(a) * GHOST_LINE * k, at + Math.sin(a) * GHOST_LINE * k)
+  }
+  ctx.globalCompositeOperation = 'source-in'
+  ctx.fillStyle = GHOST_EDGE
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.globalCompositeOperation = 'source-over'
+  ctx.drawImage(car, at, at)
   return canvas
 }

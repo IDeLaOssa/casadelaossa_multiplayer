@@ -667,10 +667,49 @@ describe('startRacing: extras', () => {
     start(guest, clock, { laps: 2 })
     clock.until(() => host.last()?.me.progress.lap === 1, 120_000)
     clock.advance(2000)
-    expect(host.last().lapNews).toMatchObject({ id: 1, diffMs: expect.toSatisfy((d: unknown) => d === null || typeof d === 'number') })
+    // La primera vuelta no tiene marca con la que compararse.
+    expect(host.last().lapNews).toEqual({ id: 1, ms: expect.any(Number), diffMs: null, record: false })
     expect(localStorage.getItem('rc-ghost-indianapolis-v1')).not.toBeNull()
     expect(host.last().ghost).not.toBeNull()
     expect(ofType(host.sent, 'st').some((m) => 'ghost' in m)).toBe(false)
     localStorage.clear()
+  })
+})
+
+describe('startRacing: la mejor vuelta solo con vueltas corridas', () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(() => localStorage.clear())
+
+  /** Carrera a una vuelta contra una marca guardada muy lenta. */
+  function raceOneLap() {
+    const slow = { ms: 90_000, s: Array.from({ length: 901 }, () => [0, 0, 0]).flat() }
+    localStorage.setItem('rc-ghost-indianapolis-v1', JSON.stringify(slow))
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    host.pilot = { waitMs: 0 }
+    start(host, clock, { laps: 1 })
+    start(guest, clock, { laps: 1 })
+    clock.until(() => host.last()?.phase === 'finished', 120_000)
+    return { clock, host }
+  }
+  const saved = () => JSON.parse(localStorage.getItem('rc-ghost-indianapolis-v1')!) as { ms: number }
+
+  it('la última vuelta, la que termina la carrera, cuenta: se guarda y se anuncia', () => {
+    const { host } = raceOneLap()
+    expect(host.last().lapNews).toMatchObject({ id: 1, record: true })
+    expect(saved().ms).toBe(host.last().lapNews!.ms)
+    expect(saved().ms).toBeLessThan(90_000)
+  })
+
+  it('después de la meta se sigue rodando, pero nada más cuenta', () => {
+    const { clock, host } = raceOneLap()
+    const news = host.last().lapNews
+    const stored = localStorage.getItem('rc-ghost-indianapolis-v1')
+    host.pilot = undefined
+    host.keys = { moveY: -1 }
+    clock.advance(20_000)
+    expect(host.last().lapNews).toEqual(news)
+    expect(localStorage.getItem('rc-ghost-indianapolis-v1')).toBe(stored)
+    expect(host.last().ghost).toBeNull()
   })
 })

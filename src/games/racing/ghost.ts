@@ -13,8 +13,6 @@ export const GHOST_SAMPLE_MS = 100
 export const GHOST_MAX_BYTES = 60 * 1024
 /** Muestras de más o de menos que se toleran respecto al tiempo (el tiempo sale de la traza). */
 const SAMPLE_SLACK = 3
-/** Una vuelta que no cabría guardada deja de grabarse. */
-const MAX_SAMPLES = 6000
 const MAX_VALUE = 1e6
 const ON_KEY = 'rc-ghost-show'
 
@@ -106,6 +104,8 @@ const r2 = (v: number) => Math.round(v * 100) / 100
 export type GhostTracker = {
   /** Tras cada paso de mi coche en carrera, con su progreso ya actualizado. */
   step(p: Progress, car: Car, raceMs: number): void
+  /** Se deja de correr: la vuelta en curso no cuenta (una ya cruzada, sí). */
+  discard(): void
   /** El fantasma ahora: null antes de cruzar la meta, sin vuelta guardada o cuando ya habría terminado. */
   pose(raceMs: number): Pose | null
   /** Lo de la última vuelta cerrada. */
@@ -114,13 +114,15 @@ export type GhostTracker = {
 
 /**
  * Sigue mis vueltas. Solo se graban las que se ven empezar al cruzar la meta (tras una recarga a
- * media vuelta, esa no vale). Los tiempos son los de `lapTimes` (los del HUD y el resultado).
+ * media vuelta, esa no vale). Los tiempos son los de `lapTimes` (los del HUD y el resultado). Si no
+ * se puede guardar, la mejor vale en memoria mientras dure la carrera.
  */
 export function createGhostTracker(t: Track, circuit: CircuitId): GhostTracker {
   let best = loadGhost(circuit)
   let prev: { dist: number; ms: number; pose: Pose } | null = null
-  /** Vuelta en curso (desde 0) y cuándo cruzó la meta; `s` null si ya no cabría guardarla. */
-  let rec: { lap: number; t0: number; s: number[] | null } | null = null
+  /** Vuelta en curso (desde 0) y cuándo cruzó la meta. */
+  let rec: { lap: number; t0: number; s: number[] } | null = null
+  let progress: Progress | null = null
   /** Vuelta `n` completada que espera a que la traza fije su tiempo. */
   let pending: { n: number; s: number[] | null } | null = null
   let lapsSeen: number | null = null
@@ -128,14 +130,10 @@ export function createGhostTracker(t: Track, circuit: CircuitId): GhostTracker {
   let last: LapNews | null = null
 
   function sample(to: { ms: number; pose: Pose }) {
-    if (!rec?.s || !prev) return
+    if (!rec || !prev) return
     for (;;) {
       const at = rec.t0 + (rec.s.length / 3) * GHOST_SAMPLE_MS
       if (at > to.ms) return
-      if (rec.s.length / 3 >= MAX_SAMPLES) {
-        rec.s = null
-        return
-      }
       const f = to.ms > prev.ms ? Math.max(0, (at - prev.ms) / (to.ms - prev.ms)) : 1
       const a = prev.pose
       const b = to.pose
@@ -143,20 +141,22 @@ export function createGhostTracker(t: Track, circuit: CircuitId): GhostTracker {
     }
   }
 
-  function resolve(p: Progress) {
+  function resolve(p: Progress, now = false) {
     if (!pending) return
     const { n, s } = pending
     // El tiempo de la vuelta es firme con la traza un escalón por delante de la meta (o al terminar).
-    if (p.finishMs === null && p.trace.length <= Math.floor((n * t.length) / TRACE_STEP) + 1) return
+    if (!now && p.finishMs === null && p.trace.length <= Math.floor((n * t.length) / TRACE_STEP) + 1) return
     pending = null
     const ms = lapTimes(p, t)[n - 1]
     if (ms === undefined || ms <= 0) return
-    best = loadGhost(circuit) ?? best
+    // Manda la más rápida entre lo guardado y lo de esta carrera (guardar puede fallar).
+    const stored = loadGhost(circuit)
+    if (stored && (!best || stored.ms < best.ms)) best = stored
     const diffMs = best ? ms - best.ms : null
     const better = s !== null && (best === null || ms < best.ms)
     if (better) {
-      const g = { ms, s }
-      if (saveGhost(circuit, g)) best = g
+      best = { ms, s }
+      saveGhost(circuit, best)
     }
     last = { id: n, ms, diffMs, record: better && diffMs !== null }
   }
@@ -180,7 +180,12 @@ export function createGhostTracker(t: Track, circuit: CircuitId): GhostTracker {
         sample(now)
       }
       prev = now
+      progress = p
       resolve(p)
+    },
+    discard() {
+      rec = null
+      if (progress) resolve(progress, true)
     },
     pose: (raceMs) => (best && rec ? ghostPose(best, raceMs - rec.t0) : null),
     news: () => last,

@@ -645,14 +645,84 @@ describe('turbo, rebufo, choque y fantasma en el renderizador', () => {
     expect(f.cam.cx).toBeCloseTo(cx)
   })
 
-  it('el fantasma: sprite propio con alfa 0,28, solo cuando lo hay', () => {
+  it('el fantasma: sprite propio con contorno y alfa 0,4, solo cuando lo hay', () => {
     reduced = false
     const { f, draw } = mount()
-    const ghost = f.images.find((i) => i.alpha === 0.28)!
-    expect(ghost.key).toBe('rc-car-mine-f1')
+    const ghost = f.images.find((i) => i.alpha === 0.4)!
+    expect(ghost.key).toBe('rc-ghost-f1')
     draw(view({ ghost: null }, still))
     expect(ghost.visible).toBe(false)
     draw(view({ ghost: { x: 50, y: 60, angle: 1 } }, still))
     expect([ghost.visible, ghost.x, ghost.y, ghost.rot]).toEqual([true, 50, 60, 1])
+  })
+})
+
+describe('la flecha esquiva los mandos táctiles', () => {
+  let now = 1000
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    document.body.replaceChildren()
+  })
+
+  const rect = (x0: number, y0: number, w: number, h: number) =>
+    ({ left: x0, top: y0, right: x0 + w, bottom: y0 + h, width: w, height: h }) as DOMRect
+
+  it.each(['rc-wheel', 'rc-btn', 'rc-stick-base', 'rc-tilt', 'rc-mode-btn'])(
+    '.%s: la flecha no cae encima; se mide al montar y al redimensionar, no en cada fotograma',
+    (cls) => {
+      const root = document.createElement('div')
+      root.className = 'rc-root'
+      const box = document.createElement('div')
+      const stage = document.createElement('div')
+      const pad = document.createElement('div')
+      pad.className = 'rc-pad'
+      const control = document.createElement('div')
+      control.className = cls
+      pad.append(control)
+      box.append(stage)
+      root.append(box, pad)
+      document.body.append(root)
+      // Abajo a la izquierda, donde cae la flecha de un rival a la izquierda y abajo (vista 800 × 500).
+      let where = rect(0, 380, 140, 120)
+      const spy = vi.fn(() => where)
+      control.getBoundingClientRect = spy
+      const f = fakePhaser()
+      const r = createRaceRenderer(f.Phaser as never, stage, track)
+      f.create()
+      const arrow = stage.querySelector<HTMLElement>('.rc-arrow')!
+      const at = () => ({ x: parseFloat(arrow.style.left), y: parseFloat(arrow.style.top) })
+      const inside = (p: { x: number; y: number }) => p.x < 140 + 30 && p.y > 380 - 26
+      const draw = () => {
+        now += 1000
+        r.draw(view({ gapMs: 1400 }, { x: 0, y: 0 }, { x: -4000, y: 2500 }))
+      }
+      for (let i = 0; i < 20; i++) draw()
+      expect(arrow.hidden).toBe(false)
+      expect(inside(at())).toBe(false)
+      expect(spy).toHaveBeenCalledTimes(1)
+      // Al redimensionar se vuelve a medir: ya no hay nada ahí.
+      where = rect(600, 0, 100, 100)
+      window.dispatchEvent(new Event('resize'))
+      draw()
+      expect(spy).toHaveBeenCalledTimes(2)
+      expect(inside(at())).toBe(true)
+      r.destroy()
+      window.dispatchEvent(new Event('resize'))
+    },
+  )
+
+  it('sin sitio moviendo un solo eje, se aparta en los dos', () => {
+    // Esquina ocupada en L: hacia un lado y hacia arriba sigue habiendo mando.
+    const boxes = [
+      { x0: 0, y0: 380, x1: 300, y1: 500 },
+      { x0: 0, y0: 200, x1: 100, y1: 500 },
+    ]
+    const p = avoidBoxes({ x: 40, y: 460 }, boxes, 800, 500)
+    const hit = boxes.some((b) => p.x + 30 > b.x0 && p.x - 30 < b.x1 && p.y + 26 > b.y0 && p.y - 26 < b.y1)
+    expect(hit).toBe(false)
   })
 })

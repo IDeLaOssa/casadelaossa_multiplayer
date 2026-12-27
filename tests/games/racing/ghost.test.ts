@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Car } from '../../../src/games/racing/car'
 import {
   GHOST_MAX_BYTES,
@@ -72,7 +72,15 @@ describe('guardar y leer el fantasma', () => {
 })
 
 /** Recorre la línea central a `v` u/s llamando al seguidor como el controlador (60 Hz). */
-function drive(tr: ReturnType<typeof createGhostTracker>, v: number, laps: number, fromS = -60, fromMs = 0) {
+function drive(
+  tr: ReturnType<typeof createGhostTracker>,
+  speed: number | ((lap: number) => number),
+  laps: number,
+  fromS = -60,
+  fromMs = 0,
+  onStep?: (s: number) => void,
+) {
+  let v = typeof speed === 'number' ? speed : speed(0)
   const at = (s: number): Car => ({ ...pointAt(track, s), vx: v, vy: 0, skid: 0 })
   let prog = newProgress(track, at(fromS))
   let ms = fromMs
@@ -81,7 +89,9 @@ function drive(tr: ReturnType<typeof createGhostTracker>, v: number, laps: numbe
   const poses: { ms: number; lap: number; x: number; y: number; pose: ReturnType<typeof tr.pose> }[] = []
   while (prog.finishMs === null && ms < 600_000) {
     ms += 1000 / 60
+    if (typeof speed === 'function') v = speed(prog.lap)
     s += v / 60
+    onStep?.(s)
     const c = at(s)
     prog = updateProgress(prog, track, c, Math.round(ms), laps)
     tr.step(prog, c, Math.round(ms))
@@ -132,5 +142,46 @@ describe('seguidor de la mejor vuelta', () => {
     const tr = createGhostTracker(track, 'indianapolis')
     drive(tr, 500, 1, track.length / 2, 5000)
     expect(loadGhost('indianapolis')).toBeNull()
+  })
+})
+
+describe('solo vueltas corridas enteras, y sin contradecir lo guardado', () => {
+  it('descartar la vuelta en curso: no se guarda aunque luego se cruce la meta', () => {
+    const tr = createGhostTracker(track, 'indianapolis')
+    let done = false
+    const { news } = drive(tr, 500, 1, -60, 0, (s) => {
+      if (!done && s > track.length / 2) {
+        done = true
+        tr.discard()
+      }
+    })
+    expect(loadGhost('indianapolis')).toBeNull()
+    expect(news.every((n) => !n.record)).toBe(true)
+  })
+
+  it('descartar justo tras cruzar la meta no pierde la vuelta ya corrida', () => {
+    const tr = createGhostTracker(track, 'indianapolis')
+    let done = false
+    drive(tr, 500, 2, -60, 0, (s) => {
+      if (!done && s > track.length + 1) {
+        done = true
+        tr.discard()
+      }
+    })
+    expect(loadGhost('indianapolis')).not.toBeNull()
+  })
+
+  it('si el almacenamiento falla, el récord vale en memoria durante la carrera', () => {
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('lleno')
+    })
+    const tr = createGhostTracker(track, 'indianapolis')
+    const { news, poses } = drive(tr, (lap) => [400, 500, 450][lap] ?? 450, 3)
+    spy.mockRestore()
+    expect(news[1]).toMatchObject({ record: true })
+    // La tercera se compara con la segunda, no vuelve a «no hay marca».
+    expect(news[2]).toMatchObject({ record: false })
+    expect(news[2]!.diffMs).toBeGreaterThan(500)
+    expect(poses.filter((q) => q.lap === 2 && q.pose).length).toBeGreaterThan(100)
   })
 })

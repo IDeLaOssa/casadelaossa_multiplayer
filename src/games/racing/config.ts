@@ -64,7 +64,7 @@ export const TRACE_STEP = 50
 // Turbo por derrape: con el freno de mano, deslizando y deprisa, se acumula carga; al soltarlo, turbo.
 export const DRIFT_MIN_SLIP = (12 * Math.PI) / 180 // ángulo entre la velocidad y el morro (rad)
 export const DRIFT_MIN_SPEED = 220 // u/s
-export const DRIFT_FILL_S = 1.4 // s de derrape para llenar la carga (0..1)
+export const DRIFT_FILL_S = 1.0 // s de derrape para llenar la carga (0..1)
 export const BOOST_MIN_CHARGE = 0.35
 export const BOOST_MIN_S = 0.5 // turbo con la carga mínima…
 export const BOOST_MAX_S = 1.1 // …y con la carga llena

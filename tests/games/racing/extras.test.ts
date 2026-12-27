@@ -10,7 +10,8 @@ import {
   MAX_SPEED,
   OFF_MAX_SPEED,
 } from '../../../src/games/racing/config'
-import { buildTrack, type Track, type Vec } from '../../../src/games/racing/track'
+import { buildTrack, pointAt, project, type Track, type Vec } from '../../../src/games/racing/track'
+import { TRACKS } from '../../../src/games/racing/tracks'
 
 const DT = 1 / 60
 const R = 3000
@@ -47,6 +48,17 @@ describe('carga por derrape', () => {
     }
     expect(c.charge).toBeCloseTo(1)
     expect(drifting * DT).toBeCloseTo(DRIFT_FILL_S, 1)
+  })
+
+  it('llena en 1 s', () => {
+    expect(DRIFT_FILL_S).toBe(1)
+  })
+
+  it('bajar de 220 u/s o de 12° pausa la carga, sin perderla', () => {
+    const slowed = run(car({ vy: 200, charge: 0.6 }), { throttle: 0, steer: 1, handbrake: true }, 20)
+    expect(slowed.charge).toBe(0.6)
+    const straightened = run(car({ charge: 0.6 }), { throttle: 1, steer: 0, handbrake: true }, 20)
+    expect(straightened.charge).toBe(0.6)
   })
 
   it('no carga sin freno de mano, despacio ni sin deslizar', () => {
@@ -185,5 +197,91 @@ describe('inDraft', () => {
     expect(inDraft(me(100, 0, 300), rival)).toBe(false)
     expect(inDraft(me(100, 0), { ...rival, vx: 299 })).toBe(false)
     expect(inDraft(me(100, 0, -400), rival)).toBe(false)
+  })
+})
+
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+const clamp = (v: number) => Math.max(-1, Math.min(1, v))
+
+describe('la carga en una curva de 90° de Indianápolis', () => {
+  const ind = TRACKS.indianapolis
+  // Arco de cada curva (u de la línea central).
+  const curves = [[790, 1400], [1920, 2540], [4160, 4770], [5300, 5910]] as const
+
+  it.each(curves)('de %i a %i, derrapando y sin salirse, llega a 0,9', (from, to) => {
+    expect(Math.abs(wrap(pointAt(ind, to + 60).angle - pointAt(ind, from).angle))).toBeCloseTo(Math.PI / 2, 1)
+    for (const v of [450, 500]) {
+      const p = pointAt(ind, from)
+      let c = car({ x: p.x, y: p.y, angle: p.angle, vx: Math.cos(p.angle) * v, vy: Math.sin(p.angle) * v })
+      let at = project(ind, c)
+      let max = 0
+      while (at.s < to) {
+        // Piloto: freno de mano toda la curva, volante hacia la línea central 160 u por delante.
+        const tg = pointAt(ind, at.s + 160)
+        const steer = clamp(wrap(Math.atan2(tg.y - c.y, tg.x - c.x) - c.angle) * 3)
+        c = stepCar(c, { throttle: 1, steer, handbrake: true }, ind, DT, at.i)
+        at = project(ind, c, at.i)
+        max = Math.max(max, c.charge ?? 0)
+        expect(Math.abs(at.d)).toBeLessThan(ind.width / 2)
+        expect(c.hit).toBeUndefined()
+      }
+      expect(max).toBeGreaterThanOrEqual(0.9)
+    }
+  })
+})
+
+describe('hacer eses en recta no compensa', () => {
+  const long = buildTrack({
+    id: 'indianapolis', name: 'Recta', tagline: '', width: 1600, runoff: 300, base: 'asphalt', theme: 'oval', car: 'f1',
+    center: [{ x: 0, y: 0 }, { x: 12_000, y: 0 }, { x: 12_000, y: 6000 }, { x: 0, y: 6000 }],
+  })
+  type Weave = { amp: number; lead: number; target: number; pause: number }
+
+  /** Segundos en recorrer `dist` u de recta. Con `w`: derrapa (volante `lead` s) hasta cargar `target`, suelta, endereza y alterna el lado. */
+  function time(v0: number, dist: number, w?: Weave): { s: number; boosts: number } {
+    let c = car({ x: 1000, y: 0, angle: 0, vx: v0, vy: 0 })
+    let side = 1
+    let held = -1
+    let rest = 0
+    let boosts = 0
+    let hint = project(long, c).i
+    for (let i = 1; ; i++) {
+      const straight: CarInput = { throttle: 1, steer: w ? clamp((-c.angle - c.y * 0.0005) * 4) : 0, handbrake: false }
+      let inp = straight
+      if (w && held >= 0) {
+        held += DT
+        inp = { throttle: 1, steer: held < w.lead ? side * w.amp : 0, handbrake: true }
+        if ((c.charge ?? 0) >= w.target || held > 2.5) {
+          held = -1
+          rest = w.pause
+          side = -side
+        }
+      } else if (w) {
+        rest -= DT
+        if (rest <= 0 && (c.boost ?? 0) <= 0.05) held = 0
+      }
+      const before = c.boost ?? 0
+      c = stepCar(c, inp, long, DT, hint)
+      hint = project(long, c, hint).i
+      if ((c.boost ?? 0) > before) boosts++
+      // Si se traba (trompo, muro), no llega: 20 s de tope.
+      if (c.x >= 1000 + dist || i >= 1200) return { s: i * DT, boosts }
+    }
+  }
+
+  it.each([0, 600])('saliendo a %i u/s, ninguna forma de hacer eses mejora al recto a fondo', (v0) => {
+    const straight = time(v0, 4000).s
+    let weaves = 0
+    for (const amp of [0.2, 0.4, 0.7, 1])
+      for (const lead of [0.2, 0.5, 2])
+        for (const target of [BOOST_MIN_CHARGE, 0.6, 1])
+          for (const pause of [0, 1.5]) {
+            const r = time(v0, 4000, { amp, lead, target, pause })
+            if (r.boosts === 0) continue
+            weaves++
+            expect(r.s).toBeGreaterThan(straight)
+          }
+    // La búsqueda de verdad da turbos.
+    expect(weaves).toBeGreaterThan(10)
   })
 })

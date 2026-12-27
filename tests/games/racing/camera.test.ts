@@ -5,7 +5,7 @@ import { cameraFor } from '../../../src/games/racing/camera'
 import type { RcView } from '../../../src/games/racing/controller'
 import { newProgress } from '../../../src/games/racing/race'
 import { pointAt } from '../../../src/games/racing/track'
-import { TRACKS } from '../../../src/games/racing/tracks'
+import { CIRCUIT_IDS, TRACKS } from '../../../src/games/racing/tracks'
 
 const track = TRACKS.indianapolis
 
@@ -67,6 +67,42 @@ describe('cámara en pantalla vertical completa', () => {
       const y = carY(v)
       expect(y).toBeGreaterThan(0.1)
       expect(y).toBeLessThan(0.7)
+    }
+  })
+})
+
+describe('zoom en vertical táctil', () => {
+  it('un 20 % más cerca que la vista normal, parado y a fondo', () => {
+    for (const [v, span] of [[0, 400], [MAX_SPEED, 760]] as const) {
+      expect(cameraFor(view(STRAIGHT, v), W, H, true).zoom).toBeCloseTo((1.2 * W) / span)
+    }
+    expect(cameraFor(view(STRAIGHT, 0), H, W, true).zoom).toBeCloseTo(W / 400)
+  })
+
+  it.each(CIRCUIT_IDS)('%s: a velocidad de turbo se ve la pista a 0,6 s por delante', (id) => {
+    const t = TRACKS[id]
+    const turbo = MAX_SPEED * 1.15 * 1.06
+    for (let s = 0; s < t.length; s += 25) {
+      const p = pointAt(t, s)
+      const car = { ...newCar(t, 0), x: p.x, y: p.y, angle: p.angle, vx: Math.cos(p.angle) * turbo, vy: Math.sin(p.angle) * turbo }
+      const v = { track: t, phase: 'racing', me: { car, progress: newProgress(t, car) } } as unknown as RcView
+      const c = cameraFor(v, W, H, true)
+      const ahead = pointAt(t, s + turbo * 0.6)
+      expect(Math.abs(ahead.x - c.x) * c.zoom, `x en s=${s}`).toBeLessThan(W / 2)
+      expect(Math.abs(ahead.y - c.y) * c.zoom, `y en s=${s}`).toBeLessThan(H / 2)
+      expect(Math.abs(car.x - c.x) * c.zoom).toBeLessThan(W / 2 - 20)
+    }
+  })
+
+  it('en curva a fondo el coche no se pega al lateral: queda al menos a un 14 % del ancho', () => {
+    for (const id of CIRCUIT_IDS) {
+      const t = TRACKS[id]
+      for (let s = 0; s < t.length; s += 25) {
+        const p = pointAt(t, s)
+        const car = { ...newCar(t, 0), x: p.x, y: p.y, angle: p.angle, vx: Math.cos(p.angle) * MAX_SPEED, vy: Math.sin(p.angle) * MAX_SPEED }
+        const c = cameraFor({ track: t, phase: 'racing', me: { car, progress: newProgress(t, car) } } as unknown as RcView, W, H, true)
+        expect(Math.abs(car.x - c.x) * c.zoom).toBeLessThanOrEqual(0.36 * W + 0.01)
+      }
     }
   })
 })

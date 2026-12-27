@@ -18,6 +18,10 @@ const LOOKAHEAD_TOUCH_S = 0.35
 const TALL_RATIO = 1.3
 /** Ahí el coche queda a esta fracción del alto (el centro de lo que dejan libre los mandos). */
 const TALL_ANCHOR = 0.42
+/** Y se acerca: el coche se veía pequeño. */
+const TALL_ZOOM = 1.2
+/** Al estar más cerca, de lado el coche no se aleja del centro más de esta fracción del ancho. */
+const TALL_SIDE = 0.36
 /** Y se mira hacia las curvas: el punto de la línea central a estos segundos de recorrido, con este peso. */
 const CURVE_S = 0.6
 const CURVE_WEIGHT = 0.3
@@ -50,14 +54,16 @@ export function cameraFor(v: RcView, viewW: number, viewH: number, touch = false
   const vy = c.vy * cap
   if (!touch || h < w * TALL_RATIO) return { x: c.x + vx * ahead, y: c.y + vy * ahead, zoom }
   // Adónde va la pista: lo que se habrá movido la línea central en CURVE_S (marcha atrás, hacia atrás).
+  const near = zoom * TALL_ZOOM
   const s = v.me.progress.s
   const here = pointAt(v.track, s)
   const along = vx * Math.cos(here.angle) + vy * Math.sin(here.angle)
   const there = pointAt(v.track, s + along * CURVE_S)
   const own = (1 - CURVE_WEIGHT) * ahead
+  const side = (TALL_SIDE * w) / near
   return {
-    x: c.x + vx * own + (there.x - here.x) * CURVE_WEIGHT,
-    y: c.y + vy * own + (there.y - here.y) * CURVE_WEIGHT + ((0.5 - TALL_ANCHOR) * h) / zoom,
-    zoom,
+    x: c.x + Math.max(-side, Math.min(side, vx * own + (there.x - here.x) * CURVE_WEIGHT)),
+    y: c.y + vy * own + (there.y - here.y) * CURVE_WEIGHT + ((0.5 - TALL_ANCHOR) * h) / near,
+    zoom: near,
   }
 }

@@ -395,6 +395,8 @@
 
 /* Flecha al rival fuera de la vista: en el borde, sin capturar toques. */
 .rc-root .rc-arrow {
+  /* Junto al borde derecho la diferencia no se parte: la caja que se esquiva es de una línea. */
+  white-space: nowrap;
   position: absolute;
   display: flex;
   flex-direction: column;

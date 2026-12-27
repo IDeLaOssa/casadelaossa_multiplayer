@@ -324,6 +324,8 @@ export function startRacing(
     resumed = true
     goAt = now - m.goAgoMs - latencyMs()
     running = false
+    // El reloj de carrera salta: la vuelta a medias no vale.
+    ghost.discard()
     storageSet(liveKey, '1')
     if (guestFin === null && m.finish.guest !== null) guestFin = m.finish.guest
     sendSt(now)
@@ -417,6 +419,8 @@ export function startRacing(
 
   function simulate(now: number, elapsed: number) {
     const ph = phase(now)
+    // Solo cuentan las vueltas corridas enteras en carrera.
+    if (ph !== 'racing') ghost.discard()
     if (!active() || goAt === null || (ph !== 'racing' && ph !== 'finished')) {
       running = false
       acc = 0
@@ -446,7 +450,7 @@ export function startRacing(
       if (prog.finishMs !== null) continue
       const ms = Math.max(0, Math.round(now - goAt - (n - 1 - j) * TICK_MS))
       prog = updateProgress(prog, track, car, ms, laps)
-      ghost.step(prog, car, ms)
+      if (ph === 'racing') ghost.step(prog, car, ms)
       if (prog.finishMs !== null) onMyFinish(now)
     }
   }
