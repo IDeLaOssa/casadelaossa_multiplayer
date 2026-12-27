@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GameModule, PracticeSession } from '../../src/core/contracts'
+import type { UserDoc } from '../../src/core/types'
 
 const h = vi.hoisted(() => ({
   navigate: vi.fn(),
-  unUsers: vi.fn(),
-  users: null as null | ((list: unknown[]) => void),
+  watchUsers: vi.fn(() => () => {}),
   practice: vi.fn(),
   destroy: vi.fn(),
   preload: vi.fn(async () => {}),
@@ -12,10 +12,7 @@ const h = vi.hoisted(() => ({
   setPlaying: vi.fn(),
 }))
 vi.mock('../../src/core/users', () => ({
-  watchUsers: (cb: (l: unknown[]) => void) => {
-    h.users = cb
-    return h.unUsers
-  },
+  watchUsers: h.watchUsers,
   ratingOf: () => ({ elo: 1234, games: 1 }),
 }))
 // Nada de partidas ni de «jugando»: si algo de esto se llama, el test falla.
@@ -34,14 +31,13 @@ vi.mock('../../src/games/registry', async () => {
 
 import { render } from '../../src/ui/screens/practice'
 
-const me = { uid: 'me', name: 'Mario', avatar: null }
+const me = { uid: 'me', name: 'Mario', avatar: null } as unknown as UserDoc
 
 describe('pantalla de entrenamiento', () => {
   let root: HTMLDivElement
   let stop: () => void
   beforeEach(() => {
     vi.clearAllMocks()
-    h.users = null
     h.practice.mockImplementation((container: HTMLElement) => {
       container.append(document.createElement('canvas'))
       return { destroy: h.destroy }
@@ -50,8 +46,7 @@ describe('pantalla de entrenamiento', () => {
     document.body.replaceChildren(root)
   })
   const mount = (game: string, circuit?: string): void => {
-    stop = render(root, { uid: 'me', game, circuit })
-    h.users?.([me])
+    stop = render(root, { me, game, circuit })
   }
   const session = (): PracticeSession => h.practice.mock.calls.at(-1)![1] as PracticeSession
   const button = (name: string): HTMLButtonElement =>
@@ -63,9 +58,9 @@ describe('pantalla de entrenamiento', () => {
     expect(h.practice).toHaveBeenCalledTimes(1)
     expect(session().me).toEqual({ uid: 'me', name: 'Mario', avatar: null, elo: 1234 })
     expect(session().options).toEqual({})
-    // La lista de usuarios puede llegar otra vez: no se vuelve a montar.
-    h.users!([me])
-    expect(h.practice).toHaveBeenCalledTimes(1)
+    // Mis datos ya los tiene la app: no se escucha la lista de usuarios (ni hay «Cargando…»).
+    expect(h.watchUsers).not.toHaveBeenCalled()
+    expect(root.querySelector('.loading')).toBeNull()
     stop()
     expect(h.matches).not.toHaveBeenCalled()
     expect(h.setPlaying).not.toHaveBeenCalled()
@@ -91,7 +86,6 @@ describe('pantalla de entrenamiento', () => {
     stop()
     expect(h.destroy).toHaveBeenCalledTimes(1)
     expect(destroyInput).toHaveBeenCalled()
-    expect(h.unUsers).toHaveBeenCalled()
   })
 
   it('`exit` de la sesión también sale', () => {

@@ -120,14 +120,12 @@ export function mountRacing(container: HTMLElement, session: MatchSession, pract
   // Sin quedarse con el foco: Espacio es el freno de mano.
   ghostBtn.addEventListener('mousedown', (e) => e.preventDefault())
   paintGhostBtn()
-  hud.append(row1, row2, best, names, net, ghostBtn)
   // Entrenando no hay posición ni rival: el récord del circuito y que se vea que es un entrenamiento.
   const record = el('span', 'rc-record')
   if (practice) {
     row2.replaceChildren(record)
-    names.replaceWith(el('p', 'rc-practice', 'Entrenamiento'))
-    net.remove()
-  }
+    hud.append(row1, row2, best, el('p', 'rc-practice', 'Entrenamiento'), ghostBtn)
+  } else hud.append(row1, row2, best, names, net, ghostBtn)
 
   const minimap = createMinimap(track)
   const countdown = el('div', 'rc-countdown')
@@ -218,6 +216,21 @@ export function mountRacing(container: HTMLElement, session: MatchSession, pract
   // última vista en `window.__rcView`.
   const expose = import.meta.env.VITE_USE_EMULATORS === 'true'
 
+  /** Posición, distancia y orden: solo en la carrera. */
+  function showRivals(v: RcView) {
+    const place = v.order.indexOf(v.me.side)
+    setText(pos, `${place < 0 ? 1 : place + 1}.º`)
+    const showGap = v.gapMs !== null && (v.phase === 'racing' || v.phase === 'finished' || v.phase === 'over')
+    setHidden(gap, !showGap)
+    if (showGap) setText(gap, formatGap(v.gapMs!))
+    gap.dataset.sign = (v.gapMs ?? 0) > 0 ? 'behind' : 'ahead'
+    // Nombres en el orden de la carrera.
+    v.order.forEach((side, i) => {
+      const li = nameEls[side]
+      if (li && names.children[i] !== li) names.insertBefore(li, names.children[i] ?? null)
+    })
+  }
+
   function onFrame(v: RcView) {
     if (destroyed) return
     myCar = v.me.car
@@ -232,17 +245,7 @@ export function mountRacing(container: HTMLElement, session: MatchSession, pract
       setText(time, formatRaceTime(v.raceMs))
     }
     showBest(v)
-    const place = v.order.indexOf(v.me.side)
-    setText(pos, `${place < 0 ? 1 : place + 1}.º`)
-    const showGap = v.gapMs !== null && (v.phase === 'racing' || v.phase === 'finished' || v.phase === 'over')
-    setHidden(gap, !showGap)
-    if (showGap) setText(gap, formatGap(v.gapMs!))
-    gap.dataset.sign = (v.gapMs ?? 0) > 0 ? 'behind' : 'ahead'
-    // Nombres en el orden de la carrera.
-    v.order.forEach((side, i) => {
-      const li = nameEls[side]
-      if (li && names.children[i] !== li) names.insertBefore(li, names.children[i] ?? null)
-    })
+    if (!practice) showRivals(v)
     // Cuenta atrás «3·2·1» y «¡YA!» al salir.
     const cd = v.phase === 'countdown' ? String(Math.max(1, Math.ceil(v.countdownMs / 1000))) : v.phase === 'racing' && v.raceMs < GO_SHOW_MS ? '¡YA!' : ''
     setHidden(countdown, cd === '')

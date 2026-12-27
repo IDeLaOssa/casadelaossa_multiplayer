@@ -310,16 +310,13 @@ button.sticker { cursor: pointer; }
 .jc-train[hidden] { display: none; }
 @media (hover: hover) { .jc-train:hover { background: var(--al-ink); color: #fff; } }
 
-/* Móvil bajo: el dibujo cede el alto que ocupa «Entrenar», para no tapar a los rivales. */
-@media (max-width: 900px) and (max-height: 700px) {
-  .jc-art { aspect-ratio: 370 / 180; }
+/* Móvil: los dos en una fila, para tapar menos rivales. En el ajedrez, «Retar» se queda todo el ancho. */
+@media (max-width: 900px) {
+  .jc-actions { flex-direction: row; gap: 0; }
+  .jc-actions .jc-play { flex: 1; min-width: 0; }
+  .jc-actions .jc-train { flex: none; margin: 0 0 0 8px; }
 }
-/* Apaisado: no hay alto para dos botones apilados. */
-@media (max-width: 900px) and (max-height: 500px) {
-  .jc-actions { flex-direction: row; }
-  .jc-actions .jc-play { flex: 2; }
-  .jc-actions .jc-train { flex: 1; margin: 0 8px 0 0; }
-}
+
 /* ---------- Entrenar: elegir circuito y menú ---------- */
 .pr-back { display: inline-flex; flex: none; align-items: center; min-height: 44px; color: #fff; font-weight: 700; }
 .pr-legend { margin: 0 0 10px; color: var(--al-ink); font-size: 20px; }

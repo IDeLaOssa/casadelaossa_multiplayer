@@ -332,3 +332,28 @@ describe('entrenamiento', () => {
     expect(container.children.length).toBe(0)
   })
 })
+
+describe('entrenamiento sin «Robar»', () => {
+  it('no hay botón ni se menciona en la ayuda; en la partida sí', async () => {
+    const container = document.createElement('div')
+    document.body.append(container)
+    const robar = () => container.querySelector('.ct-btn-steal')
+    const help = () => container.querySelector('.bc-help')!.textContent
+    const game = basketballModule.practice!(container, {
+      me: { uid: 'a', name: 'Ana', avatar: null, elo: 1200 },
+      input: { get: () => 0, destroy: vi.fn() },
+      options: {},
+      exit: vi.fn(),
+    })
+    await flush()
+    await new Promise((r) => setTimeout(r, 60))
+    expect(robar()).toBeNull()
+    expect(help()).not.toMatch(/Robar|Tapón/)
+    game.destroy()
+    const pair = createLocalSession(basketballModule, { sync: true, hostName: 'Ana', guestName: 'Beto' })
+    const match = basketballModule.mount(container, pair.host)
+    expect(robar()!.getAttribute('aria-label')).toBe('Robar')
+    expect(help()).toContain('Robar')
+    match.destroy()
+  })
+})

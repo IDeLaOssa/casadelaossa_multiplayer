@@ -3,7 +3,7 @@ import { practiceMatchSession } from '../court/practice'
 import { matchMs } from './config'
 import { startFutsal, type FsView } from './controller'
 import { createMouseAim } from './mouse-aim'
-import { startFutsalPractice } from './practice'
+import { startFutsalPractice, withHeadroom } from './practice'
 import type { PitchRenderer } from './render'
 import { createTouchPad, mergeInputs } from '../court/touch'
 import { screenToField } from '../court/camera'
@@ -120,10 +120,10 @@ export function mountFutsal(container: HTMLElement, session: MatchSession, pract
   // escritorio y el táctil en el móvil (CSS).
   const help = el('p', 'fs-help')
   help.append(
-    el('span', 'fs-help-keys', 'Mover: WASD o flechas · Chutar: Espacio (mantén para cargar) · Apuntar: ratón · Regate / Robar: Shift'),
+    el('span', 'fs-help-keys', `Mover: WASD o flechas · Chutar: Espacio (mantén para cargar) · Apuntar: ratón · ${practice ? 'Regate' : 'Regate / Robar'}: Shift`),
     el('span', 'fs-help-touch', 'Arrastra a la izquierda para moverte · Mantén Chutar para cargar y arrástralo para apuntar'),
   )
-  const pad = createTouchPad({ action1: 'Chutar', dribble: 'Regate', steal: 'Robar' })
+  const pad = createTouchPad({ action1: 'Chutar', dribble: 'Regate', steal: practice ? undefined : 'Robar' })
   root.append(pitchBox, score, help, pad.el)
   container.append(root)
   const helpTimer = setTimeout(() => (help.hidden = true), HELP_MS)
@@ -199,7 +199,7 @@ export function mountFutsal(container: HTMLElement, session: MatchSession, pract
           if (!destroyed) controller.ready()
         },
         { mine: session.me.avatar, rival: session.opponent.avatar },
-        measureViewport(stage, score, pad.el),
+        practice ? withHeadroom(measureViewport(stage, score, pad.el)) : measureViewport(stage, score, pad.el),
       )
     })
     .catch((err) => {

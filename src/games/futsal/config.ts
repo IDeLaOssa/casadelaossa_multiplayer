@@ -83,3 +83,6 @@ export const JUICE = {
   post: { shake: { px: 5, ms: 140 }, particles: 10 },
   steal: { freezeMs: 50, vibrateMs: 20, particles: 12 },
 }
+
+/** Entrenando en vertical: px de más bajo el marcador, para que no tape la cabeza de mi jugador. */
+export const PRACTICE_HEADROOM_PX = 24

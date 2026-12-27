@@ -15,23 +15,43 @@ function start(pointer?: { x: number; y: number }, world?: ReturnType<typeof ini
   return { clock, ctl, last: () => views[views.length - 1]!, views }
 }
 
-/** Recorre `ms` mirando cada fotograma. */
-function watch(t: ReturnType<typeof start>, ms: number) {
+type Watched = { goals: ('own' | 'mine' | 'bot')[]; fastest: number; longestContact: number }
+
+/**
+ * Recorre `ms` mirando cada paso. Un gol en propia puerta es del mazo automático solo si es su
+ * golpe el que manda el disco, que no iba hacia allí, a su portería (un disparo mío que roza no).
+ */
+function watch(t: ReturnType<typeof start>, ms: number, until?: () => boolean): Watched {
+  const seen: Watched = { goals: [], fastest: 0, longestContact: 0 }
   let contact = 0
-  let longestContact = 0
-  let fastest = 0
-  let prev = t.views[t.views.length - 1]?.world.mallets.guest
-  for (let i = 0; i < ms / (1000 / 60); i++) {
+  let own = false
+  let prev = t.views.at(-1)?.world
+  for (let i = 0; i < ms / (1000 / 60) && !until?.(); i++) {
     t.clock.run(1000 / 60)
-    const { puck, mallets } = t.last().world
-    const m = mallets.guest
-    contact = Math.hypot(puck.x - m.x, puck.y - m.y) <= SUM_R + 1 ? contact + 1000 / 60 : 0
-    longestContact = Math.max(longestContact, contact)
-    if (prev) fastest = Math.max(fastest, Math.hypot(m.x - prev.x, m.y - prev.y) * 60)
-    prev = m
+    const w = t.last().world
+    const { puck, mallets } = w
+    const dist = (m: { x: number; y: number }) => Math.hypot(puck.x - m.x, puck.y - m.y)
+    contact = dist(mallets.guest) <= SUM_R + 1 ? contact + 1000 / 60 : 0
+    seen.longestContact = Math.max(seen.longestContact, contact)
+    if (prev) {
+      seen.fastest = Math.max(seen.fastest, Math.hypot(mallets.guest.x - prev.mallets.guest.x, mallets.guest.y - prev.mallets.guest.y) * 60)
+      const scored = w.score.host > prev.score.host ? (own ? 'own' : 'mine') : w.score.guest > prev.score.guest ? 'bot' : null
+      if (scored) {
+        seen.goals.push(scored)
+        own = false
+      } else if (Math.hypot(puck.vx - prev.puck.vx, puck.vy - prev.puck.vy) > 60) {
+        const reach = SUM_R + 3 + Math.hypot(puck.vx, puck.vy) / 60
+        if (dist(mallets.host) <= reach) own = false
+        else if (dist(mallets.guest) <= reach) own = puck.vy < 0 && prev.puck.vy >= 0
+      }
+    }
+    prev = w
   }
-  return { longestContact, fastest }
+  return seen
 }
+
+/** Tope exacto, con la holgura de sumar decimales. */
+const TOP = 520 + 1e-6
 
 describe('entrenamiento de air hockey', () => {
   it('un tick: la mesa con los dos mazos y sin esperar a nadie', () => {
@@ -41,54 +61,53 @@ describe('entrenamiento de air hockey', () => {
     expect(t.last().world.score).toEqual({ host: 0, guest: 0 })
   })
 
-  /** Disco suelto en el campo de arriba; se sigue hasta que pasa a mi campo o hay gol. */
-  function trial(x: number, y: number, vx: number, vy: number) {
-    const w = initialWorld()
-    w.puck = { x, y, vx, vy }
-    w.pauseMs = 0
-    const t = start({ x: MALLET_R, y: TABLE_H - MALLET_R }, w)
-    const worst = { longestContact: 0, fastest: 0 }
-    for (let i = 0; i < 100; i++) {
-      const r = watch(t, 100)
-      worst.longestContact = Math.max(worst.longestContact, r.longestContact)
-      worst.fastest = Math.max(worst.fastest, r.fastest)
-      const { puck, score } = t.last().world
-      if (score.host) return { ...worst, end: 'own-goal' as const }
-      if (score.guest || puck.y > TABLE_H * 0.55) return { ...worst, end: 'out' as const }
-    }
-    return { ...worst, end: 'stuck' as const }
-  }
-
-  it('el mazo automático va como mucho a 520 u/s, saca el disco sin pegarse y no se mete goles', () => {
+  it('saca cualquier disco de su campo sin pasar de 520 u/s, sin pegarse y sin metérselo nunca', () => {
     expect(BOT_SPEED).toBe(520)
-    const results: ReturnType<typeof trial>[] = []
+    const bad: string[] = []
+    // Discos sueltos en su campo que no van ya a gol, con mi mazo apartado.
     for (const x of [18, 90, 170, 250, 330, 410, 482])
       for (const y of [18, 60, 126, 250, 380])
-        for (const [vx, vy] of [[0, 0], [300, 0], [-500, 100], [0, 300]]) results.push(trial(x, y, vx!, vy!))
-    const count = (end: string) => results.filter((r) => r.end === end).length
-    expect(count('stuck')).toBe(0)
-    expect(count('own-goal')).toBeLessThanOrEqual(results.length * 0.03)
-    expect(Math.max(...results.map((r) => r.fastest))).toBeLessThanOrEqual(BOT_SPEED + 1)
-    expect(Math.max(...results.map((r) => r.longestContact))).toBeLessThan(700)
+        for (const [vx, vy] of [[0, 0], [300, 0], [-500, 100], [0, 300]]) {
+          const w = initialWorld()
+          w.puck = { x, y, vx: vx!, vy: vy! }
+          w.pauseMs = 0
+          const t = start({ x: MALLET_R, y: TABLE_H - MALLET_R }, w)
+          const done = () => {
+            const v = t.views.at(-1)?.world
+            return !!v && (v.score.host + v.score.guest > 0 || v.puck.y > TABLE_H * 0.55)
+          }
+          const r = watch(t, 10_000, done)
+          const what = !done() ? 'atascado' : r.goals.includes('own') || r.goals.includes('mine') ? 'en propia' : r.fastest > TOP ? 'rápido' : r.longestContact >= 700 ? 'pegado' : null
+          if (what) bad.push(`${what}: (${x}, ${y}) v (${vx}, ${vy})`)
+        }
+    expect(bad).toEqual([])
   })
 
-  it('peloteando contra un mazo que sigue el disco: aguanta, sin pegarse ni goles propios seguidos', () => {
-    const mine = { x: TABLE_W / 2, y: TABLE_H * 0.85 }
-    const t = start(mine)
-    let contact = 0
-    for (let i = 0; i < 1800; i++) {
-      const p = t.last()?.world.puck
-      if (p) {
-        mine.x = p.x
-        // Cuando el disco está en mi campo voy a por él; si no, vuelvo atrás.
-        mine.y = p.y > TABLE_H / 2 ? p.y - 10 : TABLE_H * 0.88
+  it('peloteando contra quien le golpea desde abajo: nunca dos goles seguidos en propia puerta', () => {
+    for (const aim of [-30, -12, 0, 12, 30])
+      for (const home of [0.75, 0.88, 0.96]) {
+        const mine = { x: TABLE_W / 2, y: TABLE_H * home }
+        const t = start(mine)
+        // Mi jugador de mentira: se pone detrás del disco y lo atraviesa hacia arriba.
+        const move = () => {
+          const w = t.views.at(-1)?.world
+          if (!w) return
+          const p = w.puck
+          const m = w.mallets.host
+          const behind = m.y > p.y + 40
+          if (p.y <= TABLE_H / 2) Object.assign(mine, { x: p.x, y: TABLE_H * home })
+          else if (behind && Math.abs(m.x - p.x - aim) < 25) Object.assign(mine, { x: p.x - aim, y: p.y - 60 })
+          else if (behind) Object.assign(mine, { x: p.x + aim, y: p.y + 80 })
+          else Object.assign(mine, { x: p.x + (m.x < p.x ? -80 : 80), y: p.y + 80 })
+          return false
+        }
+        const r = watch(t, 180_000, () => move() ?? false)
+        const where = `apunta ${aim}, espera en ${home}`
+        expect(r.goals.length, where).toBeGreaterThan(0)
+        expect(r.goals.join(' '), where).not.toContain('own own')
+        expect(r.fastest, where).toBeLessThanOrEqual(TOP)
+        expect(r.longestContact, where).toBeLessThan(700)
       }
-      contact = Math.max(contact, watch(t, 100).longestContact)
-    }
-    expect(contact).toBeLessThan(700)
-    const { score, over } = t.last().world
-    expect(over).toBeNull()
-    expect(score.host).toBeLessThanOrEqual(score.guest + 20)
   })
 
   it.each([

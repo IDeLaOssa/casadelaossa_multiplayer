@@ -1,5 +1,6 @@
 import type { GameId, GameInstance, GameModule, PlayerInfo } from '../../core/contracts'
-import { ratingOf, watchUsers } from '../../core/users'
+import type { UserDoc } from '../../core/types'
+import { ratingOf } from '../../core/users'
 import { getGame } from '../../games/registry'
 import { createKeyboardMouseInput } from '../../input/keyboard-mouse'
 import { gameName } from '../catalog'
@@ -7,7 +8,12 @@ import { createMatchMenu } from '../components/match-menu'
 import { h, type Cleanup } from '../dom'
 import { navigate, routeHash } from '../router'
 
-export type PracticeParams = { uid: string; game: string; circuit?: string }
+export type PracticeParams = {
+  /** Mi documento, que la app ya tiene: no hay que escuchar nada para entrar. */
+  me: UserDoc
+  game: string
+  circuit?: string
+}
 
 /**
  * Entrenamiento en solitario: la misma pantalla a pantalla completa de la partida, sin partida, sin
@@ -57,9 +63,8 @@ function chooser(container: HTMLElement, module: GameModule, choices: Choices): 
 
 function play(container: HTMLElement, module: GameModule, params: PracticeParams, options: Record<string, string>): Cleanup {
   let game: GameInstance | null = null
-  let me: PlayerInfo | null = null
+  const me: PlayerInfo = { uid: params.me.uid, name: params.me.name, avatar: params.me.avatar, elo: ratingOf(params.me, module.id).elo }
   const stage = h('div', { class: 'match-stage' })
-  const loading = h('p', { class: 'loading' }, 'Cargando…')
   const restart = h('button', { class: 'btn btn-ghost btn-small btn-leave', type: 'button' }, 'Empezar de nuevo')
   const leave = h('button', { class: 'btn btn-ghost btn-small btn-leave', type: 'button' }, 'Salir del entrenamiento')
   const menu = createMatchMenu({
@@ -67,7 +72,7 @@ function play(container: HTMLElement, module: GameModule, params: PracticeParams
     leave: h('div', { class: 'pr-menu-actions' }, restart, leave),
     label: 'Menú del entrenamiento',
   })
-  container.replaceChildren(h('main', { class: 'screen screen-match is-immersive screen-practice' }, loading, stage, menu.el))
+  container.replaceChildren(h('main', { class: 'screen screen-match is-immersive screen-practice' }, stage, menu.el))
   const input = createKeyboardMouseInput(stage)
   void module.preload?.().catch((err) => console.error('entrenamiento: no se pudo precargar el juego', err))
 
@@ -76,26 +81,19 @@ function play(container: HTMLElement, module: GameModule, params: PracticeParams
   const mount = (): void => {
     game?.destroy()
     stage.replaceChildren()
-    game = module.practice!(stage, { me: me!, input, options, exit })
+    game = module.practice!(stage, { me, input, options, exit })
   }
 
   restart.addEventListener('click', () => {
     // Sin el foco: Espacio es un mando del juego.
     restart.blur()
-    if (me) mount()
+    mount()
   })
   leave.addEventListener('click', exit)
 
-  const unUsers = watchUsers((list) => {
-    const u = list.find((x) => x.uid === params.uid)
-    if (!u || me) return
-    me = { uid: u.uid, name: u.name, avatar: u.avatar, elo: ratingOf(u, module.id).elo }
-    loading.remove()
-    mount()
-  })
+  mount()
 
   return () => {
-    unUsers()
     game?.destroy()
     game = null
     input.destroy()

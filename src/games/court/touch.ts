@@ -1,6 +1,6 @@
 import type { InputAction, InputSource } from '../../core/contracts'
 
-export type PadLabels = { action1: string; dribble: string; steal: string }
+export type PadLabels = { action1: string; dribble: string; /** Sin texto, no hay botón (entrenando no hay a quién robar). */ steal?: string }
 export type PadButton = 'action1' | 'dribble' | 'steal'
 export type TouchPad = InputSource & {
   el: HTMLElement
@@ -121,6 +121,7 @@ export function createTouchPad(labels: PadLabels): TouchPad {
   let aimUntil = Infinity
   for (const { cls, action } of BUTTONS) {
     const label = labels[action]
+    if (label === undefined) continue
     const b = document.createElement('button')
     b.type = 'button'
     b.className = `ct-btn ${cls}`

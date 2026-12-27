@@ -4,7 +4,8 @@
  */
 import type { InputSource } from '../../core/contracts'
 import { defaultClock, startPracticeLoop, type Clock, type PracticeLoop } from '../court/practice'
-import { TICK_HZ } from './config'
+import type { CourtViewport } from '../court/view'
+import { PRACTICE_HEADROOM_PX, TICK_HZ } from './config'
 import type { FsView } from './controller'
 import { createInputReader } from './input'
 import { KEEPER_LEVELS, keeperTarget, stepKeeper } from './keeper'
@@ -32,6 +33,17 @@ function toFeet(w: World): World {
     noTouch: { host: 0, guest: 0 },
     ballHist: [],
     ball: { x: p.x + p.fx * CARRY_DIST, y: p.y + p.fy * CARRY_DIST, vx: 0, vy: 0 },
+  }
+}
+
+/**
+ * Entrenando el balón vuelve a los pies allí donde estés, también pegado a la banda de arriba: en
+ * vertical la cámara deja más sitio bajo el marcador.
+ */
+export function withHeadroom(viewport: CourtViewport): CourtViewport {
+  return (view) => {
+    const v = viewport(view)
+    return view.h > view.w ? { ...v, insets: { ...v.insets, top: v.insets.top + PRACTICE_HEADROOM_PX } } : v
   }
 }
 

@@ -48,6 +48,15 @@ async function http(method, url, body) {
   if (!res.ok) throw new Error(`${method} ${url} → ${res.status} ${await res.text()}`)
 }
 
+const DOCS = `http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents`
+
+/** Lee de un emulador saltándose las reglas. */
+async function read(url) {
+  const res = await fetch(url, { headers: OWNER })
+  if (!res.ok) throw new Error(`GET ${url} → ${res.status} ${await res.text()}`)
+  return res.json()
+}
+
 /** Vacía los tres emuladores y siembra config/allowlist y su espejo en RTDB. */
 async function seed() {
   await http('DELETE', `http://127.0.0.1:8080/emulator/v1/projects/${PROJECT}/databases/(default)/documents`)
@@ -216,6 +225,58 @@ async function move(mover, watcher, from, to, color) {
   await watcher.locator(`[data-square=${to}] .chess-piece.${color}`).waitFor()
 }
 
+/** En cada entrenamiento se actúa y se comprueba que el juego responde. */
+/** Cuánto se mantiene «Tirar» para soltar en verde (SHOT_IDEAL_MS del baloncesto). */
+const SHOT_HOLD_MS = 620
+const advance = {
+  async futsal(page) {
+    if (await page.locator('.ct-btn-steal').count()) throw new Error('hay «Robar» entrenando al fútbol sala')
+    await page.waitForFunction(() => window.__fsView?.world.owner === 'host')
+    const from = await page.evaluate(() => window.__fsView.world.ball)
+    await page.keyboard.down('Space')
+    await page.waitForTimeout(500)
+    await page.keyboard.up('Space')
+    await page.waitForFunction((b) => Math.hypot(window.__fsView.world.ball.x - b.x, window.__fsView.world.ball.y - b.y) > 100, from)
+    // Y vuelve a los pies.
+    await page.waitForFunction(() => window.__fsView.world.owner === 'host', null, { timeout: 10_000 })
+  },
+  async basketball(page) {
+    if (await page.locator('.ct-btn-steal').count()) throw new Error('hay «Robar» entrenando al baloncesto')
+    const scored = () => page.evaluate(() => /Mejor [1-9]/.test(document.querySelector('.bc-clock')?.textContent ?? ''))
+    // El pulso del robot no es exacto: varios tiros con distintos tiempos hasta que entra uno.
+    for (let i = 0; i < 12 && !(await scored()); i++) {
+      await page.waitForFunction(() => window.__bcView?.world.owner === 'host' && !window.__bcView.world.shot)
+      await page.keyboard.down('Space')
+      await page.waitForTimeout(SHOT_HOLD_MS + [0, -40, 40][i % 3])
+      await page.keyboard.up('Space')
+      await page.waitForTimeout(2500)
+    }
+    if (!(await scored())) throw new Error('doce tiros y la racha no se ha movido')
+  },
+  async racing(page) {
+    const from = await page.evaluate(() => window.__rcView?.me.car)
+    await page.keyboard.down('ArrowUp')
+    await page.waitForFunction(() => !['', '0:00.0'].includes(document.querySelector('.rc-time')?.textContent ?? ''), null, { timeout: 15_000 })
+    await page.waitForFunction((c) => Math.hypot(window.__rcView.me.car.x - c.x, window.__rcView.me.car.y - c.y) > 50, from)
+    await page.keyboard.up('ArrowUp')
+  },
+  async airhockey(page) {
+    const board = () => page.locator('.ah-board').innerText()
+    const before = await board()
+    const box = await page.locator('.ah-stage').boundingBox()
+    const at = (x, y) => page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 6 })
+    // Golpea el disco hacia arriba y se aparta a una esquina: alguien acaba marcando.
+    for (let i = 0; i < 8 && (await board()) === before; i++) {
+      await at(0.5, 0.9)
+      await page.waitForTimeout(150)
+      await at(0.5, 0.52)
+      await at(0.08, 0.95)
+      await page.waitForTimeout(3000)
+    }
+    if ((await board()) === before) throw new Error('el marcador no se ha movido: ' + before)
+  },
+}
+
 // ------------------------------------------------------------------ recorrido
 
 async function run(browser) {
@@ -367,6 +428,43 @@ async function run(browser) {
     await shot(pa, 'movil-resultado', { mobile: true })
   })
 
+  await step('iPhone 13: entrenar en los cuatro juegos; el juego avanza y no toca partidas, ELO ni «libre»', async () => {
+    await go(pa, '#/menu')
+    await pa.locator('.screen-menu').waitFor()
+    const uids = [await uidOf(pa), await uidOf(pb)]
+    const snapshot = async () => ({
+      matches: ((await read(`${DOCS}/matches?pageSize=300`)).documents ?? []).map((d) => d.name).sort(),
+      ratings: await Promise.all(uids.map(async (u) => (await read(`${DOCS}/users/${u}`)).fields.ratings)),
+      states: await Promise.all(uids.map((u) => read(`http://127.0.0.1:9000/status/${u}/state.json?ns=${RTDB_NS}`))),
+    })
+    const before = await snapshot()
+    if (before.states.join() !== 'online,online') throw new Error('no empiezan libres: ' + before.states)
+    for (const [name, id] of [['Fútbol sala', 'futsal'], ['Baloncesto', 'basketball'], ['Carreras', 'racing'], ['Air hockey', 'airhockey']]) {
+      await go(pa, '#/juegos')
+      await pa.locator('.screen-games').waitFor()
+      await pa.getByRole('button', { name, exact: true }).click()
+      await pa.locator('.jc-card .jc-name', { hasText: name }).waitFor()
+      // En móvil, «Retar» y «Entrenar» comparten fila.
+      const [play, train] = await Promise.all([pa.locator('.jc-play').boundingBox(), pa.locator('.jc-train').boundingBox()])
+      if (Math.abs(play.y - train.y) > 2 || train.x < play.x + play.width) throw new Error(`${name}: los botones no van en fila`)
+      await pa.getByRole('button', { name: 'Entrenar' }).click()
+      if (id === 'racing') await pa.locator('.pr-circuit').first().click()
+      await pa.locator('.screen-practice .match-stage canvas').first().waitFor()
+      await advance[id](pa)
+      const state = await read(`http://127.0.0.1:9000/status/${uids[0]}/state.json?ns=${RTDB_NS}`)
+      if (state !== 'online') throw new Error(`${name}: entrenando aparece como «${state}»`)
+      await shot(pa, `movil-entrenar-${id}`, { mobile: true })
+      await pa.getByRole('button', { name: 'Menú del entrenamiento' }).click()
+      await pa.getByRole('button', { name: 'Salir del entrenamiento' }).click()
+      await pa.locator('.screen-games').waitFor()
+      if (await pa.locator('.screen-practice').count()) throw new Error(`${name}: sigue el entrenamiento`)
+    }
+    const after = await snapshot()
+    if (JSON.stringify(after) !== JSON.stringify(before)) throw new Error(`entrenar ha cambiado algo:\n${JSON.stringify(before)}\n${JSON.stringify(after)}`)
+  })
+
+  let chessHash = ''
+
   await step('iPhone 13: nuevo reto, aviso y VS sin desbordes', async () => {
     await go(pa, '#/juegos')
     await pa.locator('.screen-games').waitFor()
@@ -377,6 +475,7 @@ async function run(browser) {
     await Promise.all([vsAtThree(pa).then(() => shot(pa, 'movil-vs', { mobile: true, settle: 0 })), vsAtThree(pb)])
     await Promise.all([pa.locator('.chess-board').waitFor(), pb.locator('.chess-board').waitFor()])
     await shot(pa, 'movil-partida', { mobile: true })
+    chessHash = new URL(pa.url()).hash
   })
 
   await step('Recargar A a mitad de la partida no vuelve a enseñar el VS', async () => {
@@ -393,21 +492,40 @@ async function run(browser) {
     if (await pa.locator('.vs-screen').count()) throw new Error('hay un .vs-screen tras recargar')
   })
 
-  await step('iPhone 13: entrenar en los cuatro juegos desde «Jugar» y salir', async () => {
-    for (const [name, id] of [['Fútbol sala', 'futsal'], ['Baloncesto', 'basketball'], ['Carreras', 'racing'], ['Air hockey', 'airhockey']]) {
-      await go(pa, '#/juegos')
-      await pa.locator('.screen-games').waitFor()
-      await pa.getByRole('button', { name, exact: true }).click()
-      // Con la partida de ajedrez a medias también se puede entrenar.
-      await pa.getByRole('button', { name: 'Entrenar' }).click()
-      if (id === 'racing') await pa.locator('.pr-circuit').first().click()
-      await pa.locator('.screen-practice .match-stage canvas').first().waitFor()
-      await shot(pa, `movil-entrenar-${id}`, { mobile: true })
-      await pa.getByRole('button', { name: 'Menú del entrenamiento' }).click()
-      await pa.getByRole('button', { name: 'Salir del entrenamiento' }).click()
-      await pa.locator('.screen-games').waitFor()
-      if (await pa.locator('.screen-practice').count()) throw new Error(`${name}: sigue el entrenamiento`)
-    }
+  await step('A, con la partida a medias, puede entrenar; se rinde y vuelven a estar libres', async () => {
+    await go(pa, '#/juegos/futsal')
+    await pa.locator('.jc-card .jc-name', { hasText: 'Fútbol sala' }).waitFor()
+    if (!(await pa.getByRole('button', { name: 'Entrenar' }).isEnabled())) throw new Error('«Entrenar» desactivado con partida a medias')
+    await go(pa, chessHash)
+    await pa.getByRole('button', { name: 'Rendirse' }).click()
+    await pa.getByRole('button', { name: 'Sí, rendirme' }).click()
+    await Promise.all([pa.locator('.screen-result').waitFor(), pb.locator('.screen-result').waitFor()])
+  })
+
+  await step('iPhone 13: A reta a B mientras B entrena; el aviso se ve encima, B acepta y los dos juegan', async () => {
+    await go(pb, '#/entrenar/futsal')
+    await pb.locator('.screen-practice .match-stage canvas').waitFor()
+    await go(pa, '#/juegos')
+    await pa.locator('.screen-games').waitFor()
+    await challengeFromGames(pa, 'bea')
+    const accept = pb.locator('.toast-accept')
+    await accept.waitFor()
+    await shot(pb, 'movil-entrenar-aviso', { mobile: true })
+    // Encima del campo y de los mandos: en el centro del botón está el propio botón.
+    const onTop = await accept.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+    })
+    if (!onTop) throw new Error('el aviso del reto queda tapado por el entrenamiento')
+    await accept.click()
+    await Promise.all([vsAtThree(pa), vsAtThree(pb)])
+    await Promise.all([pa.locator('.chess-board').waitFor(), pb.locator('.chess-board').waitFor()])
+    const left = await pb.evaluate(() => ({
+      boards: document.querySelectorAll('.chess-board').length,
+      practice: document.querySelectorAll('.screen-practice, .match-stage canvas, [aria-label="Menú del entrenamiento"]').length,
+    }))
+    if (left.boards !== 1 || left.practice !== 0) throw new Error('restos del entrenamiento: ' + JSON.stringify(left))
+    await shot(pb, 'movil-entrenar-partida', { mobile: true })
   })
 
   await mA.close()

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { FsView } from '../../../src/games/futsal/controller'
+import { courtCamera, courtViewport, fieldToScreen } from '../../../src/games/court/camera'
 import { FIELD_H, FIELD_W, PLAYER_R } from '../../../src/games/futsal/config'
 import { initialWorld } from '../../../src/games/futsal/physics'
-import { startFutsalPractice } from '../../../src/games/futsal/practice'
+import { startFutsalPractice, withHeadroom } from '../../../src/games/futsal/practice'
+import { AVATAR_H } from '../../../src/games/futsal/render'
 import { fakeClock, fakeInput } from '../court/fake-clock'
 
 function start(world?: ReturnType<typeof initialWorld>) {
@@ -70,5 +72,32 @@ describe('entrenamiento de fútbol sala', () => {
     const t = start()
     t.ctl.stop()
     expect(t.clock.listeners()).toBe(0)
+  })
+})
+
+describe('entrenamiento en vertical: el marcador no tapa a mi jugador', () => {
+  const SCORE_BOTTOM = 48
+  /** El pelo sobresale un poco de la altura del avatar. */
+  const TOP = AVATAR_H * 1.1
+  const base = (view: { w: number; h: number }) => courtViewport({ view, touch: true, scoreBottom: SCORE_BOTTOM, controlsTop: view.h - 160 })
+
+  it.each([
+    [320, 568],
+    [390, 664],
+    [430, 850],
+  ])('%i×%i: pegado a la banda de arriba, la cabeza queda por debajo del marcador', (w, h) => {
+    const view = { w, h }
+    const { insets, minSpan } = withHeadroom(base)(view)
+    // En pantalla el campo va tumbado (1000 × 600).
+    for (const x of [40, 300, 700, 960]) {
+      const me = { x, y: PLAYER_R }
+      const cam = courtCamera({ view, field: { w: FIELD_H, h: FIELD_W }, focus: me, keep: me, prev: null, dtMs: 16, insets, minSpan })
+      expect(fieldToScreen(cam, view, { x, y: me.y - TOP }).y).toBeGreaterThanOrEqual(SCORE_BOTTOM + 4)
+    }
+  })
+
+  it('en horizontal no cambia nada', () => {
+    const view = { w: 664, h: 340 }
+    expect(withHeadroom(base)(view)).toEqual(base(view))
   })
 })

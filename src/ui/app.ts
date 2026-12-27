@@ -120,6 +120,8 @@ export function startApp(root: HTMLElement): void {
   // ---- sesión ----
   let bootSeq = 0
   let session: Ready | null = null
+  /** Mi documento, al día (lo usa el entrenamiento). */
+  let myUser: UserDoc | null = null
   /** Avatar propio, al día: punto de partida del editor. */
   let myAvatar: Avatar | null = null
   let stopPresence: (() => void) | null = null
@@ -135,6 +137,7 @@ export function startApp(root: HTMLElement): void {
     bootSeq++
     session = null
     myAvatar = null
+    myUser = null
     offRoute?.()
     offRoute = null
     stopPresence?.()
@@ -208,7 +211,8 @@ export function startApp(root: HTMLElement): void {
         show((c) => games.render(c, { uid: s.uid, game: r.params.game, onGame: (g) => (emittedGame = g) }), 'juegos')
         return
       case 'entrenar':
-        show((c) => practice.render(c, { uid: s.uid, game: r.params.game, circuit: r.params.circuit }))
+        // El avatar puede ir por delante del documento (recién guardado).
+        show((c) => practice.render(c, { me: { ...myUser!, avatar: myAvatar }, game: r.params.game, circuit: r.params.circuit }))
         return
       case 'menu':
         show((c) => menu.render(c, { uid: s.uid }))
@@ -249,6 +253,7 @@ export function startApp(root: HTMLElement): void {
       const user = await ensureUserDoc({ uid: s.uid, displayName: s.name, photoURL: s.photoURL })
       if (stale()) return
       setUser(user)
+      myUser = user
       myAvatar = user.avatar
 
       if (!user.avatar) {
@@ -288,6 +293,7 @@ export function startApp(root: HTMLElement): void {
         const me = list.find((u) => u.uid === s.uid)
         if (!me || stale()) return
         setUser(me)
+        myUser = me
         myAvatar = me.avatar
       })
       toasts = mountChallengeToasts(root, s.uid)

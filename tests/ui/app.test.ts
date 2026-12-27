@@ -182,7 +182,9 @@ describe('startApp', () => {
     await flush()
     await flush()
     navigate('#/entrenar/futsal', { replace: true })
-    expect(root.querySelector('.screen-practice .match-stage')).not.toBeNull()
+    // Montado al momento, con el usuario que la app ya tiene (la escucha de usuarios no contesta nunca).
+    expect(root.querySelector('.screen-practice .match-stage .fs-root')).not.toBeNull()
+    expect(root.querySelector('.screen-practice .fs-me')!.textContent).toBe('Ana')
     expect(root.querySelector<HTMLElement>('.toasts')!.hidden).toBe(false)
     navigate('#/entrenar/chess', { replace: true })
     expect(window.location.hash).toBe('#/juegos')
