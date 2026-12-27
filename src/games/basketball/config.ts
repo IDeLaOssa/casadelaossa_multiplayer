@@ -50,6 +50,53 @@ export const CARRY_TURN_RATE = 4 * Math.PI
 export const BOUNCE_AMP = 18
 export const BOUNCE_HZ = 3
 
+// Tiro en suspensión por tiempo (ms de simulación).
+/** El medidor se llena una vez en este tiempo; sin soltar, el tiro sale solo. */
+export const SHOT_FULL_MS = 950
+export const SHOT_IDEAL_MS = 620
+/** Semiventana verde (ms) según la distancia al aro: < 250 u, < THREE_R, hasta 480 u, más lejos. */
+export const GREEN_NEAR_MS = 70
+export const GREEN_MID_MS = 50
+export const GREEN_THREE_MS = 38
+export const GREEN_DEEP_MS = 26
+export const GREEN_NEAR_DIST = 250
+export const GREEN_DEEP_DIST = 480
+/** Cuánto encoge la ventana la defensa (× defensa) y tirar en movimiento. */
+export const GREEN_DEFENSE_CUT = 0.6
+export const GREEN_MOVING_MUL = 0.8
+export const SHOT_MOVE_SPEED = 60 // u/s al pulsar: se tira en movimiento
+/** Fuera del verde por como mucho tanto: «un poco» pronto o tarde. */
+export const NEAR_MISS_MS = 70
+export const NEAR_MISS_P = 0.45
+export const NEAR_MISS_DEFENSE_CUT = 0.7
+export const BAD_MISS_P = 0.08
+/** Defensa 1 con el rival a ≤ DEF_FULL_DIST, 0 a ≥ DEF_NONE_DIST, solo a ±DEF_CONE de la línea al aro. */
+export const DEF_FULL_DIST = 50
+export const DEF_NONE_DIST = 110
+export const DEF_CONE = Math.PI / 3
+
+// Bandeja y mate.
+export const LAYUP_DIST = 130
+export const LAYUP_SPEED = 120 // u/s hacia el aro
+export const LAYUP_T = 380
+export const LAYUP_CONTESTED_P = 0.55
+export const DUNK_DIST = 70
+export const DUNK_CLEAR = 60 // sin rival más cerca que esto
+export const DUNK_T = 300
+
+// Finta: soltar antes de FAKE_MS.
+export const FAKE_MS = 120
+export const FAKE_STATE_MS = 220
+export const FAKE_CD_MS = 900
+
+/** Sensación de cada suceso (solo dibujo, ver court/juice.ts). */
+export const JUICE = {
+  basket: { shake: { px: 6, ms: 200 }, vibrateMs: 30, particles: 20 },
+  dunk: { shake: { px: 10, ms: 260 }, freezeMs: 45, vibrateMs: 30, particles: 24 },
+  block: { freezeMs: 50 },
+  steal: { freezeMs: 50 },
+}
+
 export const TICK_HZ = 60
 export const SUBSTEPS = 4
 

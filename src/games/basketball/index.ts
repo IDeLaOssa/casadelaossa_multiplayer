@@ -67,8 +67,8 @@ export function mountBasketball(container: HTMLElement, session: MatchSession): 
   // escritorio y el táctil en el móvil (CSS).
   const help = el('p', 'bc-help')
   help.append(
-    el('span', 'bc-help-keys', 'Mover: WASD o flechas · Tirar: Espacio (mantén y suelta en el verde) · Crossover: Shift · Robar/Tapón: Q'),
-    el('span', 'bc-help-touch', 'Arrastra a la izquierda para moverte · Mantén Tirar y suelta en el verde'),
+    el('span', 'bc-help-keys', 'Mover: WASD o flechas · Tirar: Espacio (mantén y suelta en el verde; toque: finta) · Crossover: Shift · Robar/Tapón: Q'),
+    el('span', 'bc-help-touch', 'Arrastra a la izquierda para moverte · Mantén Tirar y suelta en el verde (toque: finta)'),
   )
   const pad = createTouchPad({ action1: 'Tirar', dribble: 'Crossover', steal: 'Robar' })
   root.append(courtBox, score, help, pad.el)

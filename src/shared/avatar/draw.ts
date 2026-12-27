@@ -47,9 +47,10 @@ const FOCUS = 'M45 40.2C48 41.6 52 41.6 55 40.2'
 /**
  * Postura opcional (para animar): cuánto se levanta cada pie (u de la caja de 100, la pierna
  * se acorta como una rodilla que se dobla vista de frente), cuánto se abre hacia fuera y el
- * balanceo de brazos (-1..1: positivo sube la mano derecha y baja la izquierda).
+ * balanceo de brazos (-1..1: positivo sube la mano derecha y baja la izquierda). `raise`: los dos
+ * brazos arriba, con las manos sobre la cabeza.
  */
-export type AvatarPose = { lift?: [number, number]; spread?: [number, number]; arms?: number }
+export type AvatarPose = { lift?: [number, number]; spread?: [number, number]; arms?: number; raise?: boolean }
 
 /**
  * Pinta el avatar dentro de la caja cuadrada (x, y, size, size) del contexto.
@@ -121,9 +122,14 @@ export function drawAvatar(
     p.ball(hx, hy, 4, skin)
     ctx.restore()
   }
-  if (stance === 1) arm('M32 54C16 57 15 65 33 67.5', 35, 67.5, 0)
+  if (pose?.raise) {
+    arm('M31 54C16 48 15 22 36 7', 37, 6, 0)
+    arm('M69 54C84 48 85 22 64 7', 63, 6, 0)
+  } else if (stance === 1) arm('M32 54C16 57 15 65 33 67.5', 35, 67.5, 0)
   else arm('M31 55C27 60 26 63 27.5 68', 27.5, 68.5, -arms * 4)
-  if (stance === 2) {
+  if (pose?.raise) {
+    // ya dibujados
+  } else if (stance === 2) {
     p.tube('M80.5 40L78 33M83.5 40L86 33', skin, 3)
     arm('M69 56C79 61 83 56 82 45', 82, 43, 0)
     p.line('M80 43.5H84.5', INK, IN)

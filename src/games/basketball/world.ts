@@ -35,6 +35,8 @@ export function newPlayer(x: number, y: number): Player {
     dribbleCd: 0,
     stealCd: 0,
     meterMs: 0,
+    fakeCd: 0,
+    moving: false,
   }
 }
 

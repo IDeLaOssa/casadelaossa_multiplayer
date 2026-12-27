@@ -16,6 +16,11 @@ describe('parseMsg: ida y vuelta', () => {
     ['st con balón llevado, edad y regla de sacar', st({ b: ball, hold: true, age: 30, lt: 'host', mc: 'host' })],
     ['st con balón suelto sin último toque', st({ b: ball, hold: false, lt: null, mc: null })],
     ['st con tiro en el aire', st({ b: ball, hold: true, lt: 'host', mc: null, shot })],
+    ['st con finta', st({ pl: { ...pl, state: 'fake', stateMs: 200 } })],
+    ['tiro con kind, timing y contest', st({ b: ball, hold: true, shot: { ...shot, kind: 'jump', timing: 'green', contest: 0.5 } })],
+    ['bandeja', st({ b: ball, hold: true, shot: { ...shot, points: 2, T: 380, kind: 'layup' } })],
+    ['mate', st({ b: ball, hold: true, shot: { ...shot, points: 2, T: 300, kind: 'dunk', contest: 0 } })],
+    ['tiro muy tarde', st({ b: ball, hold: true, shot: { ...shot, timing: 'veryLate', contest: 1 } })],
     ['st con tiro de 2 que falla', st({ b: ball, hold: true, shot: { ...shot, points: 2, make: false, T: 300 } })],
     ['st del anfitrión', st({ b: ball, ...host })],
     ['st del anfitrión al final', st({ ...host, over: 'guest', golden: true, clock: 0 })],
@@ -49,6 +54,12 @@ describe('parseMsg: rechazos', () => {
     ['estado desconocido', st({ pl: { ...pl, state: 'flying' } })],
     ['medidor negativo', st({ pl: { ...pl, meterMs: -1 } })],
     ['medidor desmedido', st({ pl: { ...pl, meterMs: 1e9 } })],
+    ['medidor por encima de 950 ms', st({ pl: { ...pl, meterMs: 951 } })],
+    ['kind desconocido', st({ b: ball, shot: { ...shot, kind: 'hook' } })],
+    ['timing desconocido', st({ b: ball, shot: { ...shot, timing: 'perfect' } })],
+    ['contest negativo', st({ b: ball, shot: { ...shot, contest: -0.1 } })],
+    ['contest mayor que 1', st({ b: ball, shot: { ...shot, contest: 1.1 } })],
+    ['contest NaN', st({ b: ball, shot: { ...shot, contest: NaN } })],
     ['temporizador negativo', st({ pl: { ...pl, stealCd: -1 } })],
     ['own desconocido', st({ own: 'nadie' })],
     ['hseq negativo', st({ hseq: -1 })],
@@ -92,10 +103,10 @@ describe('parseMsg: rechazos', () => {
 })
 
 describe('stWire', () => {
-  it('redondea, manda el medidor dentro de una vuelta y los opcionales solo si van', () => {
+  it('redondea, acota el medidor y los opcionales solo si van', () => {
     const s: Omit<StMsg, 't'> = {
       seq: 1,
-      pl: { ...pl, x: 300.123, y: 349.987, state: 'shooting', meterMs: 2400 + 480.4 },
+      pl: { ...pl, x: 300.123, y: 349.987, state: 'shooting', meterMs: 480.4 },
       hseq: 0,
       own: 'host',
       ko: 0,
@@ -115,6 +126,16 @@ describe('stWire', () => {
     expect('age' in bare).toBe(false)
     expect('b' in bare).toBe(false)
     expect('shot' in bare).toBe(false)
+  })
+
+  it('manda kind, timing y contest del tiro; el medidor no pasa de 950', () => {
+    const w = stWire({
+      seq: 1, pl: { ...pl, state: 'shooting', meterMs: 966 }, hseq: 0, own: 'host', ko: 0, b: ball,
+      shot: { n: 7, by: 'host', points: 3, make: true, from: { x: 420, y: 350 }, t: 0, T: 980, seed: 9, kind: 'jump', timing: 'early', contest: 0.12345 },
+    }) as Record<string, any>
+    expect(w.pl.meterMs).toBe(950)
+    expect(w.shot).toMatchObject({ kind: 'jump', timing: 'early', contest: 0.123 })
+    expect(parseMsg(w)).not.toBeNull()
   })
 
   it('la parte del anfitrión va solo si está completa', () => {
