@@ -1,201 +1,48 @@
 import type { Avatar } from '../../core/types'
 import { AVATAR_OPTIONS } from './model'
+import { drawHairBack, drawHairFront } from './hair'
+import { IN, INK, headPath, luminance, path, pen, shade } from './pen'
 
 /*
  * Dibujo por capas del avatar: personaje deportivo de frente, proporciones
- * "chibi" (cabeza grande) para que se lea bien de 48 a 160 px.
+ * "chibi" (cabeza grande) para que se lea bien de 40 a 260 px.
  * Todo se diseña en una caja de 100 × 100 unidades y se escala.
  *
  * Capas, de atrás a delante: sombra, pelo trasero, piernas, zapatillas,
- * pantalón, brazos, camiseta con dorsal, cuello, cabeza y cara, pelo delantero.
+ * pantalón, brazos, camiseta con dorsal, cabeza y cara, pelo delantero.
  */
 
-const INK = '#1c2129'
-const LINE = 1.7
-
-type Shoe = { base: string; accent: string; sole: string; high: boolean; studs: boolean }
+type Shoe = { base: string; accent: string; sole: string; high: boolean }
 
 const SHOES: readonly Shoe[] = [
-  { base: '#f6f4ee', accent: '#e63946', sole: '#d9d4c7', high: false, studs: false }, // clásicas
-  { base: '#24272e', accent: '#c6f03c', sole: '#c6f03c', high: false, studs: true }, // tacos
-  { base: '#e63946', accent: '#f6f4ee', sole: '#f6f4ee', high: true, studs: false }, // botas altas
-  { base: '#2f6fdb', accent: '#f28c28', sole: '#f6f4ee', high: false, studs: false }, // running
+  { base: '#ffffff', accent: '#e63946', sole: '#dfe3ea', high: false }, // clásicas
+  { base: '#2b303b', accent: '#c6f03c', sole: '#c6f03c', high: false }, // tacos
+  { base: '#e63946', accent: '#ffffff', sole: '#ffffff', high: true }, // botas altas
+  { base: '#2f6fdb', accent: '#ffb02e', sole: '#ffffff', high: false }, // running
 ]
 
-function shade(hex: string, amount: number): string {
-  const n = parseInt(hex.slice(1), 16)
-  const ch = (v: number): number => Math.max(0, Math.min(255, Math.round(amount < 0 ? v * (1 + amount) : v + (255 - v) * amount)))
-  const r = ch((n >> 16) & 255)
-  const g = ch((n >> 8) & 255)
-  const b = ch(n & 255)
-  return '#' + ((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')
-}
+const SHIRT = 'M39 45C44 43.5 56 43.5 61 45C68 46.5 72.5 50 75 56.5L67.5 60.5L66 58L66 69C60 70.5 40 70.5 34 69L34 58L32.5 60.5L25 56.5C27.5 50 32 46.5 39 45Z'
+const SHORTS = 'M35 66H65L68.5 80.5C63 82 57 82 52.5 80.5L50 75L47.5 80.5C43 82 37 82 31.5 80.5Z'
+const SHOE = 'M-5.5 85H3.5C4.5 87.5 12.5 87 12.5 92.5H-6Z'
+const SHOE_HIGH = 'M-5.5 81.5H4V86.5C6 87.5 12.5 87.5 12.5 92.5H-6Z'
+const SOLE = 'M-6.5 91.5H13V93C13 94.5 12 95.2 10.5 95.2H-4.5C-6 95.2 -6.5 94.5 -6.5 93Z'
 
-function luminance(hex: string): number {
-  const n = parseInt(hex.slice(1), 16)
-  const lin = (v: number): number => {
-    const c = v / 255
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
-  }
-  return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255)
-}
+/** Dígitos de camiseta: trazos en una celda de 5 × 9, iguales en todos los dispositivos. */
+const DIGITS = [
+  'M0 0H5V9H0Z', 'M0 1H2.5V9M0 9H5', 'M0 0H5V4.5H0V9H5', 'M0 0H5V9H0M1 4.5H5', 'M0 0V5H5M5 0V9',
+  'M5 0H0V4.2H5V9H0', 'M5 0H0V9H5V4.5H0', 'M0 0H5L2 9', 'M0 0H5V9H0ZM0 4.5H5', 'M5 4.5H0V0H5V9H0',
+]
 
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  const rr = Math.min(r, w / 2, h / 2)
-  ctx.beginPath()
-  ctx.moveTo(x + rr, y)
-  ctx.arcTo(x + w, y, x + w, y + h, rr)
-  ctx.arcTo(x + w, y + h, x, y + h, rr)
-  ctx.arcTo(x, y + h, x, y, rr)
-  ctx.arcTo(x, y, x + w, y, rr)
-  ctx.closePath()
-}
-
-function fillStroke(ctx: CanvasRenderingContext2D, fill: string): void {
-  ctx.fillStyle = fill
-  ctx.fill()
-  ctx.stroke()
-}
-
-const HEAD = { x: 50, y: 25, r: 16.5 }
-
-function hairBack(ctx: CanvasRenderingContext2D, style: number, color: string): void {
-  if (style === 4) {
-    // melena: cae por detrás hasta los hombros
-    ctx.beginPath()
-    ctx.moveTo(32, 24)
-    ctx.quadraticCurveTo(30, 44, 35, 49)
-    ctx.lineTo(65, 49)
-    ctx.quadraticCurveTo(70, 44, 68, 24)
-    ctx.closePath()
-    fillStroke(ctx, color)
-  } else if (style === 5) {
-    // coleta: asoma por un lado de la cabeza
-    ctx.beginPath()
-    ctx.ellipse(70, 19, 6.5, 8.5, 0.5, 0, Math.PI * 2)
-    fillStroke(ctx, color)
-    ctx.beginPath()
-    ctx.ellipse(66, 13, 2.6, 2.6, 0, 0, Math.PI * 2)
-    fillStroke(ctx, shade(color, 0.35))
-  }
-}
-
-function hairFront(ctx: CanvasRenderingContext2D, style: number, color: string): void {
-  const { x, y, r } = HEAD
-  ctx.fillStyle = color
-  switch (style) {
-    case 0: {
-      // rapado: sombra de pelo muy corto, sin contorno
-      ctx.beginPath()
-      ctx.arc(x, y, r - 0.6, Math.PI * 1.06, Math.PI * 1.94)
-      ctx.quadraticCurveTo(x + 6, y - r * 0.5, x, y - r * 0.52)
-      ctx.quadraticCurveTo(x - 6, y - r * 0.5, x - (r - 0.6) * Math.cos(Math.PI * 0.06), y - (r - 0.6) * Math.sin(Math.PI * 0.06))
-      ctx.closePath()
-      ctx.globalAlpha = 0.7
-      ctx.fill()
-      ctx.globalAlpha = 1
-      break
-    }
-    case 1: {
-      // corto con flequillo de mechones
-      ctx.beginPath()
-      ctx.arc(x, y, r + 0.6, Math.PI * 1.0, Math.PI * 2.0)
-      ctx.lineTo(x + r - 0.5, y - 1)
-      const fringe = [
-        [x + 11, y - 7], [x + 7, y - 4], [x + 3, y - 8.5], [x - 1, y - 4.5],
-        [x - 5, y - 9], [x - 9, y - 5], [x - 12, y - 8], [x - r + 0.5, y - 1],
-      ]
-      for (const [px, py] of fringe) ctx.lineTo(px, py)
-      ctx.closePath()
-      fillStroke(ctx, color)
-      break
-    }
-    case 2: {
-      // cresta de pinchos
-      ctx.beginPath()
-      ctx.moveTo(x - r - 0.5, y - 1)
-      const spikes = [
-        [x - 14, y - 15], [x - 10, y - 13],
-        [x - 7, y - 24], [x - 2, y - 16],
-        [x + 1, y - 26], [x + 5, y - 16],
-        [x + 9, y - 23], [x + 11, y - 13],
-        [x + 15, y - 15], [x + r + 0.5, y - 1],
-      ]
-      for (const [px, py] of spikes) ctx.lineTo(px, py)
-      ctx.quadraticCurveTo(x, y - 9, x - r - 0.5, y - 1)
-      ctx.closePath()
-      fillStroke(ctx, color)
-      break
-    }
-    case 3: {
-      // rizos: bolitas alrededor de la parte de arriba
-      const blobs: Array<[number, number, number]> = [
-        [x - 14, y - 1, 5], [x - 13, y - 8, 5.5], [x - 8, y - 14, 6], [x, y - 16.5, 6.3],
-        [x + 8, y - 14, 6], [x + 13, y - 8, 5.5], [x + 14, y - 1, 5],
-      ]
-      for (const [bx, by, br] of blobs) {
-        ctx.beginPath()
-        ctx.arc(bx, by, br, 0, Math.PI * 2)
-        fillStroke(ctx, color)
-      }
-      // relleno interior sin contorno para tapar las costuras
-      ctx.beginPath()
-      ctx.ellipse(x, y - 9, 12, 6.5, 0, 0, Math.PI * 2)
-      ctx.fill()
-      break
-    }
-    case 4: {
-      // melena: raya al lado y mechones que enmarcan la cara
-      ctx.beginPath()
-      ctx.arc(x, y, r + 1, Math.PI * 1.0, Math.PI * 2.0)
-      ctx.lineTo(x + r + 1, y + 10)
-      ctx.quadraticCurveTo(x + r - 3, y + 2, x + 7, y - 6)
-      ctx.quadraticCurveTo(x - 2, y - 2, x - 10, y - 5)
-      ctx.quadraticCurveTo(x - r + 2, y + 2, x - r - 1, y + 10)
-      ctx.closePath()
-      fillStroke(ctx, color)
-      break
-    }
-    default: {
-      // coleta: pelo recogido hacia atrás
-      ctx.beginPath()
-      ctx.arc(x, y, r + 0.6, Math.PI * 1.0, Math.PI * 2.0)
-      ctx.lineTo(x + r - 1, y - 3)
-      ctx.quadraticCurveTo(x, y - 11, x - r + 1, y - 3)
-      ctx.closePath()
-      fillStroke(ctx, color)
-      break
-    }
-  }
-}
-
-function drawShoe(ctx: CanvasRenderingContext2D, cx: number, shoe: Shoe, flip: number): void {
-  const top = shoe.high ? 82 : 86
-  // cuerpo: la puntera apunta hacia fuera
-  ctx.beginPath()
-  ctx.moveTo(cx - 5 * flip, top)
-  ctx.lineTo(cx + 4 * flip, top)
-  ctx.quadraticCurveTo(cx + 10 * flip, 88, cx + 10 * flip, 92)
-  ctx.lineTo(cx - 6 * flip, 92)
-  ctx.closePath()
-  fillStroke(ctx, shoe.base)
-  // franja
-  ctx.beginPath()
-  ctx.moveTo(cx - 3 * flip, top + 2.2)
-  ctx.lineTo(cx + 4 * flip, top + 4.5)
-  ctx.lineWidth = 1.6
-  ctx.strokeStyle = shoe.accent
-  ctx.stroke()
-  ctx.strokeStyle = INK
-  ctx.lineWidth = LINE
-  // suela
-  roundRect(ctx, Math.min(cx - 6.5 * flip, cx + 10.5 * flip), 91.2, 17, 3, 1.4)
-  fillStroke(ctx, shoe.sole)
-  if (shoe.studs) {
-    ctx.fillStyle = INK
-    for (const dx of [-3, 2, 7]) ctx.fillRect(cx + dx * flip - 0.9, 94, 1.8, 1.6)
-  }
-}
+/** Cejas y boca de cada gesto: riendo, sonrisa de lado, concentración y guiño. */
+const BROWS = [
+  'M38.5 25.2C40.5 23.8 43 23.8 45 24.8M55 24.8C57 23.8 59.5 23.8 61.5 25.2',
+  'M38.5 25.2C40.5 23.8 43 23.8 45 24.8M55 23.8C57 22 59.5 22 61.5 23.8',
+  'M38.5 23.8L45 26M55 26L61.5 23.8',
+  'M38.5 24.2C40.5 22.8 43 22.8 45 24M55 25.8C57 25 59.5 25 61.5 26',
+]
+const GRIN = 'M43.8 37.8C47.5 39 52.5 39 56.2 37.8C56 42.5 53.5 44.6 50 44.6C46.5 44.6 44 42.5 43.8 37.8Z'
+const SMIRK = 'M44.5 39C48 42.2 53 41.8 56.5 37.8'
+const FOCUS = 'M45 40.2C48 41.6 52 41.6 55 40.2'
 
 /**
  * Postura opcional (para animar): cuánto se levanta cada pie (u de la caja de 100, la pierna
@@ -206,7 +53,9 @@ export type AvatarPose = { lift?: [number, number]; spread?: [number, number]; a
 
 /**
  * Pinta el avatar dentro de la caja cuadrada (x, y, size, size) del contexto.
- * No toca el estado del contexto fuera de la llamada (save/restore).
+ * Sin `pose` posa para el cromo (brazos relajados, en jarra o con la V, según el dorsal);
+ * con ella, aunque esté vacía, los brazos cuelgan. No toca el estado del contexto fuera
+ * de la llamada (save/restore).
  */
 export function drawAvatar(
   ctx: CanvasRenderingContext2D,
@@ -214,160 +63,128 @@ export function drawAvatar(
   x: number,
   y: number,
   size: number,
-  pose: AvatarPose = {},
+  pose?: AvatarPose,
 ): void {
-  const lift = pose.lift ?? [0, 0]
-  const spread = pose.spread ?? [0, 0]
-  const arms = pose.arms ?? 0
+  const lift = pose?.lift ?? [0, 0]
+  const spread = pose?.spread ?? [0, 0]
+  const arms = pose?.arms ?? 0
   const skin = AVATAR_OPTIONS.skins[avatar.skin] ?? AVATAR_OPTIONS.skins[0]
-  const skinShade = shade(skin, -0.14)
-  const shoe = SHOES[avatar.shoes] ?? SHOES[0]
-  const shirt = avatar.shirt
-  const shorts = avatar.shorts
+  const darkSkin = luminance(skin) < 0.45
+  const { shirt, shorts, hairColor } = avatar
+  const number = Math.max(0, Math.min(99, Math.trunc(avatar.number)))
+  // El gesto y la pose salen del dorsal: no hay que guardar nada más.
+  const mood = ((number % 10) + Math.floor(number / 10)) % 4
+  const stance = pose ? 0 : number % 3
+  const p = pen(ctx)
 
   ctx.save()
   ctx.translate(x, y)
   ctx.scale(size / 100, size / 100)
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
-  ctx.lineWidth = LINE
-  ctx.strokeStyle = INK
 
-  // sombra en el suelo
-  ctx.beginPath()
-  ctx.ellipse(50, 95, 27, 3.6, 0, 0, Math.PI * 2)
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.22)'
-  ctx.fill()
+  p.dot(50, 95, 27, 3.4, 'rgba(19,32,63,.24)')
+  drawHairBack(p, avatar)
 
-  hairBack(ctx, avatar.hair, avatar.hairColor)
-
-  // piernas y zapatillas (con la postura: el pie levantado sube y la pierna se acorta)
-  ;[38.5, 53.5].forEach((lx, i) => {
-    roundRect(ctx, lx + spread[i], 70, 8, 18 - lift[i], 2)
-    fillStroke(ctx, skin)
-  })
-  ;[42.5, 57.5].forEach((cx, i) => {
+  // piernas, calcetines y zapatillas (el pie levantado sube y la pierna se acorta)
+  const shoe = SHOES[avatar.shoes] ?? SHOES[0]
+  ;[43, 57].forEach((cx, i) => {
+    const kx = cx + spread[i]
+    p.tube(`M${kx} 77V${86 - lift[i]}`, skin, 5.4)
     ctx.save()
-    ctx.translate(spread[i], -lift[i])
-    drawShoe(ctx, cx, shoe, i === 0 ? -1 : 1)
+    ctx.translate(kx, -lift[i])
+    ctx.scale(i === 0 ? -1 : 1, 1)
+    if (!shoe.high) {
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(-2.7, 81.5, 5.4, 6)
+      p.line('M-2.7 83.3H2.7', shirt, 1.3)
+    }
+    p.shape(shoe.high ? SHOE_HIGH : SHOE, shoe.base)
+    p.line(shoe.high ? 'M-1 84.5H4.5M-.5 87H6' : 'M0 87.5L5.5 90.2M3 86.8L8.5 89.6', shoe.accent, 1.5)
+    p.shape(SOLE, shoe.sole, 1.7)
     ctx.restore()
   })
 
-  // pantalón: cintura y dos perneras con una muesca en el centro
-  ctx.beginPath()
-  ctx.moveTo(34, 63)
-  ctx.lineTo(66, 63)
-  ctx.lineTo(68, 78)
-  ctx.lineTo(52.5, 78)
-  ctx.lineTo(50, 72)
-  ctx.lineTo(47.5, 78)
-  ctx.lineTo(32, 78)
-  ctx.closePath()
-  fillStroke(ctx, shorts)
-  ctx.beginPath()
-  ctx.moveTo(34.5, 66)
-  ctx.lineTo(33.3, 76)
-  ctx.moveTo(65.5, 66)
-  ctx.lineTo(66.7, 76)
-  ctx.strokeStyle = luminance(shorts) > 0.5 ? shade(shorts, -0.35) : shade(shorts, 0.45)
-  ctx.lineWidth = 1.4
-  ctx.stroke()
-  ctx.strokeStyle = INK
-  ctx.lineWidth = LINE
+  // pantalón con franja lateral
+  p.shape(SHORTS, shorts)
+  p.inside(SHORTS, () => {
+    const stripe = luminance(shorts) <= 0.55 ? '#ffffff' : luminance(shirt) > 0.8 ? shade(shirt, -0.3) : shirt
+    p.line('M34.5 66L32.5 82M65.5 66L67.5 82', stripe, 2.6)
+  })
+  p.shadow(SHORTS, 3.2, -4)
 
   // brazos (detrás de la camiseta) y manos
-  for (const [ax, dir] of [[29, -1], [71, 1]] as const) {
-    const swing = arms * dir * 4 // la mano que va adelante sube (vista de frente parece más corta)
-    ctx.beginPath()
-    ctx.moveTo(ax - 3, 46)
-    ctx.lineTo(ax + 3, 46)
-    ctx.lineTo(ax + 3 + dir * 2.5, 64 - swing)
-    ctx.lineTo(ax - 3 + dir * 2.5, 64 - swing)
-    ctx.closePath()
-    fillStroke(ctx, skin)
-    ctx.beginPath()
-    ctx.arc(ax + dir * 2.5, 66 - swing, 3.6, 0, Math.PI * 2)
-    fillStroke(ctx, skin)
+  const arm = (d: string, hx: number, hy: number, swing: number): void => {
+    ctx.save()
+    ctx.translate(0, -swing)
+    p.tube(d, skin, 5)
+    p.ball(hx, hy, 4, skin)
+    ctx.restore()
   }
+  if (stance === 1) arm('M32 54C16 57 15 65 33 67.5', 35, 67.5, 0)
+  else arm('M31 55C27 60 26 63 27.5 68', 27.5, 68.5, -arms * 4)
+  if (stance === 2) {
+    p.tube('M80.5 40L78 33M83.5 40L86 33', skin, 3)
+    arm('M69 56C79 61 83 56 82 45', 82, 43, 0)
+    p.line('M80 43.5H84.5', INK, IN)
+  } else arm('M69 55C73 60 74 63 72.5 68', 72.5, 68.5, arms * 4)
 
-  // camiseta: cuerpo con mangas cortas
-  ctx.beginPath()
-  ctx.moveTo(36, 41)
-  ctx.lineTo(44, 39.5)
-  ctx.quadraticCurveTo(50, 44, 56, 39.5)
-  ctx.lineTo(64, 41)
-  ctx.lineTo(74.5, 47)
-  ctx.lineTo(71.5, 54)
-  ctx.lineTo(66, 52)
-  ctx.lineTo(66.5, 65)
-  ctx.lineTo(33.5, 65)
-  ctx.lineTo(34, 52)
-  ctx.lineTo(28.5, 54)
-  ctx.lineTo(25.5, 47)
-  ctx.closePath()
-  fillStroke(ctx, shirt)
-
-  // ribete de las mangas y del cuello
-  const trim = luminance(shirt) > 0.5 ? shade(shirt, -0.3) : shade(shirt, 0.55)
-  ctx.strokeStyle = trim
-  ctx.lineWidth = 1.5
-  ctx.beginPath()
-  ctx.moveTo(27, 50.6)
-  ctx.lineTo(32.6, 52.6)
-  ctx.moveTo(73, 50.6)
-  ctx.lineTo(67.4, 52.6)
-  ctx.stroke()
-  ctx.strokeStyle = INK
-  ctx.lineWidth = LINE
+  // camiseta con ribetes; la sombra bajo la cabeza la separa del cuerpo
+  const light = luminance(shirt) > 0.7
+  const trim = !light ? '#ffffff' : luminance(shorts) > 0.7 ? '#2b303b' : shorts
+  p.shape(SHIRT, shirt)
+  p.inside(SHIRT, () => {
+    p.line('M24 54.5L33.5 59.5M76 54.5L66.5 59.5', trim, 2.2)
+    p.line('M34.5 57V71M65.5 57V71', trim, 2.6)
+  })
+  p.shadow(SHIRT, 3.2, -2.5)
+  p.dot(50, 48.5, 11, 4.4, 'rgba(22,16,60,.2)')
 
   // dorsal
-  const num = String(Math.max(0, Math.min(99, Math.trunc(avatar.number))))
-  ctx.font = `900 ${num.length > 1 ? 12.5 : 13.5}px system-ui, -apple-system, 'Segoe UI', sans-serif`
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillStyle = luminance(shirt) > 0.45 ? INK : '#ffffff'
-  ctx.fillText(num, 50, 55.5)
-
-  // cuello (tapa el borde del escote)
-  ctx.beginPath()
-  ctx.moveTo(45.5, 36)
-  ctx.lineTo(45.5, 41)
-  ctx.quadraticCurveTo(50, 44.5, 54.5, 41)
-  ctx.lineTo(54.5, 36)
-  ctx.closePath()
-  fillStroke(ctx, skinShade)
+  const digits = [...String(number)]
+  digits.forEach((d, i) => {
+    ctx.save()
+    ctx.translate(50 + (i - (digits.length - 1) / 2) * 8.6 - 2.7, 55.2)
+    ctx.scale(1.08, 1.08)
+    ctx.lineJoin = 'miter'
+    ctx.lineCap = 'butt'
+    p.line(DIGITS[Number(d)], luminance(shirt) > 0.55 ? INK : '#ffffff', 2.5)
+    ctx.restore()
+  })
 
   // cabeza
-  const { x: hx, y: hy, r } = HEAD
-  for (const ex of [hx - r + 0.5, hx + r - 0.5]) {
-    ctx.beginPath()
-    ctx.arc(ex, hy + 2, 3.4, 0, Math.PI * 2)
-    fillStroke(ctx, skin)
-  }
-  ctx.beginPath()
-  ctx.arc(hx, hy, r, 0, Math.PI * 2)
-  fillStroke(ctx, skin)
+  p.shape('M31 27C25.5 25 25 35.5 31.5 35.5Z', skin)
+  p.shape('M69 27C74.5 25 75 35.5 68.5 35.5Z', skin)
+  p.line('M29.5 29.5C28 29.5 28 32.5 29.8 33M70.5 29.5C72 29.5 72 32.5 70.2 33', shade(skin, -0.3), 1.2)
+  const head = headPath()
+  p.shape(head, skin)
+  p.shadow(head, 3.4, 2.6, darkSkin ? 0.24 : 0.13)
 
   // cara
-  ctx.fillStyle = INK
-  for (const ex of [hx - 5.6, hx + 5.6]) {
-    ctx.beginPath()
-    ctx.ellipse(ex, hy + 2.5, 1.8, 2.3, 0, 0, Math.PI * 2)
-    ctx.fill()
+  const cheek = darkSkin ? 'rgba(214,70,60,.34)' : 'rgba(240,90,90,.34)'
+  p.dot(37.5, 37, 3.2, 1.9, cheek)
+  p.dot(62.5, 37, 3.2, 1.9, cheek)
+  const eye = (cx: number): void => {
+    p.dot(cx, 31, 2.7, 3.5, INK)
+    p.dot(cx - 0.9, 29.6, 1, 1.2, '#ffffff')
   }
-  ctx.fillStyle = 'rgba(232, 96, 96, 0.28)'
-  for (const cx of [hx - 9, hx + 9]) {
-    ctx.beginPath()
-    ctx.ellipse(cx, hy + 7, 2.8, 1.7, 0, 0, Math.PI * 2)
-    ctx.fill()
-  }
-  ctx.beginPath()
-  ctx.arc(hx, hy + 6.5, 4, Math.PI * 0.18, Math.PI * 0.82)
-  ctx.lineWidth = 1.5
-  ctx.stroke()
-  ctx.lineWidth = LINE
+  eye(42)
+  if (mood === 3) p.line('M55 32C56.5 29.8 59.5 29.8 61 32', INK, 1.9)
+  else eye(58)
+  p.line(BROWS[mood], luminance(hairColor) < 0.2 || darkSkin ? INK : shade(hairColor, -0.3), 2)
+  p.line('M49 34.2C49.5 35.2 50.8 35.2 51.3 34.3', shade(skin, -0.38), 1.4)
+  if (mood === 0 || mood === 3) {
+    const grin = path(GRIN)
+    ctx.fillStyle = '#7a1f2b'
+    ctx.fill(grin)
+    p.inside(grin, () => {
+      p.dot(50, 45, 4, 2.4, '#ef6b6b')
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(43, 36, 14, 4.3)
+    })
+    p.outline(grin, 1.6)
+  } else p.line(mood === 1 ? SMIRK : FOCUS, INK, 1.9)
 
-  hairFront(ctx, avatar.hair, avatar.hairColor)
-
+  drawHairFront(p, avatar, skin)
   ctx.restore()
 }

@@ -107,17 +107,18 @@ describe('pantalla Perfil', () => {
   describe('tarjeta', () => {
     it('muestra nombre, ELO global, puesto global y récord total', async () => {
       await open()
-      expect(q('.pf-name').textContent).toBe('Mario')
+      expect(q('.pf-name').textContent).toBe('Mi cromo')
+      expect(q('.pf-sticker .sticker-name').textContent).toBe('Mario')
       expect(q('.pf-elo').textContent).toBe('1300')
-      expect(q('.pf-rank').textContent).toBe('1.º GLOBAL')
+      expect(q('.pf-rank').textContent).toBe('1.º de 1')
       const rec = all('.pf-rec b').map((e) => e.textContent)
       expect(rec).toEqual(['7', '1', '3'])
     })
 
-    it('sin clasificar muestra «—» en ELO y puesto', async () => {
+    it('sin clasificar muestra «—» en ELO y lo dice en el puesto', async () => {
       await open('luis')
       expect(q('.pf-elo').textContent).toBe('—')
-      expect(q('.pf-rank').textContent).toBe('—')
+      expect(q('.pf-rank').textContent).toBe('Sin clasificar todavía')
       expect(all('.pf-rec b').map((e) => e.textContent)).toEqual(['0', '0', '0'])
     })
 
@@ -145,7 +146,7 @@ describe('pantalla Perfil', () => {
   describe('campeón', () => {
     const won = (name: string, champion: string, iso: string) => ({ id: name, name, champion, status: 'finished', finishedAt: ts(Date.parse(iso)) })
 
-    it('el perfil del campeón lista sus torneos y lleva el 🏆', async () => {
+    it('el perfil del campeón lista sus torneos y su cromo lleva la copa', async () => {
       h.finished.mockResolvedValue([
         won('Copa de Navidad', 'me', '2026-12-20T12:00:00Z'),
         won('Copa de Otoño', 'ana', '2026-11-02T12:00:00Z'),
@@ -155,25 +156,26 @@ describe('pantalla Perfil', () => {
       h.champion!('me')
       await open()
       expect(all('.pf-titles li').map((e) => e.textContent)).toEqual(['Campeón de: Copa de Navidad (dic 2026)', 'Campeón de: Copa de Verano (ago 2026)'])
-      expect(q('.pf-name').textContent).toBe('Mario 🏆')
+      expect(q('.sticker-cup').hidden).toBe(false)
     })
 
-    it('sin títulos no hay lista ni 🏆', async () => {
+    it('sin títulos no hay lista ni copa', async () => {
       await open()
       expect(q('.pf-titles').hidden).toBe(true)
-      expect(q('.pf-name').textContent).toBe('Mario')
+      expect(q('.sticker-cup').hidden).toBe(true)
     })
 
-    it('al terminar un torneo nuevo el 🏆 y la lista se actualizan', async () => {
+    it('al terminar un torneo nuevo la copa y la lista se actualizan', async () => {
       startChampion()
       h.champion!('me')
       await open('ana')
       const rival = (): string => q('.pf-h2h-row .pf-h2h-name').textContent!
       expect(q('.pf-name').textContent).toBe('Ana')
+      expect(q('.sticker-cup').hidden).toBe(true)
       h.finished.mockResolvedValue([won('Copa de Reyes', 'ana', '2027-01-06T12:00:00Z')])
       h.champion!('ana')
       await flush()
-      expect(q('.pf-name').textContent).toBe('Ana 🏆')
+      expect(q('.sticker-cup').hidden).toBe(false)
       expect(q('.pf-titles').textContent).toBe('Campeón de: Copa de Reyes (ene 2027)')
       expect(rival()).toBe('Luis')
     })
@@ -292,7 +294,7 @@ describe('pantalla Perfil', () => {
       await open()
       const rows = all('.pf-match')
       const link = rows[0].querySelector<HTMLAnchorElement>('.pf-analyze')!
-      expect(link.textContent).toBe('🔍 Analizar partida')
+      expect(link.textContent).toBe('Analizar partida')
       expect(link.getAttribute('href')).toBe('#/analisis/mx')
       expect(rows[1].querySelector('.pf-analyze')).toBeNull()
     })

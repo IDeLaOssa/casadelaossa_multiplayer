@@ -9,7 +9,9 @@ import { avatarCanvas } from '../avatar-canvas'
 import { watchChampion, withTrophy } from '../champion'
 import { GAME_CATALOG, REASON_TEXT, formatDelta, gameName, headToHead, outcomeFor } from '../catalog'
 import { avatarThumb } from '../components/avatar-thumb'
+import { gameIcon } from '../components/game-icon'
 import { startChallengeFlow } from '../components/outgoing-challenge'
+import { championCup, shortNames } from '../components/sticker'
 import { h, type Cleanup } from '../dom'
 import { routeHash } from '../router'
 import { currentStreak, eloSeries, totalRecord } from '../stats'
@@ -93,16 +95,9 @@ function chartSvg(series: number[]): HTMLElement {
   return h('div', { class: 'pf-plot' }, svg, end)
 }
 
-/** Llama de la racha (decorativa). */
-function flameIcon(): SVGSVGElement {
-  const svg = svgEl('svg', { class: 'pf-flame', width: '24', height: '24', viewBox: '0 0 24 24', fill: 'none', stroke: '#b91c1c', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })
-  svg.append(svgEl('path', { d: 'M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 2-6 2 1 3 2 3 4' }))
-  return svg
-}
-
 type BarRef = { val: HTMLElement; fill: HTMLElement; key: string | null }
 
-/** Pantalla Perfil: tarjeta del jugador, gráfica de ELO, barras por juego, últimas partidas y Retar. */
+/** Mi cromo (o el de otra persona): ficha, ELO por juego, evolución, últimas partidas y cara a cara. */
 export function render(container: HTMLElement, params: ProfileParams): Cleanup {
   const { uid, me } = params
   const isMe = uid === me
@@ -118,13 +113,14 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
   /** Juego elegido a mano en el selector; null = el de más partidas. */
   let picked: GameId | null = null
 
-  const root = h('main', { class: 'screen screen-profile' }, h('p', { class: 'loading' }, 'Cargando perfil…'))
+  const root = h('main', { class: 'screen al screen-profile' }, h('p', { class: 'loading' }, 'Cargando perfil…'))
   container.replaceChildren(root)
 
   // ---- estructura fija (se crea una vez; los repintados solo tocan lo que cambia) ----
-  const pic = h('div', { class: 'pf-pic' })
+  const pic = h('div', { class: 'pf-pic sticker-pic' })
   const rank = h('span', { class: 'pf-rank' })
   const nameEl = h('h1', { class: 'pf-name' })
+  const shortName = h('span', { class: 'sticker-name' })
   const elo = h('div', { class: 'pf-elo' })
   const titles = h('ul', { class: 'pf-titles', hidden: true })
   const streakSlot = h('div', { class: 'pf-streak-slot' })
@@ -133,22 +129,19 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
     const num = h('b', {})
     return { box: h('div', { class: `pf-rec-box ${cls}` }, num, h('span', {}, label)), num }
   }
-  const rw = recBox('is-win', 'GANADAS')
-  const rd = recBox('is-draw', 'TABLAS')
-  const rl = recBox('is-loss', 'PERDIDAS')
+  const rw = recBox('is-win', 'Ganadas')
+  const rd = recBox('is-draw', 'Tablas')
+  const rl = recBox('is-loss', 'Perdidas')
   const rec = h('div', { class: 'pf-rec' }, rw.box, rd.box, rl.box)
   const actionSlot = h('div', { class: 'pf-action' })
+  const number = h('p', { class: 'al-note' })
+  const cupSlot = h('span', { class: 'sticker-cup', hidden: true }, championCup(34))
+  const cromo = h('div', { class: 'sticker sticker-me pf-sticker' }, pic, cupSlot, h('div', { class: 'sticker-foot' }, shortName))
   const card = h(
     'section',
-    { class: 'pf-card', 'aria-label': 'Tarjeta del jugador' },
-    h('div', { class: 'pf-card-top' }, rank),
-    pic,
-    nameEl,
-    titles,
-    elo,
-    h('div', { class: 'pf-elo-label' }, 'ELO GLOBAL'),
-    streakSlot,
-    actionSlot,
+    { class: 'pf-card', 'aria-label': 'Ficha' },
+    cromo,
+    h('div', { class: 'pf-facts' }, h('div', { class: 'pf-elo-label' }, 'ELO global'), elo, rank, streakSlot, titles, actionSlot),
     rec,
   )
 
@@ -158,7 +151,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
   const chart = h(
     'section',
     { class: 'pf-chart', 'aria-labelledby': 'pf-chart-title' },
-    h('div', { class: 'pf-chart-head' }, h('h2', { id: 'pf-chart-title', class: 'pf-kicker' }, 'ELO EN'), select),
+    h('div', { class: 'pf-chart-head' }, h('h2', { id: 'pf-chart-title', class: 'pf-kicker' }, 'Evolución'), select),
     chartBody,
   )
 
@@ -168,21 +161,22 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
     { class: 'pf-bars' },
     ...GAME_CATALOG.map((g) => {
       const val = h('span', { class: 'pf-bar-val' })
-      const fill = h('span', { class: 'pf-bar-fill', style: `--c:${g.color}` })
+      const fill = h('span', { class: 'pf-bar-fill' })
       barRefs.set(g.id, { val, fill, key: null })
-      return h('li', { class: 'pf-bar' }, h('span', { class: 'pf-bar-name' }, g.name), h('span', { class: 'pf-bar-track' }, fill), val)
+      return h('li', { class: 'pf-bar' }, gameIcon(g.id, 34), h('span', { class: 'pf-bar-name' }, g.name), h('span', { class: 'pf-bar-track' }, fill), val)
     }),
   )
-  const barsPanel = h('section', { class: 'pf-bars-panel', 'aria-labelledby': 'pf-bars-title' }, h('h2', { id: 'pf-bars-title', class: 'pf-kicker' }, 'ELO POR JUEGO'), bars)
+  const barsPanel = h('section', { class: 'pf-bars-panel', 'aria-labelledby': 'pf-bars-title' }, h('h2', { id: 'pf-bars-title', class: 'pf-kicker' }, 'Por juego'), bars)
 
   const historyBody = h('div', { class: 'pf-history-body' })
-  const history = h('section', { class: 'pf-history', 'aria-labelledby': 'pf-hist-title' }, h('h2', { id: 'pf-hist-title', class: 'pf-kicker' }, 'ÚLTIMAS PARTIDAS'), historyBody)
+  const history = h('section', { class: 'pf-history', 'aria-labelledby': 'pf-hist-title' }, h('h2', { id: 'pf-hist-title', class: 'pf-kicker' }, 'Últimas partidas'), historyBody)
 
   const h2hBody = h('div', { class: 'pf-h2h-body' })
-  const h2hPanel = h('section', { class: 'pf-h2h-panel', 'aria-labelledby': 'pf-h2h-title' }, h('h2', { id: 'pf-h2h-title', class: 'pf-kicker' }, 'CARA A CARA'), h2hBody)
+  const h2hPanel = h('section', { class: 'pf-h2h-panel', 'aria-labelledby': 'pf-h2h-title' }, h('h2', { id: 'pf-h2h-title', class: 'pf-kicker' }, 'Cara a cara'), h2hBody)
 
-  const main = h('div', { class: 'pf-main' }, h('div', { class: 'pf-row' }, chart, barsPanel), history, h2hPanel)
-  const layout = h('div', { class: 'pf-layout' }, card, main)
+  const main = h('div', { class: 'pf-main' }, h('div', { class: 'pf-row' }, barsPanel, chart), history, h2hPanel)
+  const top = h('div', { class: 'al-top' }, nameEl, number)
+  const layout = h('div', { class: 'pf-layout al-paper' }, card, main)
 
   let built = false
   let picKey = ''
@@ -199,12 +193,16 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
   const currentUser = (): UserDoc | undefined => users?.find((u) => u.uid === uid)
 
   const paintCard = (user: UserDoc): void => {
-    setText(nameEl, withTrophy(user.name, uid, champion))
+    setText(nameEl, isMe ? 'Mi cromo' : user.name)
+    setText(shortName, shortNames(users ?? []).get(uid) ?? user.name)
+    setText(number, user.avatar ? `N.º ${user.avatar.number}` : '')
+    cupSlot.hidden = uid !== champion
     const g = globalRating(user.ratings ?? {})
     setText(elo, g === null ? '—' : String(g))
     const ranked = rankings(users ?? [], 'global').filter((r) => r.value !== null)
     const pos = ranked.findIndex((r) => r.user.uid === uid)
-    setText(rank, pos < 0 ? '—' : `${pos + 1}.º GLOBAL`)
+    setText(rank, pos < 0 ? 'Sin clasificar todavía' : `${pos + 1}.º de ${ranked.length}`)
+    cromo.classList.toggle('is-foil', pos === 0)
     const rc = totalRecord(user)
     setText(rw.num, String(rc.wins))
     setText(rd.num, String(rc.draws))
@@ -212,7 +210,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
     const key = JSON.stringify([user.name, user.avatar ?? null])
     if (key !== picKey) {
       picKey = key
-      pic.replaceChildren(user.avatar ? avatarCanvas(user.avatar, 190, user.name) : avatarThumb(user, 150))
+      pic.replaceChildren(user.avatar ? avatarCanvas(user.avatar, 280, user.name) : h('span', { class: 'sticker-slot', 'aria-hidden': 'true' }, '?'))
     }
   }
 
@@ -224,11 +222,10 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
       return
     }
     if (!streak) {
-      streak = h('div', { class: 'pf-streak' }, flameIcon())
-      streak.append(h('span', {}))
+      streak = h('div', { class: 'pf-streak' })
       streakSlot.append(streak)
     }
-    setText(streak.lastElementChild as HTMLElement, `Racha de ${s} victorias`)
+    setText(streak, `Racha de ${s} victorias`)
   }
 
   const paintBars = (user: UserDoc): void => {
@@ -323,7 +320,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
                   return h(
                     'li',
                     { class: 'pf-h2h-row' },
-                    avatarThumb(r, 32),
+                    avatarThumb(r, 40),
                     h('a', { class: 'pf-h2h-name', href: routeHash('profile', { uid: r.uid }) }, withTrophy(r.name, r.uid, champion)),
                     row
                       ? h('span', { class: 'pf-h2h-score' }, h('b', { class: 'w' }, `${row.wins}V`), ' ', h('b', { class: 'd' }, `${row.draws}E`), ' ', h('b', { class: 'l' }, `${row.losses}D`))
@@ -355,7 +352,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
       h('span', { class: 'pf-delta' }, d === undefined ? '—' : formatDelta(d)),
       // Solo en mi perfil y en partidas de ajedrez ya terminadas que he jugado.
       isMe && m.game === 'chess' && m.status !== 'active' && m.players.includes(me)
-        ? h('a', { class: 'pf-analyze', href: routeHash('analisis', { id: m.id }) }, '🔍 Analizar partida')
+        ? h('a', { class: 'pf-analyze', href: routeHash('analisis', { id: m.id }) }, 'Analizar partida')
         : null,
     )
   }
@@ -372,7 +369,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
       return
     }
     if (!retarBtn) {
-      const btn = h('button', { class: 'pf-retar', type: 'button' }, 'Retar')
+      const btn = h('button', { class: 'pf-retar al-cta', type: 'button' }, 'Retar')
       btn.addEventListener('click', () => {
         const opponent = currentUser()
         if (!opponent) return
@@ -403,7 +400,7 @@ export function render(container: HTMLElement, params: ProfileParams): Cleanup {
     }
     if (!built) {
       built = true
-      root.replaceChildren(layout)
+      root.replaceChildren(top, layout)
     }
     paintCard(user)
     paintStreak()

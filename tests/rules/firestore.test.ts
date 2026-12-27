@@ -19,6 +19,7 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { AVATAR_OPTIONS } from '../../src/shared/avatar/model';
 
 const PROJECT_ID = 'casadelaossa-multiplayer';
 
@@ -185,11 +186,15 @@ describe('users', () => {
   it('pone su avatar de null a un valor válido', async () => {
     await assertSucceeds(updateDoc(doc(db('alice'), 'users/alice'), { avatar: VALID_AVATAR }));
   });
+  it('admite el último peinado de la lista', async () => {
+    await assertSucceeds(updateDoc(doc(db('alice'), 'users/alice'), { avatar: { ...VALID_AVATAR, hair: AVATAR_OPTIONS.hairStyles.length - 1 } }));
+  });
   it('rechaza avatares inválidos', async () => {
     const bad = [
       { ...VALID_AVATAR, skin: 6 },
       { ...VALID_AVATAR, hair: -1 },
       { ...VALID_AVATAR, hair: 1.5 },
+      { ...VALID_AVATAR, hair: 14 },
       { ...VALID_AVATAR, number: 100 },
       { ...VALID_AVATAR, shoes: 4 },
       { ...VALID_AVATAR, shirt: 'red' },

@@ -14,7 +14,7 @@ const ok = {
 describe('AVATAR_OPTIONS', () => {
   it('tiene las cantidades del diseño', () => {
     expect(AVATAR_OPTIONS.skins).toHaveLength(6)
-    expect(AVATAR_OPTIONS.hairStyles).toHaveLength(6)
+    expect(AVATAR_OPTIONS.hairStyles).toHaveLength(14)
     expect(AVATAR_OPTIONS.hairColors).toHaveLength(8)
     expect(AVATAR_OPTIONS.shirts).toHaveLength(12)
     expect(AVATAR_OPTIONS.shorts).toHaveLength(12)
@@ -33,7 +33,7 @@ describe('isValidAvatar', () => {
   it('acepta un avatar correcto', () => {
     expect(isValidAvatar(ok)).toBe(true)
     expect(isValidAvatar({ ...ok, number: 0 })).toBe(true)
-    expect(isValidAvatar({ ...ok, number: 99, skin: 5, hair: 5, shoes: 3 })).toBe(true)
+    expect(isValidAvatar({ ...ok, number: 99, skin: 5, hair: 13, shoes: 3 })).toBe(true)
   })
 
   it('rechaza number fuera de 0–99 o no entero', () => {
@@ -46,6 +46,7 @@ describe('isValidAvatar', () => {
   it('rechaza índices fuera de rango', () => {
     expect(isValidAvatar({ ...ok, skin: 6 })).toBe(false)
     expect(isValidAvatar({ ...ok, hair: -1 })).toBe(false)
+    expect(isValidAvatar({ ...ok, hair: 14 })).toBe(false)
     expect(isValidAvatar({ ...ok, shoes: 4 })).toBe(false)
     expect(isValidAvatar({ ...ok, skin: 1.5 })).toBe(false)
   })

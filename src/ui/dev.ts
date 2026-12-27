@@ -33,15 +33,15 @@ switch (screen) {
     sessionError.render(outlet, { message: 'Failed to get document because the client is offline.', onSignOut: () => {} })
     break
   case 'gallery':
-    // Los 6 peinados y las 4 zapatillas a 48, 96 y 160 px.
+    // Todos los peinados y las 4 zapatillas a 48, 96 y 160 px.
     for (const size of [48, 96, 160]) {
       const row = h('div', { style: 'display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px' })
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < AVATAR_OPTIONS.hairStyles.length; i++) {
         row.append(
           avatarCanvas(
             {
-              skin: i as 0, hair: i as 0, hairColor: AVATAR_OPTIONS.hairColors[i + 1],
-              shirt: AVATAR_OPTIONS.shirts[i * 2], shorts: AVATAR_OPTIONS.shorts[i], number: [7, 10, 23, 4, 99, 1][i], shoes: (i % 4) as 0,
+              skin: (i % 6) as 0, hair: i as 0, hairColor: AVATAR_OPTIONS.hairColors[(i + 1) % 8],
+              shirt: AVATAR_OPTIONS.shirts[(i * 2) % 12], shorts: AVATAR_OPTIONS.shorts[i % 12], number: [7, 10, 23, 4, 99, 1][i % 6], shoes: (i % 4) as 0,
             },
             size,
           ),

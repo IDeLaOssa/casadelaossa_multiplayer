@@ -93,7 +93,7 @@ export function render(container: HTMLElement, params: AvatarEditorParams): Clea
     const canvas = h('canvas', { 'aria-hidden': 'true' })
     const draw = (): void => {
       const ctx = prepareCanvas(canvas, 56, 46)
-      if (ctx) drawAvatar(ctx, { ...avatar, hair: i as Avatar['hair'] }, -28, 3, 112)
+      if (ctx) drawAvatar(ctx, { ...avatar, hair: i as Avatar['hair'] }, -22, 1, 100, {})
     }
     thumbs.push({ canvas, draw })
     const label = radio(hairGroup.name, String(i), avatar.hair === i, styleName, h('span', { class: 'tile' }, canvas, h('span', { class: 'tile-name' }, styleName)))
@@ -110,9 +110,9 @@ export function render(container: HTMLElement, params: AvatarEditorParams): Clea
   AVATAR_OPTIONS.shoes.forEach((shoeName, i) => {
     const canvas = h('canvas', { 'aria-hidden': 'true' })
     const draw = (): void => {
-      // zoom a los pies: unidades 83–97 del dibujo
+      // zoom a los pies: unidades 82–98 del dibujo
       const ctx = prepareCanvas(canvas, 64, 26)
-      if (ctx) drawAvatar(ctx, { ...avatar, shoes: i as Avatar['shoes'] }, -58, -149, 180)
+      if (ctx) drawAvatar(ctx, { ...avatar, shoes: i as Avatar['shoes'] }, -48, -131, 160, {})
     }
     thumbs.push({ canvas, draw })
     const label = radio(shoeGroup.name, String(i), avatar.shoes === i, shoeName, h('span', { class: 'tile' }, canvas, h('span', { class: 'tile-name' }, shoeName)))

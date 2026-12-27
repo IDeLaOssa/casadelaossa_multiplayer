@@ -1,6 +1,6 @@
 import { h } from '../dom'
 
-/** Botón amarillo «‹ MENÚ» de la cabecera: vuelve al menú principal. */
+/** Botón amarillo «‹ GRUPO» de la cabecera: vuelve a la pantalla del grupo. */
 export function backToMenu(): HTMLAnchorElement {
-  return h('a', { class: 'btn-back', href: '#/menu' }, '‹ MENÚ')
+  return h('a', { class: 'btn-back', href: '#/menu' }, '‹ GRUPO')
 }

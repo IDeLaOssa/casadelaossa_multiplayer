@@ -82,14 +82,13 @@ describe('pantalla Clasificación', () => {
     expect(h.matches).toBeNull()
   })
 
-  it('el podio muestra el top 3 en orden 2.º, 1.º, 3.º con corona en el 1.º', () => {
+  it('el podio muestra el top 3 en orden 2.º, 1.º, 3.º con brillo en el 1.º y su puesto', () => {
     paint('chess')
     const cols = [...root.querySelectorAll('.pod')]
     expect(cols.map((c) => c.querySelector('.pod-name')!.textContent)).toEqual(['Bea', 'Ana', 'Cris'])
     expect(cols.map((c) => c.querySelector('.pod-elo')!.textContent)).toEqual(['1350', '1400', '1300'])
-    expect(root.querySelectorAll('.crown')).toHaveLength(1)
-    expect(cols[1].querySelector('.crown')).not.toBeNull()
-    expect(cols[0].querySelector('.thumb')).not.toBeNull()
+    expect(cols.map((c) => c.querySelector('.pod-bar')!.textContent)).toEqual(['2', '1', '3'])
+    expect(cols.map((c) => c.classList.contains('is-foil'))).toEqual([false, true, false])
   })
 
   it('con 2 clasificados el podio tiene 2 columnas', () => {

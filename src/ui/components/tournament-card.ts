@@ -21,6 +21,7 @@ import { watchChampion, withTrophy } from '../champion'
 import { h } from '../dom'
 import { routeHash } from '../router'
 import { abandonPendingBy, deadlineText, isReplayable, matchWinner } from '../tournament-view'
+import { trophyIcon } from './game-icon'
 import { startChallengeFlow } from './outgoing-challenge'
 
 export { deadlineText } from '../tournament-view'
@@ -221,8 +222,8 @@ export function mountTournamentCard(el: HTMLElement, params: TournamentCardParam
       h(
         'section',
         { class: 'tournament-card', 'aria-label': 'Torneo' },
-        h('span', { class: 'tc-kicker' }, '🏁 Torneo de carreras'),
-        ...body,
+        h('span', { class: 'tc-cup' }, trophyIcon(40)),
+        h('div', { class: 'tc-body' }, ...body),
         status ? h('p', { class: 'form-status', role: 'status' }, status) : null,
       ),
     )

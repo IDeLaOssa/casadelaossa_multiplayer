@@ -3,8 +3,11 @@ import { watchRecentMatches, type MatchWithId } from '../../core/matches'
 import type { Rating, UserDoc } from '../../core/types'
 import { rankings, watchUsers, type RankingRow } from '../../core/users'
 import { GAME_CATALOG, gameName } from '../catalog'
-import { watchChampion, withTrophy } from '../champion'
+import { avatarCanvas } from '../avatar-canvas'
+import { watchChampion } from '../champion'
 import { avatarThumb } from '../components/avatar-thumb'
+import { gameIcon, trophyIcon } from '../components/game-icon'
+import { championCup, shortNames } from '../components/sticker'
 import { h, type Cleanup } from '../dom'
 import { routeHash } from '../router'
 import { trend } from '../stats'
@@ -20,21 +23,19 @@ function totalGames(u: UserDoc): number {
   return n
 }
 
-const CROWN = `<svg class="crown" width="40" height="30" viewBox="0 0 40 30" aria-hidden="true"><path d="M3 27 L6 8 L14 17 L20 3 L26 17 L34 8 L37 27 Z" fill="#ffd23f" stroke="#0a1f12" stroke-width="2" stroke-linejoin="round"/></svg>`
-
 /** Pantalla Clasificación: pestañas por juego, podio del top 3 y tabla del resto con tendencia de 7 días. */
 export function render(container: HTMLElement, params: RankingsParams): Cleanup {
   const tab: GameId | 'global' = GAME_CATALOG.some((g) => g.id === params.game) ? (params.game as GameId) : 'global'
   const perGame = tab !== 'global'
   const label = tab === 'global' ? 'Global' : gameName(tab)
 
-  const tabs = h('nav', { class: 'tabs', 'aria-label': 'Clasificación' })
-  const add = (key: GameId | 'global', text: string): void => {
+  const tabs = h('nav', { class: 'al-tabs', 'aria-label': 'Clasificación' })
+  const add = (key: GameId | 'global', text: string, icon: SVGSVGElement): void => {
     const href = key === 'global' ? routeHash('rankings') : routeHash('rankings', { game: key })
-    tabs.append(h('a', { class: `tab${key === tab ? ' is-active' : ''}`, href, 'aria-current': key === tab ? 'page' : null }, text))
+    tabs.append(h('a', { class: `tab${key === tab ? ' is-active' : ''}`, href, 'aria-current': key === tab ? 'page' : null, title: text }, icon, h('span', { class: 'tab-name' }, text)))
   }
-  add('global', 'Global')
-  for (const g of GAME_CATALOG) add(g.id, g.name)
+  add('global', 'Global', trophyIcon(42))
+  for (const g of GAME_CATALOG) add(g.id, g.name, gameIcon(g.id, 42))
 
   const podium = h('div', { class: 'rk-podium' })
   const empty = h('p', { class: 'rk-empty' })
@@ -45,9 +46,9 @@ export function render(container: HTMLElement, params: RankingsParams): Cleanup 
     {},
     h('th', { scope: 'col', class: 'num' }, '#'),
     h('th', { scope: 'col' }, 'Jugador'),
-    h('th', { scope: 'col', class: 'num' }, 'ELO'),
     h('th', { scope: 'col', class: 'num' }, 'Partidas'),
     perGame ? h('th', { scope: 'col', class: 'num', title: 'Cambio de ELO en los últimos 7 días' }, '7 días') : null,
+    h('th', { scope: 'col', class: 'num' }, 'ELO'),
   )
   const table = h('table', { class: 'rank-table' }, h('thead', {}, head), body)
   const tableBox = h('div', { class: 'rk-table table-wrap' }, table)
@@ -56,16 +57,16 @@ export function render(container: HTMLElement, params: RankingsParams): Cleanup 
   container.replaceChildren(
     h(
       'main',
-      { class: 'screen screen-rankings' },
-      h('div', { class: 'screen-head' }, h('h1', {}, 'Clasificación')),
+      { class: 'screen al screen-rankings' },
+      h('div', { class: 'al-top' }, h('h1', {}, 'Clasificación'), h('p', { class: 'al-note' }, label)),
       tabs,
       h(
         'div',
-        { class: 'rk-layout' },
-        h('section', { class: 'rk-panel', 'aria-label': `Podio · ${label}` }, h('div', { class: 'rk-kicker' }, `PODIO · ${label.toUpperCase()}`), podium, empty),
+        { class: 'rk-layout al-paper' },
+        h('section', { class: 'rk-panel', 'aria-label': `Podio de ${label}` }, podium, empty),
         tableBox,
+        note,
       ),
-      note,
     ),
   )
 
@@ -75,17 +76,18 @@ export function render(container: HTMLElement, params: RankingsParams): Cleanup 
   // los repintados posteriores crean nodos sin la clase y no las reinician.
   let animate = true
   let champion: string | null = null
+  let names = new Map<string, string>()
 
   const pod = (r: RankingRow, pos: number, delay: number): HTMLElement => {
-    const anim = animate ? ' is-anim' : ''
+    const { user } = r
+    const cls = ['pod', `pos-${pos}`, pos === 1 && 'is-foil', user.uid === params.uid && 'is-me', animate && 'is-anim'].filter(Boolean).join(' ')
     return h(
       'a',
-      { class: `pod pos-${pos}${anim}`, href: routeHash('profile', { uid: r.user.uid }), style: `--d:${delay}s` },
-      pos === 1 ? crownEl() : null,
-      h('span', { class: 'pod-pic' }, avatarThumb(r.user, 72)),
-      h('span', { class: 'pod-name' }, withTrophy(r.user.name, r.user.uid, champion)),
-      h('span', { class: 'pod-elo' }, String(r.value)),
+      { class: cls, href: routeHash('profile', { uid: user.uid }), style: `--d:${delay}s`, title: user.name },
       h('span', { class: 'pod-bar' }, String(pos)),
+      h('span', { class: 'pod-pic' }, user.avatar ? avatarCanvas(user.avatar, 160) : h('span', { class: 'sticker-slot', 'aria-hidden': 'true' }, '?')),
+      user.uid === champion ? h('span', { class: 'sticker-cup' }, championCup(24)) : null,
+      h('span', { class: 'pod-foot' }, h('span', { class: 'pod-name' }, names.get(user.uid) ?? user.name), h('span', { class: 'pod-elo' }, String(r.value))),
     )
   }
 
@@ -107,6 +109,7 @@ export function render(container: HTMLElement, params: RankingsParams): Cleanup 
   const paint = (): void => {
     if (!users) return
     const ranked = rankings(users, tab).filter((r) => r.value !== null)
+    names = shortNames(users)
     const top = ranked.slice(0, 3)
     // Orden visual 2.º, 1.º, 3.º; con menos de 3 solo salen las columnas que hay.
     const visual = [1, 0, 2].filter((i) => top[i]).map((i) => ({ r: top[i], pos: i + 1 }))
@@ -130,10 +133,10 @@ export function render(container: HTMLElement, params: RankingsParams): Cleanup 
           'tr',
           { class: `${r.user.uid === params.uid ? 'is-me' : ''}${animate ? ' is-anim' : ''}`.trim(), style: `--d:${i * 0.05}s` },
           h('td', { class: 'num pos' }, String(i + 4)),
-          h('td', {}, h('a', { class: 'rank-user', href: routeHash('profile', { uid: r.user.uid }) }, avatarThumb(r.user, 32), h('span', {}, withTrophy(r.user.name, r.user.uid, champion)))),
-          h('td', { class: 'num elo' }, String(r.value)),
+          h('td', {}, h('a', { class: 'rank-user', href: routeHash('profile', { uid: r.user.uid }) }, avatarThumb(r.user, 40), h('span', { class: 'rank-name' }, names.get(r.user.uid) ?? r.user.name), r.user.uid === champion ? championCup() : null)),
           h('td', { class: 'num games' }, String(games)),
           cell,
+          h('td', { class: 'num elo' }, String(r.value)),
         )
       }),
     )
@@ -160,10 +163,4 @@ export function render(container: HTMLElement, params: RankingsParams): Cleanup 
     unUsers()
     unMatches()
   }
-}
-
-function crownEl(): HTMLElement {
-  const wrap = h('span', { class: 'pod-crown' })
-  wrap.innerHTML = CROWN
-  return wrap
 }

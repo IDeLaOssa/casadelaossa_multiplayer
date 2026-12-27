@@ -9,6 +9,7 @@ import { closeAllModals } from './components/modal'
 import { h, type Cleanup } from './dom'
 import { currentRoute, navigate, onRoute, routeHash, type Route } from './router'
 import { backToMenu } from './components/back-button'
+import { sectionNav, sectionOf } from './components/section-nav'
 import { mountActiveMatchBanner, type BannerHandle } from './components/active-match-banner'
 import { mountChallengeToasts, type ToastHandle } from './components/challenge-toast'
 import * as admin from './screens/admin'
@@ -62,18 +63,26 @@ export function startApp(root: HTMLElement): void {
   const backSlot = h('span', { class: 'back-slot' })
   const eloChip = h('span', { class: 'elo-chip' })
   const adminSlot = h('span', { class: 'admin-slot' })
+  const navSlot = h('span', { class: 'nav-slot' })
   const signOutBtn = h('button', { class: 'btn btn-small btn-ghost', type: 'button' }, 'Salir')
   const header = h(
     'header',
     { class: 'app-header', hidden: true },
     backSlot,
-    h('a', { class: 'brand', href: '#/menu' }, 'CASA DE LA ', h('span', { class: 'brand-accent' }, 'OSSA')),
+    h('a', { class: 'brand', href: '#/menu' }, 'Casa de la ', h('span', { class: 'brand-accent' }, 'Ossa')),
+    navSlot,
     eloChip,
     adminSlot,
     signOutBtn,
   )
   const paintHeader = (s: Ready, r: Route): void => {
-    backSlot.replaceChildren(...(r.name === 'menu' || r.name === 'match' ? [] : [backToMenu()]))
+    const section = sectionOf(r, s.uid)
+    const inMatch = r.name === 'match'
+    backSlot.replaceChildren(...(section || inMatch ? [] : [backToMenu()]))
+    navSlot.replaceChildren(...(inMatch ? [] : [sectionNav(s.uid, section)]))
+    // La sección da el color a la página (album.css).
+    if (section) root.dataset.section = section
+    else delete root.dataset.section
     adminSlot.replaceChildren(...(s.isAdmin ? [h('a', { class: 'nav-link', href: '#/admin' }, 'Admin')] : []))
   }
   const outlet = h('div', { class: 'app-outlet' })
@@ -99,7 +108,10 @@ export function startApp(root: HTMLElement): void {
 
   const setUser = (u: UserDoc | null): void => {
     header.hidden = !u
-    if (!u) return
+    if (!u) {
+      delete root.dataset.section
+      return
+    }
     const elo = globalRating(u.ratings ?? {})
     eloChip.textContent = `${u.name.toUpperCase()} · ${elo ?? '—'}`
   }
