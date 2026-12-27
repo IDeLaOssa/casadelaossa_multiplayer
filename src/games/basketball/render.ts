@@ -39,7 +39,7 @@ import {
   THREE_R,
 } from './config'
 import type { BcView } from './controller'
-import { matchEvents } from './events'
+import { eventColor, matchEvents } from './events'
 import {
   AVATAR_H,
   dunkPose,
@@ -613,7 +613,7 @@ export function createCourtRenderer(
   function feel(v: BcView, now: number) {
     for (const e of matchEvents(seen, v)) {
       const fx: { shake?: { px: number; ms: number }; freezeMs?: number; vibrateMs?: number; particles?: number } = JUICE[e.kind]
-      const color = e.by === mySide ? C.mine : C.rival
+      const color = eventColor(e.by, mySide, { mine: C.mine, rival: C.rival, neutral: 0xffffff })
       juice.add({ ...fx, ...(fx.particles ? { burst: { x: e.at.x, y: e.at.y, color, count: fx.particles } } : {}) }, now)
     }
     seen = v

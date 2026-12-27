@@ -169,11 +169,17 @@ export function createTableRenderer(
     })
   }
 
+  /** La cámara puede estar desplazada: al acabar la sacudida hay que devolverla a su sitio. */
+  let shaken = true
+
   /** La sacudida es de pantalla: se pasa a unidades de la mesa según lo que mide el lienzo. */
   function shakeCamera(now: number) {
-    const k = size().w / (parent.querySelector('canvas')?.clientWidth || size().w)
     const off = juice.offset(now)
-    scene?.cameras.main.setScroll(off.x * k, off.y * k)
+    const moving = off.x !== 0 || off.y !== 0
+    if (!scene || (!moving && !shaken)) return
+    shaken = moving
+    const k = moving ? size().w / (parent.querySelector('canvas')?.clientWidth || size().w) : 1
+    scene.cameras.main.setScroll(off.x * k, off.y * k)
   }
 
   /** «¡Más rápido!» pintado en el hielo: el disco y los mazos pasan por encima y entonces se transparenta. */

@@ -72,13 +72,14 @@ function parseCar(x: unknown): WireCar | null {
   if (!coord(cx) || !coord(y) || !coord(vx) || !coord(vy) || !coord(angle) || !num(skid) || skid < 0 || skid > 1) return null
   const out: WireCar = { x: cx, y, vx, vy, angle, skid }
   const { charge, boost } = x
+  // La carga y el turbo solo se dibujan: por encima del tope se acotan, sin tirar el estado.
   if (charge !== undefined) {
-    if (!num(charge) || charge < 0 || charge > 1) return null
-    out.charge = charge
+    if (!num(charge) || charge < 0) return null
+    out.charge = Math.min(charge, 1)
   }
   if (boost !== undefined) {
-    if (!num(boost) || boost < 0 || boost > BOOST_MAX_S) return null
-    out.boost = boost
+    if (!num(boost) || boost < 0) return null
+    out.boost = Math.min(boost, BOOST_MAX_S)
   }
   return out
 }

@@ -20,7 +20,9 @@ export function newProgress(t: Track, car: Car): Progress {
 /**
  * Avanza el progreso con la posición actual. `dist` es el recorrido total con signo, así que
  * ir y volver sobre la meta o dar la vuelta marcha atrás no suma nada. Una vuelta solo cuenta
- * al cruzar la meta hacia delante habiendo recorrido ≥ LAP_MIN_FRACTION de la vuelta.
+ * al cruzar la meta hacia delante habiendo recorrido ≥ LAP_MIN_FRACTION de la vuelta. La traza
+ * crece sobre la misma lista (la comparten el progreso anterior y el nuevo): copiarla en cada
+ * escalón costaría cada vez más en el entrenamiento, que no tiene límite de vueltas.
  */
 export function updateProgress(p: Progress, t: Track, car: Car, raceMs: number, laps: number): Progress {
   if (p.finishMs !== null) return p
@@ -32,12 +34,9 @@ export function updateProgress(p: Progress, t: Track, car: Car, raceMs: number, 
   let lap = p.lap
   // Cruce hacia delante de la meta de la vuelta siguiente.
   while (dist >= (lap + 1) * t.length && dist - lap * t.length >= LAP_MIN_FRACTION * t.length) lap++
-  let trace = p.trace
+  const { trace } = p
   const k = Math.floor(dist / TRACE_STEP)
-  if (k >= trace.length) {
-    trace = trace.slice()
-    while (trace.length <= k) trace.push(raceMs)
-  }
+  while (trace.length <= k) trace.push(raceMs)
   const finishMs = lap >= laps ? raceMs : null
   return { lap, s, i, dist, finishMs, trace }
 }

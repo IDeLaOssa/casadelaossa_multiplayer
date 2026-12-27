@@ -97,6 +97,17 @@ describe('sensación en la mesa', () => {
     expect(shake()).toBe(0)
   })
 
+  it('sin sacudida no toca la cámara ni consulta el DOM en cada fotograma', () => {
+    const { f, draw } = setup()
+    draw(0, view())
+    const query = vi.spyOn(HTMLElement.prototype, 'querySelector')
+    f.setScroll.mockClear()
+    draw(16, view())
+    draw(32, view())
+    expect(query).not.toHaveBeenCalled()
+    expect(f.setScroll).not.toHaveBeenCalled()
+  })
+
   it('golpe fuerte: partículas y vibración de 12 ms', () => {
     const { draw, sparks, vibrate } = setup()
     draw(0, view())

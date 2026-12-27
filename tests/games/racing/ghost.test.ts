@@ -219,3 +219,24 @@ describe('vuelta cruzada con la traza aún pendiente', () => {
     expect(Math.abs(cut.news[0]!.ms - calm.news[0]!.ms)).toBeLessThanOrEqual(30)
   })
 })
+
+describe('la primera vuelta también es fantasma', () => {
+  const speeds = (first: number, second: number) => (l: number) => (l === 0 ? track.length / first : track.length / second)
+
+  it('1.ª en 40 s y 2.ª en 39 s: hay fantasma tras la 1.ª y la 2.ª es «¡Mejor vuelta!»', () => {
+    const tr = createGhostTracker(track, 'indianapolis')
+    let afterFirst: number | undefined
+    const { news } = drive(tr, speeds(40, 39), 2, -60, 0, (s) => {
+      if (s > track.length + 200) afterFirst ??= loadGhost('indianapolis')?.ms
+    })
+    expect(afterFirst).toBeCloseTo(40_000, -3)
+    expect(news[1]).toMatchObject({ id: 2, record: true })
+    expect(loadGhost('indianapolis')!.ms).toBe(news[1]!.ms)
+  })
+
+  it('si la 1.ª es la más rápida, se queda ella', () => {
+    const { news } = drive(createGhostTracker(track, 'indianapolis'), speeds(39, 40), 2)
+    expect(news[1]).toMatchObject({ record: false })
+    expect(loadGhost('indianapolis')!.ms).toBe(news[0]!.ms)
+  })
+})

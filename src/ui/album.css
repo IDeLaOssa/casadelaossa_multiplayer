@@ -306,7 +306,7 @@ button.sticker { cursor: pointer; }
 .jc-actions { position: sticky; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); z-index: 2; display: flex; flex-direction: column; gap: 8px; background: var(--al-paper); }
 .jc-play { width: 100%; }
 /* Secundario: con borde y sin relleno, para que «Retar» siga mandando. */
-.jc-train { align-self: stretch; min-height: 44px; margin: 0 8px 8px; padding: 0 14px; border: 2px solid var(--al-ink); background: transparent; color: var(--al-ink); font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; }
+.jc-train { align-self: stretch; min-height: 44px; margin: 0 0 8px; padding: 0 14px; border: 2px solid var(--al-ink); background: transparent; color: var(--al-ink); font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; }
 .jc-train[hidden] { display: none; }
 @media (hover: hover) { .jc-train:hover { background: var(--al-ink); color: #fff; } }
 

@@ -108,15 +108,19 @@ describe('turbo y rebufo por la red', () => {
   })
 
   it.each([
-    ['charge > 1', { charge: 1.1 }],
+    ['charge infinita', { charge: Infinity }],
     ['charge negativo', { charge: -0.1 }],
     ['charge NaN', { charge: NaN }],
     ['charge texto', { charge: '1' }],
     ['boost negativo', { boost: -1 }],
-    ['boost más largo que un turbo', { boost: 2 }],
+    ['boost infinito', { boost: Infinity }],
     ['boost null', { boost: null }],
   ])('%s: se rechaza el mensaje', (_n, extra) => {
     expect(parseMsg(st({ car: { ...car, ...extra } }))).toBeNull()
+  })
+
+  it('una carga o un turbo por encima del tope se acotan, sin tirar el estado', () => {
+    expect(parseMsg(st({ car: { ...car, charge: 1.1, boost: 2 } }))).toMatchObject({ car: { charge: 1, boost: 1.1 } })
   })
 
   it('stWire solo los manda cuando hay algo, sin el estado local del rebufo', () => {

@@ -172,6 +172,9 @@ export function releaseDrive(w: World, side: Side, kind: 'layup' | 'dunk', n: nu
   return launch(w, side, n, seed, { make, T: kind === 'dunk' ? DUNK_T : LAYUP_T, kind })
 }
 
+/** Hacia dónde rebota en el aro el tiro fallado de semilla `seed`: abanico de 220° hacia fuera del tablero (-x). */
+export const reboundAngle = (seed: number): number => Math.PI + (rand3(seed)[0] - 0.5) * ((220 * Math.PI) / 180)
+
 /**
  * Avanza el tiro `dt` s. Al llegar al aro: si entra, suma los puntos, comprueba el final
  * (≥ WIN_POINTS o canasta de oro) y saca el rival (`checkReset`); si no, rebota en el aro:
@@ -204,10 +207,9 @@ export function advanceShot(
     if (next.golden || out.score[by] >= WIN_POINTS) out.over = by
     return { world: out, basket: { by, points: sh.points } }
   }
-  // Rebote en el aro: abanico de 220° mirando hacia fuera del tablero (-x).
-  const [r1, r2] = rand3(sh.seed)
-  const ang = Math.PI + (r1 - 0.5) * ((220 * Math.PI) / 180)
-  const speed = 260 + r2 * 120
+  // Rebote en el aro.
+  const ang = reboundAngle(sh.seed)
+  const speed = 260 + rand3(sh.seed)[1] * 120
   next.ball = { x: RIM.x, y: RIM.y, z: 0, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed, vz: 0 }
   next.owner = null
   next.lastTouch = by

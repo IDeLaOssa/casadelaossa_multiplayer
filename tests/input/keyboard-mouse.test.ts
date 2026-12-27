@@ -91,3 +91,74 @@ describe('keyboard-mouse input', () => {
     expect(input.get('aimX')).toBe(0)
   })
 })
+
+describe('teclado con el foco en un control', () => {
+  const press = (target: EventTarget, code: string, type = 'keydown') =>
+    target.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }))
+  const make = (tag: string) => {
+    const el = document.createElement(tag)
+    if (tag === 'a') el.setAttribute('href', '#/menu')
+    document.body.append(el)
+    return el
+  }
+
+  it.each([
+    ['button', 'Space'],
+    ['button', 'Enter'],
+    ['a', 'Enter'],
+    ['input', 'Space'],
+    ['input', 'KeyD'],
+    ['textarea', 'Space'],
+    ['select', 'ArrowUp'],
+  ])('en un %s, %s no llega al juego', (tag, code) => {
+    const input = createKeyboardMouseInput(document.createElement('div'))
+    const el = make(tag)
+    press(el, code)
+    expect([input.get('action1'), input.get('moveX'), input.get('moveY')]).toEqual([0, 0, 0])
+    el.remove()
+    input.destroy()
+  })
+
+  it('con el foco en un botón se sigue pudiendo mover', () => {
+    const input = createKeyboardMouseInput(document.createElement('div'))
+    const el = make('button')
+    press(el, 'KeyD')
+    expect(input.get('moveX')).toBe(1)
+    el.remove()
+    input.destroy()
+  })
+
+  it('soltar la tecla sobre un botón no la deja pulsada', () => {
+    const input = createKeyboardMouseInput(document.createElement('div'))
+    const el = make('button')
+    press(document.body, 'Space')
+    expect(input.get('action1')).toBe(1)
+    press(el, 'Space', 'keyup')
+    expect(input.get('action1')).toBe(0)
+    el.remove()
+    input.destroy()
+  })
+
+  it('pulsar un botón con el ratón no le da el foco ni se lo deja a otro', () => {
+    const input = createKeyboardMouseInput(document.createElement('div'))
+    const a = make('button')
+    const b = make('button')
+    b.append(document.createElement('span'))
+    a.focus()
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    b.firstElementChild!.dispatchEvent(down)
+    expect(down.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(document.body)
+    const onField = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    const field = make('input')
+    field.dispatchEvent(onField)
+    expect(onField.defaultPrevented).toBe(false)
+    for (const el of [a, b, field]) el.remove()
+    input.destroy()
+    // Al soltar el juego, los botones vuelven a lo de siempre.
+    const after = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    make('button').dispatchEvent(after)
+    expect(after.defaultPrevented).toBe(false)
+    document.body.replaceChildren()
+  })
+})

@@ -15,6 +15,18 @@ const MOVE_KEYS: Record<string, [InputAction, number]> = {
   KeyD: ['moveX', 1], ArrowRight: ['moveX', 1],
 }
 
+const FIELDS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
+const PRESSABLE = 'button, a[href]'
+/** Teclas que activan el botón o el enlace con el foco. */
+const PRESS_KEYS = new Set(['Space', 'Enter', 'NumpadEnter'])
+
+/** ¿La tecla ya tiene dueño: un campo, o el botón o enlace que activa? Entonces no llega al juego. */
+function taken(e: KeyboardEvent): boolean {
+  const t = e.target
+  if (!(t instanceof Element)) return false
+  return t.closest(FIELDS) !== null || (PRESS_KEYS.has(e.code) && t.closest(PRESSABLE) !== null)
+}
+
 export function createKeyboardMouseInput(container: HTMLElement): InputSource {
   const down = new Set<string>()
   const buttons = new Set<number>()
@@ -22,7 +34,14 @@ export function createKeyboardMouseInput(container: HTMLElement): InputSource {
   let aimY = 0
   let hasPointer = false
 
-  const onKeyDown = (e: KeyboardEvent) => { down.add(e.code) }
+  const onKeyDown = (e: KeyboardEvent) => { if (!taken(e)) down.add(e.code) }
+  // Pulsado con el ratón, un botón no se queda con el foco: Espacio sigue siendo del juego.
+  const onMouseDown = (e: MouseEvent) => {
+    if (!(e.target instanceof Element) || !e.target.closest(PRESSABLE)) return
+    e.preventDefault()
+    const focused = document.activeElement
+    if (focused instanceof HTMLElement && focused.matches(PRESSABLE)) focused.blur()
+  }
   const onKeyUp = (e: KeyboardEvent) => { down.delete(e.code) }
   // Pointer events: ratón, dedo y lápiz por el mismo camino.
   const aimAt = (e: PointerEvent) => {
@@ -42,6 +61,7 @@ export function createKeyboardMouseInput(container: HTMLElement): InputSource {
   const onBlur = () => { down.clear(); buttons.clear() }
 
   window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('mousedown', onMouseDown, true)
   window.addEventListener('keyup', onKeyUp)
   window.addEventListener('blur', onBlur)
   container.addEventListener('pointermove', onPointerMove)
@@ -76,6 +96,7 @@ export function createKeyboardMouseInput(container: HTMLElement): InputSource {
     hasPointer: () => hasPointer,
     destroy() {
       window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('mousedown', onMouseDown, true)
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
       container.removeEventListener('pointermove', onPointerMove)

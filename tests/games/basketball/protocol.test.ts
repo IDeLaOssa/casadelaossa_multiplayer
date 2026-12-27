@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { MATCH_MS } from '../../../src/games/basketball/config'
+import { MATCH_MS, RIM } from '../../../src/games/basketball/config'
+import { initialWorld, type ShotInFlight } from '../../../src/games/basketball/physics'
 import { parseMsg, stWire, type StMsg } from '../../../src/games/basketball/protocol'
+import { driveKind, releaseDrive, releaseShot } from '../../../src/games/basketball/shot'
 
 const pl = { x: 300, y: 350, vx: 10, vy: -20, fx: 1, fy: 0, state: 'free' as const, stateMs: 0, meterMs: 0, dribbleCd: 0, stealCd: 0 }
 const st = (extra: Record<string, unknown> = {}) => ({ t: 'st', seq: 5, pl, hseq: 2, own: 'host', ko: 0, ...extra })
@@ -18,8 +20,8 @@ describe('parseMsg: ida y vuelta', () => {
     ['st con tiro en el aire', st({ b: ball, hold: true, lt: 'host', mc: null, shot })],
     ['st con finta', st({ pl: { ...pl, state: 'fake', stateMs: 200 } })],
     ['tiro con kind, timing y contest', st({ b: ball, hold: true, shot: { ...shot, kind: 'jump', timing: 'green', contest: 0.5 } })],
-    ['bandeja', st({ b: ball, hold: true, shot: { ...shot, points: 2, T: 380, kind: 'layup' } })],
-    ['mate', st({ b: ball, hold: true, shot: { ...shot, points: 2, T: 300, kind: 'dunk', contest: 0 } })],
+    ['bandeja', st({ b: ball, hold: true, shot: { ...shot, from: { x: 780, y: 350 }, points: 2, T: 380, kind: 'layup' } })],
+    ['mate', st({ b: ball, hold: true, shot: { ...shot, from: { x: 830, y: 350 }, points: 2, T: 300, kind: 'dunk', contest: 0 } })],
     ['tiro muy tarde', st({ b: ball, hold: true, shot: { ...shot, timing: 'veryLate', contest: 1 } })],
     ['st con tiro de 2 que falla', st({ b: ball, hold: true, shot: { ...shot, points: 2, make: false, T: 300 } })],
     ['st del anfitrión', st({ b: ball, ...host })],
@@ -53,8 +55,12 @@ describe('parseMsg: rechazos', () => {
     ['NaN en el jugador', st({ pl: { ...pl, x: NaN } })],
     ['estado desconocido', st({ pl: { ...pl, state: 'flying' } })],
     ['medidor negativo', st({ pl: { ...pl, meterMs: -1 } })],
-    ['medidor desmedido', st({ pl: { ...pl, meterMs: 1e9 } })],
-    ['medidor por encima de 950 ms', st({ pl: { ...pl, meterMs: 951 } })],
+    ['medidor infinito', st({ pl: { ...pl, meterMs: Infinity } })],
+    ['mate lejos del aro', st({ b: ball, shot: { ...shot, points: 2, T: 300, kind: 'dunk' } })],
+    ['bandeja lejos del aro', st({ b: ball, shot: { ...shot, points: 2, T: 380, kind: 'layup' } })],
+    ['tiro desde fuera de la pista', st({ b: ball, shot: { ...shot, from: { x: -500, y: 350 } } })],
+    ['tiro desde muy por debajo de la pista', st({ b: ball, shot: { ...shot, from: { x: 500, y: 5000 } } })],
+    ['tiro más allá de su vuelo', st({ b: ball, shot: { ...shot, t: 981 } })],
     ['kind desconocido', st({ b: ball, shot: { ...shot, kind: 'hook' } })],
     ['timing desconocido', st({ b: ball, shot: { ...shot, timing: 'perfect' } })],
     ['contest negativo', st({ b: ball, shot: { ...shot, contest: -0.1 } })],
@@ -142,5 +148,43 @@ describe('stWire', () => {
     const w = stWire({ seq: 2, pl, hseq: 0, own: 'host', ko: 0, ...host, clock: 1234.56, pause: 99.6 }) as Record<string, unknown>
     expect(w).toMatchObject({ epoch: 'abc', score: { host: 19, guest: 2 }, clock: 1235, golden: false, pause: 100, over: null })
     expect(parseMsg(w)).not.toBeNull()
+  })
+})
+
+describe('versión antigua y tiros legítimos', () => {
+  it.each([951, 1199, 1e9])('un medidor de %d ms se acota a 950 en vez de tirar el estado', (meterMs) => {
+    const msg = parseMsg(st({ pl: { ...pl, state: 'shooting', meterMs } }))
+    expect(msg).toMatchObject({ pl: { meterMs: 950 } })
+  })
+
+  it('ningún tiro de la simulación se rechaza en todo su vuelo, con o sin kind', () => {
+    let n = 0
+    let drives = 0
+    for (let x = 22; x <= 978; x += 41) {
+      for (let y = 22; y <= 678; y += 41) {
+        const w = initialWorld()
+        const d = Math.hypot(RIM.x - x, RIM.y - y) || 1
+        Object.assign(w.players.host, { x, y, vx: ((RIM.x - x) / d) * 240, vy: ((RIM.y - y) / d) * 240 })
+        const drive = driveKind(w, 'host')
+        const shots = [releaseShot(w, 'host', 620, 1, 7).shot!]
+        if (drive) {
+          drives++
+          shots.push(releaseDrive(w, 'host', drive, 2, 7).shot!)
+        }
+        for (const s of shots) {
+          const old: ShotInFlight = { ...s }
+          delete old.kind
+          for (const sh of [s, old]) {
+            for (const t of [0, sh.T / 2, sh.T - 0.01]) {
+              const wire = stWire({ seq: 1, pl, hseq: 0, own: 'host', ko: 0, b: ball, shot: { ...sh, t } })
+              expect(parseMsg(wire), `${x},${y} ${sh.kind}`).not.toBeNull()
+              n++
+            }
+          }
+        }
+      }
+    }
+    expect(n).toBeGreaterThan(2000)
+    expect(drives).toBeGreaterThan(10)
   })
 })
