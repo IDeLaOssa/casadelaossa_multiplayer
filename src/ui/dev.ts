@@ -3,6 +3,7 @@
  * en las entradas del build). Monta una pantalla sin pasar por Firebase:
  *   /casadelaossa_multiplayer/dev/ui.html?screen=login|avatar|denied|error|gallery
  */
+import './fonts.css'
 import './styles.css'
 import './album.css'
 import { AVATAR_OPTIONS } from '../shared/avatar/model'

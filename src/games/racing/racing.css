@@ -10,7 +10,7 @@
   gap: 0.5rem;
   width: 100%;
   color: var(--chalk, #f3ecdc);
-  font-family: var(--font, 'Barlow', system-ui, sans-serif);
+  font-family: var(--font, system-ui, sans-serif);
 }
 .rc-root[data-theme='city'] { --rc-bg: #5d626b; }
 .rc-root[data-theme='dirt'] { --rc-bg: #5b8a39; }
@@ -64,8 +64,8 @@
 }
 .rc-root .rc-hud-row { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; }
 .rc-root .rc-lap { font-weight: 700; font-size: 0.85rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted, #b4c4b8); }
-.rc-root .rc-time { font-family: var(--font-display, 'Anton', Impact, sans-serif); font-size: 1.15rem; letter-spacing: 0.04em; }
-.rc-root .rc-pos { font-family: var(--font-display, 'Anton', Impact, sans-serif); font-size: 1.6rem; color: var(--amber, #ffd23f); }
+.rc-root .rc-time { font-family: var(--font-display, sans-serif); font-size: 1.15rem; letter-spacing: 0.04em; }
+.rc-root .rc-pos { font-family: var(--font-display, sans-serif); font-size: 1.6rem; color: var(--amber, #ffd23f); }
 .rc-root .rc-gap { font-weight: 700; font-size: 0.95rem; }
 .rc-root .rc-gap[data-sign='behind'] { color: #fca5a5; }
 .rc-root .rc-gap[data-sign='ahead'] { color: #86efac; }
@@ -102,7 +102,7 @@
   top: 24%;
   left: 50%;
   transform: translate(-50%, -50%);
-  font-family: var(--font-display, 'Anton', Impact, sans-serif);
+  font-family: var(--font-display, sans-serif);
   font-size: clamp(2.6rem, 10vmin, 5.5rem);
   line-height: 1;
   color: var(--amber, #ffd23f);
@@ -153,7 +153,7 @@
 }
 .rc-root .rc-result p { margin: 0.15rem 0; }
 .rc-root .rc-result-title {
-  font-family: var(--font-display, 'Anton', Impact, sans-serif);
+  font-family: var(--font-display, sans-serif);
   font-size: 1.7rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -195,7 +195,7 @@
   height: 78px;
   border: 2px solid rgba(0, 0, 0, 0.45);
   border-radius: 999px;
-  font: 700 0.85rem var(--font, 'Barlow', system-ui, sans-serif);
+  font: 700 0.85rem var(--font, system-ui, sans-serif);
   color: #0b1220;
   background: #e5e7eb;
   opacity: 0.85;
@@ -279,7 +279,7 @@
   padding: 0 0.6rem;
   border: 1px solid rgba(229, 231, 235, 0.55);
   border-radius: 999px;
-  font: 700 0.72rem var(--font, 'Barlow', system-ui, sans-serif);
+  font: 700 0.72rem var(--font, system-ui, sans-serif);
   color: #e5e7eb;
   background: rgba(15, 23, 42, 0.7);
   white-space: nowrap;

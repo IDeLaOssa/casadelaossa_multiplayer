@@ -15,7 +15,7 @@
   gap: 16px;
   align-items: flex-start;
   color: var(--ink);
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: var(--font, system-ui, sans-serif);
 }
 
 .chess-root .chess-main {

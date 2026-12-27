@@ -13,8 +13,8 @@
   --al-red: #c81e2b;
   --al-yellow: #ffcc1d;
   --al-foil: repeating-linear-gradient(115deg, #ffd84a 0 14px, #fff3b0 14px 22px, #f7a823 22px 36px, #ffe88a 36px 46px);
-  --al-display: 'Bowlby One', 'Arial Black', sans-serif;
-  --al-text: 'Archivo Narrow', 'Arial Narrow', system-ui, sans-serif;
+  --al-display: 'Casa Título', var(--al-text);
+  --al-text: 'Casa Texto', system-ui, sans-serif;
   --nav-h: 64px;
 }
 
@@ -421,6 +421,9 @@ button.sticker { cursor: pointer; }
   .pf-match .pf-analyze { order: 2; }
 }
 @media (max-width: 370px) {
+  .section-nav a { font-size: 13px; }
+  .album-games { gap: 4px; }
+  .album-games a { font-size: 11px; letter-spacing: -0.02em; }
   .jc-name, .jc-elo { font-size: 23px; }
   .rank-table :is(.games, th:nth-child(3)) { display: none; }
   .pf-card { grid-template-columns: 124px minmax(0, 1fr); gap: 12px; }

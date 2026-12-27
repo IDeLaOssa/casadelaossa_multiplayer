@@ -12,9 +12,7 @@
 import type { InputAction, InputSource } from '../../core/contracts'
 import { createLocalSession } from '../local-session'
 import { avatarThumb } from '../../ui/components/avatar-thumb'
-import '@fontsource/anton/400.css'
-import '@fontsource/barlow/400.css'
-import '@fontsource/barlow/700.css'
+import '../../ui/fonts.css'
 import '../../ui/styles.css'
 import { futsalModule } from './index'
 

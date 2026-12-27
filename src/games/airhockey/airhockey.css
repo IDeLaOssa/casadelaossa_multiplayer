@@ -7,10 +7,10 @@
   gap: 0.6rem;
   width: 100%;
   color: var(--chalk, #f3ecdc);
-  font-family: var(--font, 'Barlow', system-ui, sans-serif);
+  font-family: var(--font, system-ui, sans-serif);
 }
 
-/* Marcador «Estadio»: fondo negro, nombres en Anton y goles en ámbar. */
+/* Marcador «Estadio»: fondo negro, nombres en rótulo y goles en ámbar. */
 .ah-root .ah-score {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
@@ -27,7 +27,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-display, 'Anton', Impact, sans-serif);
+  font-family: var(--font-display, sans-serif);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted, #b4c4b8);
@@ -35,7 +35,7 @@
 .ah-root .ah-me { color: #facc15; }
 .ah-root .ah-rival { text-align: right; color: #ef4444; }
 .ah-root .ah-board {
-  font-family: var(--font-display, 'Anton', Impact, sans-serif);
+  font-family: var(--font-display, sans-serif);
   font-size: 2rem;
   line-height: 1.1;
   color: var(--amber, #ffd23f);

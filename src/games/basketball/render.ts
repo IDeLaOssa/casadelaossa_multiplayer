@@ -401,7 +401,7 @@ export function createCourtRenderer(
         overlay = layer(5000)
         warn = this.add
           .text(-1000, -1000, SHOOT_WARN, {
-            fontFamily: 'Barlow, system-ui, sans-serif',
+            fontFamily: '"Casa Texto", system-ui, sans-serif',
             fontStyle: 'bold',
             fontSize: '26px',
             color: '#fde047',
@@ -413,7 +413,7 @@ export function createCourtRenderer(
           .setVisible(false)
         basketText = this.add
           .text(RIM.x + MX, RIM.y + MT - 44, '+2', {
-            fontFamily: 'Anton, Impact, sans-serif',
+            fontFamily: '"Casa Rótulo", sans-serif',
             fontSize: '64px',
             color: BASKET_T_COLORS.mine,
             stroke: '#000000',
