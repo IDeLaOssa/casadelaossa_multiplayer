@@ -1181,3 +1181,41 @@ describe('startAirHockey: estadísticas', () => {
   })
 })
 
+
+describe('startAirHockey: el peloteo viaja con el disco', () => {
+  const puck = { x: 250, y: MID - 5, vx: 0, vy: 400 }
+
+  it('el que cede manda rally y el que recibe calcula el mismo nivel', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    const world = liveWorld({ x: 250, y: MID + 5, vx: 0, vy: -600 })
+    world.rally = 13
+    start(host, clock, world)
+    start(guest, clock)
+    clock.advance(500)
+    expect(sts(host).find((m) => m.own === 'guest')!.rally).toBe(13)
+    expect(guest.last().world.rally).toBe(13)
+    expect(host.last().world.rally).toBe(13)
+  })
+
+  it('un traspaso sin rally (versión anterior) deja el contador a 0', () => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    const world = liveWorld({ x: 250, y: 700, vx: 0, vy: 0 })
+    world.rally = 9
+    start(host, clock, world)
+    pair.inject('guest', guestSt(1, { x: 250, y: 100 }, { hseq: 1, own: 'host', p: puck }))
+    clock.advance(TICK * 2 + 1)
+    expect(host.last().world.rally).toBe(0)
+  })
+
+  it('el traspaso con rally lo recupera, y a ese nivel el disco supera la velocidad base', () => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    start(host, clock)
+    pair.inject('guest', guestSt(1, { x: 250, y: 100 }, { hseq: 1, own: 'host', p: { ...puck, vy: 1500 }, rally: 24 }))
+    clock.advance(TICK + 1)
+    expect(host.last().world.rally).toBe(24)
+    expect(host.last().world.puck.vy).toBeGreaterThan(1300)
+  })
+})

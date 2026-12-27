@@ -1,6 +1,7 @@
 import type { GameInstance, GameModule, MatchSession } from '../../core/contracts'
 import { TABLE_H, TABLE_W } from './config'
 import { startAirHockey, type View } from './controller'
+import { touchLift } from './feel'
 import { initialWorld, type Side, type Vec } from './physics'
 import type { TableRenderer } from './render'
 import './airhockey.css'
@@ -63,6 +64,15 @@ export function mountAirHockey(container: HTMLElement, session: MatchSession): G
 
   // ---- puntero → mundo ----
   const home = initialWorld().mallets[mySide]
+  // Con el dedo, el mazo va un poco por encima para que se vea. La mesa del invitado se ve girada,
+  // así que «arriba» en pantalla es la portería rival para los dos.
+  let touch = false
+  const notePointer = (e: Event) => {
+    touch = (e as PointerEvent).pointerType === 'touch'
+  }
+  container.addEventListener('pointerdown', notePointer)
+  container.addEventListener('pointermove', notePointer)
+
   /** `px` llega en px de `container`; el lienzo puede estar escalado (FIT) y desplazado dentro. */
   function toWorld(px: Vec): Vec {
     const canvas = stage.querySelector('canvas')
@@ -70,7 +80,9 @@ export function mountAirHockey(container: HTMLElement, session: MatchSession): G
     if (!cr || cr.width <= 0 || cr.height <= 0) return { x: home.x, y: home.y }
     const kr = container.getBoundingClientRect()
     const x = ((px.x - (cr.left - kr.left)) / cr.width) * TABLE_W
-    const y = ((px.y - (cr.top - kr.top)) / cr.height) * TABLE_H
+    let screenY = px.y - (cr.top - kr.top)
+    if (touch) screenY -= touchLift(cr.height - screenY)
+    const y = (screenY / cr.height) * TABLE_H
     return mySide === 'guest' ? { x: TABLE_W - x, y: TABLE_H - y } : { x, y }
   }
 
@@ -121,6 +133,8 @@ export function mountAirHockey(container: HTMLElement, session: MatchSession): G
       if (destroyed) return
       destroyed = true
       controller.stop()
+      container.removeEventListener('pointerdown', notePointer)
+      container.removeEventListener('pointermove', notePointer)
       table?.destroy()
       table = null
       root.remove()

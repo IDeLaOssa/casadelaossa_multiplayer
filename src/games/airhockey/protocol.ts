@@ -1,3 +1,4 @@
+import { RALLY_MAX } from './config'
 import type { Body, Side, Vec } from './physics'
 
 /** Parte del st que solo manda el anfitrión: es la autoridad del marcador y del final. */
@@ -25,6 +26,8 @@ export type StMsg = {
   p?: Body
   /** Al repetir un traspaso: ms desde que se cedió `p` (para adelantarlo también eso). */
   age?: number
+  /** Golpes seguidos sin gol, junto al disco `p`; sin él vale 0. */
+  rally?: number
   g?: number
 } & Partial<HostPart>
 
@@ -75,6 +78,10 @@ function parseSt(x: Obj): StMsg | null {
     if (!seqOk(x.age) || !out.p) return null
     out.age = x.age
   }
+  if (x.rally !== undefined) {
+    if (!seqOk(x.rally) || x.rally > RALLY_MAX || !out.p) return null
+    out.rally = x.rally
+  }
   if (x.g !== undefined) {
     if (!seqOk(x.g)) return null
     out.g = x.g
@@ -113,6 +120,7 @@ export function stWire(s: Omit<StMsg, 't'>): Record<string, unknown> {
   const out: Record<string, unknown> = { t: 'st', seq: s.seq, m: { x: r1(s.m.x), y: r1(s.m.y) }, hseq: s.hseq, own: s.own }
   if (s.p) out.p = { x: r1(s.p.x), y: r1(s.p.y), vx: r1(s.p.vx), vy: r1(s.p.vy) }
   if (s.p && s.age !== undefined) out.age = Math.max(0, Math.round(s.age))
+  if (s.p && s.rally) out.rally = Math.min(RALLY_MAX, s.rally)
   if (s.g !== undefined) out.g = s.g
   if (s.epoch !== undefined && s.score && s.pauseMs !== undefined && s.over !== undefined) {
     Object.assign(out, { epoch: s.epoch, score: { host: s.score.host, guest: s.score.guest }, pauseMs: Math.round(s.pauseMs), over: s.over })

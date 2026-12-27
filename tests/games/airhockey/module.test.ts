@@ -244,6 +244,29 @@ describe('módulo del air hockey', () => {
     expect(ctl.toWorld!({ x: 260, y: 470 })).toEqual({ x: 0, y: 0 })
   })
 
+  /** pointerdown con su tipo (jsdom no tiene PointerEvent). */
+  const pointer = (el: Element, pointerType: string) => {
+    const e = new MouseEvent('pointerdown', { bubbles: true })
+    Object.defineProperty(e, 'pointerType', { value: pointerType })
+    el.dispatchEvent(e)
+  }
+
+  it.each(['host', 'guest'] as const)('con el dedo, el mazo de %s va 34 px hacia la portería rival; con ratón, no', async (side) => {
+    const { container } = setup(side)
+    await flush()
+    const canvas = container.querySelector('canvas')!
+    container.getBoundingClientRect = () => rect(0, 0, 250, 450)
+    canvas.getBoundingClientRect = () => rect(0, 0, 250, 450) // escala 0,5
+    // En pantalla, «arriba» es la portería rival para los dos: el invitado ve la mesa girada.
+    const world = (px: Vec) => (side === 'host' ? { x: px.x * 2, y: px.y * 2 } : { x: TABLE_W - px.x * 2, y: TABLE_H - px.y * 2 })
+    pointer(canvas, 'touch')
+    expect(ctl.toWorld!({ x: 100, y: 300 })).toEqual(world({ x: 100, y: 266 }))
+    // Junto al borde de abajo no hay desplazamiento: se puede defender la línea propia.
+    expect(ctl.toWorld!({ x: 100, y: 445 })).toEqual(world({ x: 100, y: 445 }))
+    pointer(canvas, 'mouse')
+    expect(ctl.toWorld!({ x: 100, y: 300 })).toEqual(world({ x: 100, y: 300 }))
+  })
+
   it('destroy() antes de que termine la carga diferida no llega a crear la mesa', async () => {
     const { container, game } = setup('host')
     game.destroy()

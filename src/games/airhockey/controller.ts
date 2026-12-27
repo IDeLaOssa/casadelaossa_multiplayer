@@ -1,5 +1,5 @@
 import type { MatchSession } from '../../core/contracts'
-import { MALLET_R, PUCK_R, START_PAUSE_MS, TABLE_H, TABLE_W, TICK_HZ, winGoals } from './config'
+import { CONTACT_GAP, HIT_MIN_SPEED, MALLET_R, PUCK_R, START_PAUSE_MS, TABLE_H, TABLE_W, TICK_HZ, winGoals } from './config'
 import { createTrack, RIVAL_DELAY_MS } from './interp'
 import { clampToHalf, drift, initialWorld, step, type Body, type Side, type Vec, type World } from './physics'
 import { parseMsg, stWire, type AhMsg, type StMsg } from './protocol'
@@ -42,8 +42,6 @@ const MAX_LATENCY_MS = 250
 const SMOOTH = 0.25
 /** Distancia de contacto disco-mazo (con un pequeño margen) para contar un golpe. */
 const HIT_DIST = PUCK_R + MALLET_R + 1
-/** Velocidad mínima (u/s) del mazo hacia el disco para que el contacto cuente como golpe. */
-const HIT_MIN_SPEED = 30
 const SNAP_ERR = 80
 
 // sessionStorage puede no existir o fallar (modo privado): entonces se sigue sin él.
@@ -170,7 +168,7 @@ export function startAirHockey(
   /** Mayor `hseq` visto en el rival: si llega al de mi traspaso, ya lo tiene. */
   let rivalHseq = -1
   /** Traspaso que hice y el rival aún no ha confirmado: se repite en cada st, con su edad. */
-  let handoff: { hseq: number; p: Body; at: number } | null = null
+  let handoff: { hseq: number; p: Body; rally: number; at: number } | null = null
   /** Si no soy dueño: dónde creo que está el disco. `corr`: corrección que aún se dibuja (en los dos casos). */
   let est: Body = { ...world.puck }
   let corr: Vec = { x: 0, y: 0 }
@@ -234,6 +232,7 @@ export function startAirHockey(
     if (!force && !active()) return
     const p = own === me ? world.puck : handoff?.p
     const age = own !== me && handoff ? clock.now() - handoff.at : undefined
+    const rally = own === me ? world.rally : handoff?.rally
     send(
       stWire({
         seq: ++seq,
@@ -242,6 +241,7 @@ export function startAirHockey(
         own,
         ...(p ? { p } : {}),
         ...(age !== undefined ? { age } : {}),
+        ...(p && rally ? { rally } : {}),
         ...role.stExtra(),
         ...over,
       }),
@@ -266,13 +266,15 @@ export function startAirHockey(
     while (left > 1e-9) {
       const d = Math.min(left, DT)
       left -= d
-      p = drift(p, d, inRivalHalf(p) ? [] : [world.mallets[me]])
+      p = drift(p, d, inRivalHalf(p) ? [] : [world.mallets[me]], world.rally)
     }
     return p
   }
 
   /** Disco del rival recibido: lo que creo que vale ahora, y el salto se dibuja poco a poco. */
-  function setEstimate(p: Body) {
+  function setEstimate(p: Body, rally: number) {
+    // El contador lo lleva el dueño: así los dos calculan el mismo nivel.
+    world = { ...world, rally }
     const next = driftEstimate(p, latencyMs() / 1000)
     carryCorrection(est, next)
     est = next
@@ -314,7 +316,7 @@ export function startAirHockey(
     hseq += 1
     own = rival
     const p = { ...world.puck }
-    handoff = { hseq, p, at: clock.now() }
+    handoff = { hseq, p, rally: world.rally, at: clock.now() }
     // Lo dibujado sigue igual: la corrección pendiente se mantiene.
     est = { ...p }
     sendSt()
@@ -325,7 +327,7 @@ export function startAirHockey(
    * llevaba repitiéndose), con los mazos quietos donde están como obstáculo. Si al
    * adelantarlo vuelve a la mitad rival, el siguiente paso lo devuelve.
    */
-  function takeOver(p: Body, ageMs: number, shownBase: Vec) {
+  function takeOver(p: Body, rally: number, ageMs: number, shownBase: Vec) {
     // El disco llega a mi mitad por un traspaso: cuento un golpe del rival con la velocidad que trae.
     // No distingo si fue mi propio golpe rebotado en el fondo sin tocar el mazo rival; en ese caso cuenta igual.
     const speed = Math.hypot(p.vx, p.vy)
@@ -333,8 +335,11 @@ export function startAirHockey(
     touching.host = false
     touching.guest = false
     const ms = Math.min(MAX_TAKEOVER_MS, latencyMs() + ageMs)
-    const puck = drift(p, ms / 1000, [world.mallets.host, world.mallets.guest])
-    world = { ...world, puck, pauseMs: 0 }
+    const puck = drift(p, ms / 1000, [world.mallets.host, world.mallets.guest], rally)
+    // Si el mazo rival sigue pegado al disco, ese golpe ya está contado.
+    const m = world.mallets[rival]
+    const contact = { host: false, guest: false, [rival]: Math.hypot(puck.x - m.x, puck.y - m.y) < HIT_DIST - 1 + CONTACT_GAP }
+    world = { ...world, puck, rally, contact, pauseMs: 0 }
     carryCorrection(shownBase, puck)
   }
 
@@ -356,18 +361,18 @@ export function startAirHockey(
       handoff = null
       if (own === me) {
         // Antes de ready() es historial (acabo de recargar): ese disco ya es viejo.
-        if (msg.p && isReady) takeOver(msg.p, msg.age ?? 0, shownBase)
+        if (msg.p && isReady) takeOver(msg.p, msg.rally ?? 0, msg.age ?? 0, shownBase)
         else if (!wasOwner) {
           // Me toca sin un disco fiable (recargué, o el rival recargó tras cedérmelo):
           // saco desde mi mitad con la pausa de salida.
-          world = { ...world, puck: kickoffPuck(me), pauseMs: START_PAUSE_MS }
+          world = { ...world, puck: kickoffPuck(me), rally: 0, pauseMs: START_PAUSE_MS }
           carryCorrection(shownBase, world.puck)
         }
       } else {
         if (wasOwner) est = shownBase
-        if (msg.p) setEstimate(msg.p)
+        if (msg.p) setEstimate(msg.p, msg.rally ?? 0)
       }
-    } else if (msg.hseq === hseq && own === rival && msg.own === rival && msg.p) setEstimate(msg.p)
+    } else if (msg.hseq === hseq && own === rival && msg.own === rival && msg.p) setEstimate(msg.p, msg.rally ?? 0)
   }
 
   // ---- bucle ----
@@ -483,7 +488,7 @@ export function startAirHockey(
       if (!ok(score.host) || !ok(score.guest)) return
       resumed = true
       world = { ...world, score: { host: score.host, guest: score.guest } }
-      if (own === me) world = { ...world, puck: initialWorld().puck, pauseMs: START_PAUSE_MS }
+      if (own === me) world = { ...world, puck: initialWorld().puck, rally: 0, pauseMs: START_PAUSE_MS }
       sendSt()
     }
 

@@ -12,6 +12,8 @@ import {
   TABLE_W,
   WALL_E,
   WIN_GOALS,
+  puckMaxSpeed,
+  rallyLevel,
 } from '../../../src/games/airhockey/config'
 import {
   clampToHalf,
@@ -265,7 +267,8 @@ describe('robustez', () => {
           expect(d).toBeGreaterThanOrEqual(PUCK_R + MALLET_R - 1e-6)
         }
       }
-      expect(Math.hypot(w.puck.vx, w.puck.vy)).toBeLessThanOrEqual(PUCK_MAX_SPEED + 1e-6)
+      // El tope sube con el peloteo (un 8 % por nivel).
+      expect(Math.hypot(w.puck.vx, w.puck.vy)).toBeLessThanOrEqual(puckMaxSpeed(rallyLevel(w.rally)) + 1e-6)
       if (w.over) {
         w = initialWorld()
       }

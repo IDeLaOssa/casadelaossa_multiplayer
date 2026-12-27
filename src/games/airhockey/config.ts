@@ -16,6 +16,44 @@ export const MALLET_E = 0.95
 export const TICK_HZ = 60
 export const SUBSTEPS = 4
 
+// ---- Peloteo que acelera ----
+/** Golpes de mazo seguidos sin gol para subir un nivel. */
+export const RALLY_HITS_PER_LEVEL = 6
+export const RALLY_MAX_LEVEL = 4
+/** Tope del contador (es lo que admite el protocolo). */
+export const RALLY_MAX = 999
+/** La velocidad máxima crece esta fracción por nivel. */
+export const RALLY_SPEED_STEP = 0.08
+/** Velocidad mínima (u/s) del disco tras un golpe: a nivel 0, y lo que suma cada nivel. */
+export const HIT_PUCK_SPEED = 380
+export const HIT_PUCK_SPEED_STEP = 60
+/** Velocidad mínima (u/s) del mazo hacia el disco para que el contacto cuente como golpe. */
+export const HIT_MIN_SPEED = 30
+/** El disco tiene que separarse esto (u) del mazo para que otro contacto sea otro golpe. */
+export const CONTACT_GAP = 4
+
+export const rallyLevel = (rally: number) => Math.min(RALLY_MAX_LEVEL, Math.floor(rally / RALLY_HITS_PER_LEVEL))
+export const puckMaxSpeed = (level: number) => PUCK_MAX_SPEED * (1 + RALLY_SPEED_STEP * level)
+export const minHitSpeed = (level: number) => HIT_PUCK_SPEED + HIT_PUCK_SPEED_STEP * level
+
+// ---- Mazo táctil ----
+/** Con el dedo, el mazo se dibuja estos px por encima (hacia la portería rival) para no taparlo. */
+export const TOUCH_LIFT_PX = 34
+/** Junto al borde inferior de la mesa el desplazamiento se quita: 0 a `ZERO` px o menos, entero a `ZERO + RAMP`. */
+export const TOUCH_LIFT_ZERO_PX = 16
+export const TOUCH_LIFT_RAMP_PX = 68
+
+// ---- Sensación (solo dibujo) ----
+/** Un golpe es fuerte si el disco sale al menos a esta velocidad (u/s). */
+export const HARD_HIT_SPEED = 800
+export const JUICE = {
+  hit: { vibrateMs: 12, particles: 12 },
+  goal: { shake: { px: 10, ms: 90 }, vibrateMs: 40 },
+}
+/** Cuánto se ve «¡Más rápido!» y el destello de la banda (ms). */
+export const FASTER_MS = 900
+export const FLASH_MS = 200
+
 export const WIN_GOALS = 7
 
 /**

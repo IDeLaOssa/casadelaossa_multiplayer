@@ -1,18 +1,23 @@
 import {
+  CONTACT_GAP,
   FRICTION_PER_S,
   GOAL_PAUSE_MS,
   GOAL_W,
+  HIT_MIN_SPEED,
   MALLET_E,
   MALLET_MAX_SPEED,
   MALLET_R,
-  PUCK_MAX_SPEED,
   PUCK_R,
+  RALLY_MAX,
   START_PAUSE_MS,
   SUBSTEPS,
   TABLE_H,
   TICK_HZ,
   TABLE_W,
   WALL_E,
+  minHitSpeed,
+  puckMaxSpeed,
+  rallyLevel,
   winGoals,
 } from './config'
 
@@ -27,6 +32,10 @@ export type World = {
   pauseMs: number
   tick: number
   over: Side | null
+  /** Golpes de mazo seguidos sin gol: fija el nivel de velocidad. Viaja con el disco. */
+  rally: number
+  /** El mazo de cada lado sigue pegado al disco desde su último golpe (no se cuenta dos veces). */
+  contact: Record<Side, boolean>
 }
 
 const GOAL_L = (TABLE_W - GOAL_W) / 2
@@ -54,6 +63,8 @@ export function initialWorld(): World {
     pauseMs: START_PAUSE_MS,
     tick: 0,
     over: null,
+    rally: 0,
+    contact: { host: false, guest: false },
   }
 }
 
@@ -191,7 +202,7 @@ function unsqueeze(p: Body, mallets: Body[]) {
  * poste): retrocede hasta tocarlo, sin salir de su mitad. Así el disco no salta al
  * otro lado del mazo. Sin `sides` (drift), los mazos son obstáculos fijos.
  */
-function resolvePuck(p: Body, mallets: Body[], sides?: Side[]) {
+function resolvePuck(p: Body, mallets: Body[], maxSpeed: number, sides?: Side[]) {
   for (let i = 0; i < 3; i++) {
     for (const m of mallets) collideCircle(p, m, { x: m.vx, y: m.vy }, SUM_R, MALLET_E)
     for (const post of POSTS) collideCircle(p, post, { x: 0, y: 0 }, PUCK_R, WALL_E)
@@ -199,7 +210,38 @@ function resolvePuck(p: Body, mallets: Body[], sides?: Side[]) {
   }
   if (sides) mallets.forEach((m, k) => blockMallet(m, p, sides[k]))
   unsqueeze(p, mallets)
-  limitSpeed(p, PUCK_MAX_SPEED)
+  limitSpeed(p, maxSpeed)
+}
+
+/**
+ * Cuenta los golpes de este subpaso (antes de resolver el choque): un mazo que llega al disco
+ * moviéndose hacia él, sin estar ya pegado desde el golpe anterior. Un disco que rebota en un
+ * mazo parado no es un golpe. Devuelve si ha habido alguno.
+ */
+function countHits(w: World, mallets: Body[]): boolean {
+  let hit = false
+  SIDES.forEach((side, k) => {
+    const m = mallets[k]
+    const dx = w.puck.x - m.x
+    const dy = w.puck.y - m.y
+    const d = Math.hypot(dx, dy)
+    if (d >= SUM_R + CONTACT_GAP) w.contact[side] = false
+    else if (d < SUM_R && d > 0 && !w.contact[side] && (m.vx * dx + m.vy * dy) / d > HIT_MIN_SPEED) {
+      w.contact[side] = true
+      w.rally = Math.min(RALLY_MAX, w.rally + 1)
+      hit = true
+    }
+  })
+  return hit
+}
+
+/** Tras un golpe, el disco sale al menos a `min` u/s, en la dirección que lleva. */
+function boost(p: Body, min: number) {
+  const s = Math.hypot(p.vx, p.vy)
+  if (s > 1e-9 && s < min) {
+    p.vx = (p.vx / s) * min
+    p.vy = (p.vy / s) * min
+  }
 }
 
 /** El mazo `m` (de `side`) que sigue dentro del disco retrocede, alejándose de él, hasta tocarlo. */
@@ -235,23 +277,25 @@ function restingPuck(side: Side, mallets: Body[]): Body {
  * Avanza el disco `dt` s con bandas, postes, fricción y, si se pasan, unos mazos
  * quietos en su sitio (con su velocidad para el golpe); sin goles. Sirve para
  * estimar o adelantar un disco sin mover los mazos; si llega a una portería se
- * queda en la boca (el gol lo decide quien lo simula).
+ * queda en la boca (el gol lo decide quien lo simula). `rally` fija la velocidad máxima;
+ * aquí no se cuentan golpes (eso lo hace quien es dueño del disco).
  */
-export function drift(b: Body, dt: number, mallets: Body[] = []): Body {
+export function drift(b: Body, dt: number, mallets: Body[] = [], rally = 0): Body {
   const p = { ...b }
+  const max = puckMaxSpeed(rallyLevel(rally))
   let left = dt
   while (left > 1e-9) {
     const d = Math.min(left, 1 / TICK_HZ)
     left -= d
     const h = d / SUBSTEPS
     const friction = FRICTION_PER_S ** h
-    limitSpeed(p, PUCK_MAX_SPEED)
+    limitSpeed(p, max)
     for (let i = 0; i < SUBSTEPS; i++) {
       p.x += p.vx * h
       p.y += p.vy * h
       p.vx *= friction
       p.vy *= friction
-      resolvePuck(p, mallets)
+      resolvePuck(p, mallets, max)
     }
   }
   p.y = clamp(p.y, -PUCK_R, TABLE_H + PUCK_R)
@@ -266,6 +310,8 @@ function cloneWorld(w: World): World {
     pauseMs: w.pauseMs,
     tick: w.tick,
     over: w.over,
+    rally: w.rally,
+    contact: { ...w.contact },
   }
 }
 
@@ -306,7 +352,7 @@ export function step(
   const h = dt / SUBSTEPS
   const friction = FRICTION_PER_S ** h
   const p = next.puck
-  limitSpeed(p, PUCK_MAX_SPEED)
+  limitSpeed(p, puckMaxSpeed(rallyLevel(next.rally)))
   // Cada subpaso, el mazo avanza la parte que le queda hacia su destino (lineal si nada
   // lo frena); si un disco aplastado lo detiene, sigue desde donde se quedó.
   const sub: Body[] = SIDES.map((side) => ({ ...from[side], vx: next.mallets[side].vx, vy: next.mallets[side].vy }))
@@ -329,7 +375,10 @@ export function step(
     p.y += p.vy * h
     p.vx *= friction
     p.vy *= friction
-    resolvePuck(p, sub, SIDES)
+    const hit = countHits(next, sub)
+    const level = rallyLevel(next.rally)
+    resolvePuck(p, sub, puckMaxSpeed(level), SIDES)
+    if (hit) boost(p, minHitSpeed(level))
 
     const scorer: Side | null = p.y < -PUCK_R ? 'host' : p.y > TABLE_H + PUCK_R ? 'guest' : null
     if (scorer) {
@@ -337,6 +386,8 @@ export function step(
       next.score[scorer]++
       next.puck = restingPuck(other(scorer), [next.mallets.host, next.mallets.guest])
       next.pauseMs = GOAL_PAUSE_MS
+      next.rally = 0
+      next.contact = { host: false, guest: false }
       if (next.score[scorer] >= winGoals()) next.over = scorer
       return { world: next, goal: scorer }
     }
