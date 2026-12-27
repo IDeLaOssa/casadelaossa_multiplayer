@@ -1,4 +1,4 @@
-import { COUNTDOWN_MS } from './config'
+import { BOOST_MAX_S, COUNTDOWN_MS } from './config'
 import type { Car } from './car'
 
 /** Jugadores (pensado para N, aunque hoy sean dos). */
@@ -11,8 +11,11 @@ const PHASES: readonly Phase[] = ['waiting', 'countdown', 'racing', 'finished', 
 export type ResumePhase = 'countdown' | 'racing' | 'finished'
 const RESUME_PHASES: readonly ResumePhase[] = ['countdown', 'racing', 'finished']
 
-/** Lo que viaja de un coche: todo menos `hb` (el freno de mano sostenido es local). */
-export type WireCar = Omit<Car, 'hb'>
+/**
+ * Lo que viaja de un coche: posición, velocidad, derrape y, si los hay, la carga y el turbo (para
+ * dibujarlos). El resto es local de quien lo conduce.
+ */
+export type WireCar = Omit<Car, 'hb' | 'draft' | 'slip' | 'hit'>
 
 /** Tiempo de carrera por jugador (ms); null = no ha terminado. */
 export type Times = Record<Side, number | null>
@@ -67,7 +70,17 @@ function parseCar(x: unknown): WireCar | null {
   if (!isObj(x)) return null
   const { x: cx, y, vx, vy, angle, skid } = x
   if (!coord(cx) || !coord(y) || !coord(vx) || !coord(vy) || !coord(angle) || !num(skid) || skid < 0 || skid > 1) return null
-  return { x: cx, y, vx, vy, angle, skid }
+  const out: WireCar = { x: cx, y, vx, vy, angle, skid }
+  const { charge, boost } = x
+  if (charge !== undefined) {
+    if (!num(charge) || charge < 0 || charge > 1) return null
+    out.charge = charge
+  }
+  if (boost !== undefined) {
+    if (!num(boost) || boost < 0 || boost > BOOST_MAX_S) return null
+    out.boost = boost
+  }
+  return out
 }
 
 export function parseTimes(x: unknown): Times | null {
@@ -149,6 +162,11 @@ export function stWire(s: Omit<StMsg, 't' | 'car'> & { car: Car }): Record<strin
     lap: s.lap,
     dist: r1(s.dist),
   }
+  const wire = out.car as Record<string, number>
+  const charge = r2(Math.min(1, Math.max(0, c.charge ?? 0)))
+  if (charge > 0) wire.charge = charge
+  const boost = r2(Math.min(BOOST_MAX_S, Math.max(0, c.boost ?? 0)))
+  if (boost > 0) wire.boost = boost
   if (s.fin !== undefined) out.fin = Math.round(s.fin)
   if (s.epoch !== undefined && s.phase !== undefined) {
     out.epoch = s.epoch

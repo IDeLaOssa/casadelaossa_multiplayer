@@ -1,0 +1,188 @@
+// Fantasma de la mejor vuelta: se graba cada vuelta, la más rápida de cada circuito se guarda en
+// este navegador y en las siguientes carreras corre contigo. Solo se ve: no toca la carrera ni la red.
+
+import type { Car } from './car'
+import { MAX_RACE_MS } from './protocol'
+import { lapTimes, type Progress } from './race'
+import { TRACE_STEP } from './config'
+import type { Track } from './track'
+import type { CircuitId } from './tracks'
+
+export const GHOST_SAMPLE_MS = 100
+/** Tope de lo guardado por circuito (caracteres, todos de 1 byte). */
+export const GHOST_MAX_BYTES = 60 * 1024
+/** Muestras de más o de menos que se toleran respecto al tiempo (el tiempo sale de la traza). */
+const SAMPLE_SLACK = 3
+/** Una vuelta que no cabría guardada deja de grabarse. */
+const MAX_SAMPLES = 6000
+const MAX_VALUE = 1e6
+const ON_KEY = 'rc-ghost-show'
+
+/** `ms`: tiempo de la vuelta. `s`: x, y, ángulo de cada muestra, seguidos, desde el paso por meta. */
+export type Ghost = { ms: number; s: number[] }
+export type Pose = { x: number; y: number; angle: number }
+/** Al cerrar una vuelta: diferencia con la mejor anterior (null si no había) y si es nueva mejor. */
+export type LapNews = { id: number; ms: number; diffMs: number | null; record: boolean }
+
+export const ghostKey = (circuit: CircuitId) => `rc-ghost-${circuit}-v1`
+
+const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
+
+/** Datos corruptos o demasiado grandes → null. */
+export function parseGhost(raw: string | null): Ghost | null {
+  if (raw === null || raw.length > GHOST_MAX_BYTES) return null
+  let v: unknown
+  try {
+    v = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (typeof v !== 'object' || v === null) return null
+  const { ms, s } = v as { ms?: unknown; s?: unknown }
+  if (!num(ms) || ms <= 0 || ms > MAX_RACE_MS || !Array.isArray(s) || s.length < 6 || s.length % 3 !== 0) return null
+  if (!s.every((n) => num(n) && Math.abs(n) <= MAX_VALUE)) return null
+  if (Math.abs(s.length / 3 - (Math.floor(ms / GHOST_SAMPLE_MS) + 1)) > SAMPLE_SLACK) return null
+  return { ms, s: s as number[] }
+}
+
+export function loadGhost(circuit: CircuitId): Ghost | null {
+  try {
+    return parseGhost(localStorage.getItem(ghostKey(circuit)))
+  } catch {
+    return null
+  }
+}
+
+/** false si no cabe o no hay almacenamiento. */
+export function saveGhost(circuit: CircuitId, g: Ghost): boolean {
+  const raw = JSON.stringify(g)
+  if (raw.length > GHOST_MAX_BYTES) return false
+  try {
+    localStorage.setItem(ghostKey(circuit), raw)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function loadGhostOn(): boolean {
+  try {
+    return localStorage.getItem(ON_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+
+export function saveGhostOn(on: boolean): void {
+  try {
+    localStorage.setItem(ON_KEY, on ? '1' : '0')
+  } catch {
+    /* sin almacenamiento */
+  }
+}
+
+const lerp = (a: number, b: number, f: number) => a + (b - a) * f
+const lerpAngle = (a: number, b: number, f: number) => {
+  const d = b - a
+  return a + (d - 2 * Math.PI * Math.round(d / (2 * Math.PI))) * f
+}
+
+/** Dónde iba el fantasma a `tMs` del paso por meta; fuera de la vuelta, null. */
+export function ghostPose(g: Ghost, tMs: number): Pose | null {
+  if (tMs < 0 || tMs > g.ms) return null
+  const last = g.s.length / 3 - 1
+  const at = Math.min(last, tMs / GHOST_SAMPLE_MS)
+  const i = Math.floor(at)
+  const j = Math.min(last, i + 1)
+  const f = at - i
+  const a = i * 3
+  const b = j * 3
+  return { x: lerp(g.s[a]!, g.s[b]!, f), y: lerp(g.s[a + 1]!, g.s[b + 1]!, f), angle: lerpAngle(g.s[a + 2]!, g.s[b + 2]!, f) }
+}
+
+const r1 = (v: number) => Math.round(v)
+const r2 = (v: number) => Math.round(v * 100) / 100
+
+export type GhostTracker = {
+  /** Tras cada paso de mi coche en carrera, con su progreso ya actualizado. */
+  step(p: Progress, car: Car, raceMs: number): void
+  /** El fantasma ahora: null antes de cruzar la meta, sin vuelta guardada o cuando ya habría terminado. */
+  pose(raceMs: number): Pose | null
+  /** Lo de la última vuelta cerrada. */
+  news(): LapNews | null
+}
+
+/**
+ * Sigue mis vueltas. Solo se graban las que se ven empezar al cruzar la meta (tras una recarga a
+ * media vuelta, esa no vale). Los tiempos son los de `lapTimes` (los del HUD y el resultado).
+ */
+export function createGhostTracker(t: Track, circuit: CircuitId): GhostTracker {
+  let best = loadGhost(circuit)
+  let prev: { dist: number; ms: number; pose: Pose } | null = null
+  /** Vuelta en curso (desde 0) y cuándo cruzó la meta; `s` null si ya no cabría guardarla. */
+  let rec: { lap: number; t0: number; s: number[] | null } | null = null
+  /** Vuelta `n` completada que espera a que la traza fije su tiempo. */
+  let pending: { n: number; s: number[] | null } | null = null
+  let lapsSeen: number | null = null
+  let startedLap = -1
+  let last: LapNews | null = null
+
+  function sample(to: { ms: number; pose: Pose }) {
+    if (!rec?.s || !prev) return
+    for (;;) {
+      const at = rec.t0 + (rec.s.length / 3) * GHOST_SAMPLE_MS
+      if (at > to.ms) return
+      if (rec.s.length / 3 >= MAX_SAMPLES) {
+        rec.s = null
+        return
+      }
+      const f = to.ms > prev.ms ? Math.max(0, (at - prev.ms) / (to.ms - prev.ms)) : 1
+      const a = prev.pose
+      const b = to.pose
+      rec.s.push(r1(lerp(a.x, b.x, f)), r1(lerp(a.y, b.y, f)), r2(lerpAngle(a.angle, b.angle, f)))
+    }
+  }
+
+  function resolve(p: Progress) {
+    if (!pending) return
+    const { n, s } = pending
+    // El tiempo de la vuelta es firme con la traza un escalón por delante de la meta (o al terminar).
+    if (p.finishMs === null && p.trace.length <= Math.floor((n * t.length) / TRACE_STEP) + 1) return
+    pending = null
+    const ms = lapTimes(p, t)[n - 1]
+    if (ms === undefined || ms <= 0) return
+    best = loadGhost(circuit) ?? best
+    const diffMs = best ? ms - best.ms : null
+    const better = s !== null && (best === null || ms < best.ms)
+    if (better) {
+      const g = { ms, s }
+      if (saveGhost(circuit, g)) best = g
+    }
+    last = { id: n, ms, diffMs, record: better && diffMs !== null }
+  }
+
+  return {
+    step(p, car, raceMs) {
+      const now = { dist: p.dist, ms: raceMs, pose: { x: car.x, y: car.y, angle: car.angle } }
+      const completed = lapsSeen !== null && p.lap > lapsSeen
+      lapsSeen = p.lap
+      sample(now)
+      if (completed) {
+        pending = { n: p.lap, s: rec && rec.lap === p.lap - 1 ? rec.s : null }
+        rec = null
+      }
+      // Paso por la meta hacia delante que abre la vuelta `p.lap`.
+      const line = p.lap * t.length
+      if (p.finishMs === null && p.lap > startedLap && prev && prev.dist < line && p.dist >= line) {
+        startedLap = p.lap
+        const f = (line - prev.dist) / (p.dist - prev.dist)
+        rec = { lap: p.lap, t0: lerp(prev.ms, raceMs, f), s: [] }
+        sample(now)
+      }
+      prev = now
+      resolve(p)
+    },
+    pose: (raceMs) => (best && rec ? ghostPose(best, raceMs - rec.t0) : null),
+    news: () => last,
+  }
+}

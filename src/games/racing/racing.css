@@ -63,6 +63,23 @@
 .rc-root .rc-gap[data-sign='ahead'] { color: #86efac; }
 .rc-root .rc-gap[hidden] { display: none; }
 .rc-root .rc-best { margin: 0; font-size: 0.78rem; font-weight: 700; color: var(--muted, #b4c4b8); font-variant-numeric: tabular-nums; }
+.rc-root .rc-best[data-news] { font-size: 0.92rem; color: #fff; }
+.rc-root .rc-best[data-news='slow'] { color: #fca5a5; }
+.rc-root .rc-best[data-news='fast'] { color: #86efac; }
+.rc-root .rc-best[data-news='record'] { padding: 0.1rem 0.35rem; border-radius: 6px; background: var(--amber, #ffd23f); color: #111; }
+/* Interruptor del fantasma con ratón; en táctil está en el menú de mandos. */
+.rc-root .rc-ghost-btn {
+  align-self: start;
+  margin-top: 4px;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid rgba(229, 231, 235, 0.55);
+  border-radius: 999px;
+  font: 700 0.72rem var(--font, system-ui, sans-serif);
+  color: #e5e7eb;
+  background: rgba(15, 23, 42, 0.7);
+  pointer-events: auto;
+  cursor: pointer;
+}
 .rc-root .rc-names { list-style: none; margin: 2px 0 0; padding: 0; font-size: 0.8rem; }
 .rc-root .rc-name { display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
 .rc-root .rc-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 9rem; }
@@ -353,6 +370,7 @@
 
 @media (pointer: coarse) {
   .rc-root .rc-pad { display: block; }
+  .rc-root .rc-ghost-btn { display: none; }
   /* El selector del modo va donde estaba el minimapa: este baja. */
   .rc-root .rc-minimap { top: calc(112px + env(safe-area-inset-top, 0px)); }
   .rc-root .rc-help { bottom: calc(184px + env(safe-area-inset-bottom, 0px)); }
@@ -371,6 +389,8 @@
   .rc-root .rc-gap { font-size: 0.8rem; }
   .rc-root .rc-names { font-size: 0.68rem; }
   .rc-root .rc-net { font-size: 0.64rem; }
+  /* El menú de mandos, en dos columnas para no bajar hasta los pedales. */
+  .rc-root .rc-mode-menu { display: grid; grid-template-columns: auto auto; }
 }
 
 /* Flecha al rival fuera de la vista: en el borde, sin capturar toques. */

@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GameModule, InputAction, InputSource, MatchResult, MatchSession } from '../../../src/core/contracts'
 import { COUNTDOWN_MS, FINISH_GRACE_MS, SILENCE_MS, TICK_HZ } from '../../../src/games/racing/config'
 import { createInputReader, startRacing, type RcView } from '../../../src/games/racing/controller'
+import { newCar } from '../../../src/games/racing/car'
+import { stWire } from '../../../src/games/racing/protocol'
 import { formatRaceTime } from '../../../src/games/racing/race'
 import { pointAt, project } from '../../../src/games/racing/track'
 import { TRACKS } from '../../../src/games/racing/tracks'
@@ -609,5 +611,66 @@ describe('startRacing: stop', () => {
     clock.advance(500)
     c.stop()
     expect(clock.pending()).toBe(0)
+  })
+})
+
+describe('startRacing: extras', () => {
+  it('en la estela del rival entra el rebufo; sin rival delante, no', () => {
+    const clock = fakeClock()
+    const { pair, guest } = setup()
+    // El invitado corre; el anfitrión simulado va 100 u por delante, igual de rápido.
+    start(guest, clock)
+    let seq = 0
+    const feed = (ahead: number) => {
+      const c = guest.last()?.me.car
+      if (!c) return
+      const car = { ...c, x: c.x + Math.cos(c.angle) * ahead, y: c.y + Math.sin(c.angle) * ahead }
+      pair.inject('host', stWire({ seq: ++seq, car, lap: 0, dist: 0, epoch: 'e', phase: 'racing', cd: -1 }))
+    }
+    pair.inject('host', stWire({ seq: ++seq, car: newCar(TRACK, 0), lap: 0, dist: -60, epoch: 'e', phase: 'countdown', cd: 100 }))
+    guest.keys = { moveY: -1 }
+    const run = (ms: number, ahead: number) => {
+      for (let i = 0; i < ms / TICK; i++) {
+        // La estela se mide contra el rival interpolado (con retraso): se compensa.
+        feed(ahead + Math.hypot(guest.last()?.me.car.vx ?? 0, guest.last()?.me.car.vy ?? 0) * 0.05)
+        clock.advance(TICK)
+      }
+    }
+    run(800, 100)
+    expect(guest.last().me.car.slip ?? 0).toBe(0)
+    run(900, 100)
+    expect(guest.last().me.car.slip).toBe(1)
+    run(600, 1000)
+    expect(guest.last().me.car.slip).toBe(0)
+  })
+
+  it('cuenta los choques para la sacudida y la vibración', () => {
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    start(host, clock)
+    start(guest, clock)
+    clock.advance(COUNTDOWN_MS + 500)
+    expect(host.last().crashes ?? 0).toBe(0)
+    // Todo recto: la primera curva acaba contra el muro.
+    host.keys = { moveY: -1 }
+    clock.until(() => (host.last().crashes ?? 0) > 0, 30_000)
+    expect(host.last().crashes).toBeGreaterThan(0)
+  })
+
+  it('guarda la mejor vuelta, da la noticia y en la siguiente vuelta corre el fantasma, sin tocar la red', () => {
+    localStorage.clear()
+    const clock = fakeClock()
+    const { host, guest } = setup()
+    host.pilot = { waitMs: 0 }
+    guest.pilot = { waitMs: 0 }
+    start(host, clock, { laps: 2 })
+    start(guest, clock, { laps: 2 })
+    clock.until(() => host.last()?.me.progress.lap === 1, 120_000)
+    clock.advance(2000)
+    expect(host.last().lapNews).toMatchObject({ id: 1, diffMs: expect.toSatisfy((d: unknown) => d === null || typeof d === 'number') })
+    expect(localStorage.getItem('rc-ghost-indianapolis-v1')).not.toBeNull()
+    expect(host.last().ghost).not.toBeNull()
+    expect(ofType(host.sent, 'st').some((m) => 'ghost' in m)).toBe(false)
+    localStorage.clear()
   })
 })

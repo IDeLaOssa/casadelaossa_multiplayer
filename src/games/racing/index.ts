@@ -3,6 +3,7 @@ import { mergeInputs } from '../court/touch'
 import { HELP_MS, netLevel, netText } from '../court/hud'
 import { raceLaps } from './config'
 import { startRacing, type RcView } from './controller'
+import { loadGhostOn, saveGhostOn, type LapNews } from './ghost'
 import { createMinimap } from './minimap'
 import { circuitOption } from './preview'
 import { bestLast, formatGap, formatRaceTime, lapTimes, raceScoreFits } from './race'
@@ -16,6 +17,8 @@ const loadPhaser = () => import('phaser')
 
 /** El indicador de conexión se refresca como mucho cada tanto (ms). */
 const NET_REFRESH_MS = 500
+/** La diferencia de la vuelta (y «¡Mejor vuelta!») se queda en el HUD este tiempo (ms). */
+const NEWS_SHOW_MS = 4000
 /** «¡YA!» se queda en pantalla este tiempo tras la salida (ms). */
 const GO_SHOW_MS = 800
 
@@ -36,6 +39,8 @@ function setHidden(e: HTMLElement, hidden: boolean): void {
 }
 
 export { formatGap }
+
+const newsText = (n: LapNews) => `${n.record ? '¡Mejor vuelta!' : 'Vuelta'} ${formatGap(n.diffMs!)}`
 
 export function mountRacing(container: HTMLElement, session: MatchSession): GameInstance {
   // Lo primero: pedir Phaser y la capa de dibujo, en paralelo con el montaje del DOM.
@@ -85,7 +90,27 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
   names.append(nameEls[mySide]!, nameEls[rivalSide]!)
   // Sin aria-live: cambia a menudo y no debe interrumpir al lector de pantalla.
   const net = el('p', 'rc-net', '— ms')
-  hud.append(row1, row2, best, names, net)
+  // Fantasma de la mejor vuelta: se apaga desde el menú de mandos (táctil) o este botón (ratón).
+  let ghostOn = loadGhostOn()
+  const ghostBtn = el('button', 'rc-ghost-btn')
+  ghostBtn.type = 'button'
+  const paintGhostBtn = () => {
+    ghostBtn.textContent = `Fantasma: ${ghostOn ? 'sí' : 'no'}`
+    ghostBtn.setAttribute('aria-pressed', String(ghostOn))
+  }
+  const ghostSwitch = {
+    on: () => ghostOn,
+    toggle: () => {
+      ghostOn = !ghostOn
+      saveGhostOn(ghostOn)
+      paintGhostBtn()
+    },
+  }
+  ghostBtn.addEventListener('click', ghostSwitch.toggle)
+  // Sin quedarse con el foco: Espacio es el freno de mano.
+  ghostBtn.addEventListener('mousedown', (e) => e.preventDefault())
+  paintGhostBtn()
+  hud.append(row1, row2, best, names, net, ghostBtn)
 
   const minimap = createMinimap(track)
   const countdown = el('div', 'rc-countdown')
@@ -108,7 +133,7 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
   )
   // El joystick apunta a una dirección de la pantalla: necesita saber hacia dónde mira mi coche.
   let myCar: RcView['me']['car'] | null = null
-  const pad = createRacePad({ car: () => myCar })
+  const pad = createRacePad({ car: () => myCar, ghost: ghostSwitch })
   root.append(box, help, pad.el)
   container.append(root)
   const helpTimer = setTimeout(() => (help.hidden = true), HELP_MS)
@@ -123,6 +148,26 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
     netAt = now
     setText(net, netText(v.transport, session.net.route?.() ?? null, v.rttMs))
     net.dataset.level = netLevel(v.rttMs)
+  }
+
+  let newsId = 0
+  let newsUntil = 0
+  /** La línea de «Mejor · Última» la ocupa unos segundos la diferencia de la vuelta recién cerrada. */
+  function showBest(v: RcView) {
+    const now = performance.now()
+    const n = v.lapNews
+    if (n && n.id !== newsId) {
+      newsId = n.id
+      if (n.diffMs !== null) {
+        newsUntil = now + NEWS_SHOW_MS
+        setText(best, newsText(n))
+        best.dataset.news = n.record ? 'record' : n.diffMs > 0 ? 'slow' : 'fast'
+      }
+    }
+    if (now < newsUntil) return
+    delete best.dataset.news
+    const bl = bestLast(lapTimes(v.me.progress, v.track))
+    setText(best, bl ? `Mejor ${formatRaceTime(bl.best)} · Última ${formatRaceTime(bl.last)}` : 'Mejor — · Última —')
   }
 
   let resultKey = ''
@@ -162,8 +207,7 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
     const p = v.me.progress
     setText(lap, `Vuelta ${Math.min(v.laps, p.lap + 1)}/${v.laps}`)
     setText(time, formatRaceTime(v.raceMs))
-    const bl = bestLast(lapTimes(p, v.track))
-    setText(best, bl ? `Mejor ${formatRaceTime(bl.best)} · Última ${formatRaceTime(bl.last)}` : 'Mejor — · Última —')
+    showBest(v)
     const place = v.order.indexOf(v.me.side)
     setText(pos, `${place < 0 ? 1 : place + 1}.º`)
     const showGap = v.gapMs !== null && (v.phase === 'racing' || v.phase === 'finished' || v.phase === 'over')
@@ -190,7 +234,7 @@ export function mountRacing(container: HTMLElement, session: MatchSession): Game
       root.dataset.transport = v.transport
       ;(window as unknown as { __rcView?: RcView }).__rcView = v
     }
-    renderer?.draw(v)
+    renderer?.draw(ghostOn ? v : { ...v, ghost: null })
   }
 
   // El controlador lee la entrada de la partida (teclado) sumada al pad táctil; con el pad en
