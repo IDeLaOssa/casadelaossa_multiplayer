@@ -479,9 +479,9 @@ describe('startBasketball: finta y bandeja con lag', () => {
       holding(w, 'host', 440, 350)
       place(w, 'guest', 440, 410)
     })
-  function play() {
+  function play(transport: 'relay' | 'p2p' = 'relay') {
     const clock = fakeClock()
-    const { host, guest } = setup('relay', { clock, latency: 150 })
+    const { host, guest } = setup(transport, { clock, latency: 150 })
     start(host, clock, near())
     start(guest, clock, near())
     clock.advance(1000)
@@ -505,6 +505,73 @@ describe('startBasketball: finta y bandeja con lag', () => {
     expect(lastOwn(host)).toBe('host')
     expect(lastOwn(guest)).toBe('host')
     expect(host.last().world.owner).toBe('host')
+  })
+
+  /** Avanza hasta el último tick de la finta del anfitrión: una pulsación ya carga en el siguiente. */
+  function untilFakeEnds(host: SideSetup, clock: Clock) {
+    const p = () => host.last().world.players.host
+    for (let i = 0; i < 40 && !(p().state === 'fake' && p().stateMs <= TICK + 1e-6); i++) clock.advance(TICK)
+    expect(p().state).toBe('fake')
+  }
+
+  it('tapón a la carga REAL justo después de una finta: se tapa y el que salta no queda descolocado', () => {
+    const { clock, host, guest } = play('p2p')
+    host.keys.action1 = 1
+    clock.advance(80)
+    host.keys.action1 = 0
+    untilFakeEnds(host, clock)
+    host.keys.action1 = 1 // carga nueva en cuanto acaba la finta (≈ 300 ms)
+    clock.advance(130)
+    for (let i = 0; i < 30 && guest.last().world.players.host.state !== 'shooting'; i++) clock.advance(TICK)
+    expect(guest.last().world.players.host.state).toBe('shooting')
+    tap(guest, clock, 'steal')
+    clock.advance(330)
+    host.keys.action1 = 0
+    host.keys.moveY = -1
+    clock.advance(1500)
+    expect(ofType(guest.sent, 'block')[0]).toMatchObject({ n: -1 })
+    expect(guest.views.some((v) => v.world.players.guest.state === 'stunned')).toBe(false)
+    expect(shotSt(host)).toBeUndefined()
+    expect(lastOwn(host)).toBe('guest')
+    expect(lastOwn(guest)).toBe('guest')
+  })
+
+  it('aviso de tapón (n = −1) con la carga REAL en marcha tras una finta: es un tapón, no hay descolocado', () => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    start(host, clock, near())
+    pair.inject('guest', HI)
+    clock.advance(1000)
+    host.keys.action1 = 1
+    clock.advance(80)
+    host.keys.action1 = 0
+    untilFakeEnds(host, clock)
+    host.keys.action1 = 1
+    clock.advance(TICK)
+    expect(host.last().world.players.host.state).toBe('shooting')
+    pair.inject('guest', { t: 'block', n: -1, hseq: sts(host).at(-1)!.hseq })
+    clock.advance(TICK)
+    expect(ofType(host.sent, 'stun')).toHaveLength(0)
+    expect(lastOwn(host)).toBe('guest')
+  })
+
+  it('robo que llega con la carga REAL ya en marcha tras una finta: es un robo normal', () => {
+    const clock = fakeClock()
+    const { pair, host } = setup()
+    start(host, clock, near())
+    pair.inject('guest', HI)
+    clock.advance(1000)
+    host.keys.action1 = 1
+    clock.advance(80)
+    host.keys.action1 = 0
+    untilFakeEnds(host, clock)
+    host.keys.action1 = 1
+    clock.advance(TICK)
+    expect(host.last().world.players.host.state).toBe('shooting')
+    pair.inject('guest', { t: 'steal', n: 1 })
+    clock.advance(TICK)
+    expect(ofType(host.sent, 'stun')).toHaveLength(0)
+    expect(lastOwn(host)).toBe('guest')
   })
 
   it('una bandeja entrando sale en el acto, viaja con kind y cuenta 2 en los dos', () => {

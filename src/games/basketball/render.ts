@@ -45,6 +45,7 @@ import {
   jumpPose,
   layupPose,
   meterArc,
+  meterWindow,
   FOLLOW_MS,
   type ShotPose,
 } from './pose'
@@ -74,7 +75,8 @@ export const COURT_COLORS = {
   ballLine: 0x7c2d12,
   shadow: 0x000000,
   meterBack: 0x111827,
-  meterGreen: 0x22c55e,
+  meterGreen: 0x16d65a,
+  meterEdge: 0xecfdf5,
   meterFill: 0xf8fafc,
   meterHot: 0x4ade80,
   needle: 0xffffff,
@@ -97,6 +99,10 @@ const RING_RY = RING_RX * 0.5
 /** El rótulo del tiro al soltar (ms) y cuánto se queda el medidor donde se soltó. */
 export const LABEL_MS = 900
 const HELD_METER_MS = 600
+/** Hueco entre el rótulo y el centro de quien tira (el balón sale por el otro lado), y ancho supuesto. */
+const LABEL_GAP = 18
+const LABEL_W = 200
+const LABEL_PAD = 8
 const FLASH_MS = 280
 /** Puntos de la estela verde de un tiro perfecto. */
 const TRAIL_DOTS = 12
@@ -337,8 +343,8 @@ export function createCourtRenderer(
     t.fillStyle(C.star).fillPoints(pts, true)
   }
 
-  /** Tramo `t0`–`t1` del medidor curvo como polígono de grosor `width`. */
-  function meterStrip(o: G, m: ReturnType<typeof meterArc>, t0: number, t1: number, width: number) {
+  /** Tramo `t0`–`t1` del medidor curvo, de grosor `width`, como polígono. */
+  function meterStrip(m: ReturnType<typeof meterArc>, t0: number, t1: number, width: number): Vec[] {
     const n = 14
     const left: Vec[] = []
     const right: Vec[] = []
@@ -347,30 +353,40 @@ export function createCourtRenderer(
       left.push({ x: q.x - width / 2, y: q.y })
       right.push({ x: q.x + width / 2, y: q.y })
     }
-    o.fillPoints([...left, ...right.reverse()], true)
+    return [...left, ...right.reverse()]
   }
 
-  /** Medidor curvo junto a quien tira: la ventana verde marcada y el relleno subiendo. */
+  /**
+   * Medidor curvo junto a quien tira: el relleno subiendo, la ventana verde encima (siempre a la
+   * vista) y un marcador en la punta del relleno.
+   */
   function drawMeter(o: G, meter: Meter, feet: Vec, zoom: number, perfect: boolean) {
     const m = meterArc(feet, zoom)
     const { g0, g1, v } = meter
     const w = m.width
-    const pad = w * 0.22
-    o.fillStyle(C.meterBack, 0.72)
-    meterStrip(o, m, -pad / m.height, 1 + pad / m.height, w + 2 * pad)
-    o.fillStyle(perfect ? C.meterHot : C.meterGreen, perfect ? 1 : 0.6)
-    meterStrip(o, m, g0, g1, w)
+    const pad = w * 0.18
     const inGreen = perfect || (v >= g0 && v <= g1)
-    o.fillStyle(inGreen ? C.meterHot : C.meterFill)
-    meterStrip(o, m, 0, v, w * 0.56)
-    // Bordes de la ventana y punta del relleno, a lo ancho: se leen aunque el relleno las tape.
-    o.lineStyle(Math.max(2, w * 0.16), C.meterHot, 1)
-    for (const g of [g0, g1]) {
-      const q = m.at(g)
-      o.lineBetween(q.x - w * 0.85, q.y, q.x + w * 0.85, q.y)
-    }
+    o.fillStyle(C.meterBack, 0.8).fillPoints(meterStrip(m, -pad / m.height, 1 + pad / m.height, w + 2 * pad), true)
+    o.fillStyle(inGreen ? C.meterHot : C.meterFill, 1).fillPoints(meterStrip(m, 0, v, w * 0.6), true)
+    const win = meterStrip(m, ...meterWindow(g0, g1, m.height, zoom), w * 1.3)
+    // Con la punta dentro, la ventana se enciende con un halo.
+    if (inGreen) o.lineStyle(w * 0.6, C.meterHot, 0.99).strokePoints(win, true)
+    o.fillStyle(C.meterGreen, 1).fillPoints(win, true)
+    o.lineStyle(Math.max(1.2 / zoom, w * 0.1), C.meterEdge, 1).strokePoints(win, true)
+    // La punta del relleno: flecha por fuera y muescas a los lados. La raya cruza la barra solo
+    // fuera de la ventana, para no taparla.
     const tip = m.at(v)
-    o.lineStyle(Math.max(3, w * 0.22), inGreen ? C.meterHot : C.needle, 1).lineBetween(tip.x - w * 0.7, tip.y, tip.x + w * 0.7, tip.y)
+    const half = w * 1.05
+    const mark = (from: number, to: number) => {
+      o.lineStyle(w * 0.36, C.meterBack, 1).lineBetween(tip.x + from, tip.y, tip.x + to, tip.y)
+      o.lineStyle(w * 0.18, C.needle, 1).lineBetween(tip.x + from, tip.y, tip.x + to, tip.y)
+    }
+    if (inGreen) {
+      mark(-half, -w * 0.75)
+      mark(w * 0.75, half)
+    } else mark(-half, half)
+    const x = tip.x + m.side * half
+    o.fillStyle(C.needle, 1).fillTriangle(x, tip.y, x + m.side * w * 0.6, tip.y - w * 0.45, x + m.side * w * 0.6, tip.y + w * 0.45)
   }
 
   function drawPlayer(team: Team, w: World, side: Side, at: Placed, now: number, pose: ShotPose | null, zoom: number) {
@@ -457,10 +473,33 @@ export function createCourtRenderer(
     }
     if (!judge || !guard) return
     // Con la cámara lejos, el texto crece para que se lea.
-    const k = Math.max(1, Math.min(2.2, 0.95 / cam.zoom))
-    const p = clampToView(cam, { x: at.x, y: at.y - lifts[team] - AVATAR_H - 40 * k }, 100, 30)
-    judge.setText(TIMING_TEXT[r.timing]).setColor(TIMING_COLOR[r.timing]).setScale(k).setPosition(p.x + MX, p.y + MT).setVisible(true)
-    guard.setText(contestText(r.contest)).setScale(k).setPosition(p.x + MX, p.y + MT + 24 * k).setVisible(true)
+    const k = Math.max(1, Math.min(2, 0.75 / cam.zoom))
+    judge.setText(TIMING_TEXT[r.timing]).setColor(TIMING_COLOR[r.timing]).setScale(k)
+    guard.setText(contestText(r.contest)).setScale(k)
+    const l = labelSpot(cam, at, lifts[team], k, (judge.width || LABEL_W) * k)
+    for (const [text, dy] of [[judge, 0], [guard, 24 * k]] as const) {
+      text.setOrigin(l.originX, 0.5).setPosition(l.x + MX, l.y + MT + dy).setVisible(true)
+    }
+  }
+
+  /**
+   * Dónde va el rótulo sin tapar el balón, que sale hacia arriba y hacia el aro: arriba y al lado
+   * contrario del aro; si ahí no cabe (`width`, u), bajo los pies.
+   */
+  function labelSpot(cam: Cam, feet: Vec, lift: number, k: number, width: number): { x: number; y: number; originX: number } {
+    const meter = meterArc(feet, cam.zoom)
+    const side = meter.side
+    const shown = view.camera()!.view
+    const inset = view.insets()
+    const min = screenToField(cam, shown, { x: inset.left + LABEL_PAD, y: inset.top + LABEL_PAD })
+    const max = screenToField(cam, shown, { x: shown.w - inset.right - LABEL_PAD, y: shown.h - inset.bottom - LABEL_PAD })
+    const x = feet.x + side * LABEL_GAP
+    if (side < 0 ? x - width >= min.x : x + width <= max.x) {
+      const top = Math.max(meter.height, AVATAR_H + lift)
+      return { x, y: Math.max(min.y + 14 * k, feet.y - top - 40 * k), originX: side < 0 ? 1 : 0 }
+    }
+    const centre = Math.min(max.x - width / 2, Math.max(min.x + width / 2, feet.x))
+    return { x: centre, y: feet.y + RING_RY + 22 * k, originX: 0.5 }
   }
 
   /** `at` (u de pista) metido en lo que se ve, con `padX`/`padY` px de margen. */
@@ -615,7 +654,7 @@ export function createCourtRenderer(
     drawPlayer('rival', w, rival, at.rival, now, poses.rival, cam.zoom)
     drawPlayer('mine', w, mySide, at.mine, now, poses.mine, cam.zoom)
     drawCooldown(w.players[mySide], at.mine)
-    drawBall(ball, h, sh !== null && sh.timing === 'green')
+    drawBall(ball, h, sh !== null && sh.timing === 'green' && !prefersReducedMotion())
     drawSparks(now)
     drawRelease(v, now, cam, at, lifts)
     // «Saca de la línea de 3» sobre mi jugador.

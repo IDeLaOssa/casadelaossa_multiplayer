@@ -88,7 +88,7 @@ function fakeGraphics(log: Call[]) {
   return chain
 }
 type FakeImage = { id: string; key: string; x: number; y: number; depth: number; alpha: number; rotation: number; originY: number; displayHeight: number }
-type FakeText = { text: string; visible: boolean; x: number; y: number; alpha: number; color: string }
+type FakeText = { text: string; visible: boolean; x: number; y: number; alpha: number; color: string; originX?: number }
 function fakePhaser() {
   const textures: string[] = []
   const images: FakeImage[] = []
@@ -103,7 +103,7 @@ function fakePhaser() {
       text: (x: number, y: number, text: string) => {
         const t: FakeText = { text, visible: true, x, y, alpha: 1, color: '' }
         const api = {
-          setOrigin: () => api,
+          setOrigin(x: number) { t.originX = x; return api },
           setDepth: () => api,
           setScale: () => api,
           setVisible(v: boolean) { t.visible = v; return api },
@@ -288,6 +288,29 @@ describe('createCourtRenderer con Phaser simulado', () => {
       draw(100 + LABEL_MS, released('green', 0))
       expect(shown()).not.toContain('¡Perfecto!')
       expect(shown()).not.toContain('Libre')
+    })
+
+    it('el rótulo va al lado contrario del aro, fuera del camino del balón', () => {
+      const { draw, released, f } = setup()
+      draw(0, (w) => { w.players.host = { ...w.players.host, x: 600, y: 350 }; released('green', 0)(w) })
+      for (const t of f.texts.filter((t) => t.visible)) {
+        expect(t.originX).toBe(1) // acaba en x y crece hacia la izquierda
+        expect(t.x).toBeLessThanOrEqual(600 + COURT_MARGIN.x - BALL_R)
+      }
+    })
+
+    const trail = (log: Call[]) => log.filter((c) => c[0] === 'fillStyle' && c[1] === COURT_COLORS.meterHot && (c[2] as number) < 1).length
+    it.each([
+      [false, true],
+      [true, false],
+    ])('estela verde del tiro perfecto (movimiento reducido: %s → %s)', (reduced, visible) => {
+      vi.stubGlobal('matchMedia', () => ({ matches: reduced }))
+      const { draw, released, f } = setup('guest') // sin medidor propio ni destello que pinten ese verde
+      draw(0, released('green', 0))
+      f.log.length = 0
+      draw(500, released('green', 0))
+      expect(trail(f.log) > 0).toBe(visible)
+      vi.unstubAllGlobals()
     })
 
     it.each([

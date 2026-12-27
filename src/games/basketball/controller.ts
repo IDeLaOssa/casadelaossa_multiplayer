@@ -665,7 +665,8 @@ export function startBasketball(
    * llega mientras cargo, o con el tiro aún en el aire hasta BLOCK_WINDOW_MS + latencia +
    * BLOCK_GRACE_MS tras soltar (todo lo que el taponador pudo ver dentro de su ventana, más lo
    * que tarda el aviso; la ventana depende del tipo de tiro), con el rival a su alcance. Un tapón a
-   * la carga que en realidad era una finta descoloca al que salta. Así un tapón visto no se deshace («tapones
+   * la carga que en realidad era una finta descoloca al que salta, salvo que ya esté cargando otra
+   * vez: con la carga en marcha manda la carga. Así un tapón visto no se deshace («tapones
    * fantasma»); una canasta ya sumada no se anula (el tiro ya no existe o el hseq cambió). Uno de
    * otra posesión (hseq distinto) se ignora; si no vale, reafirmo.
    */
@@ -675,14 +676,14 @@ export function startBasketball(
     const lat = latencyMs()
     const sh = world.shot
     const mp = world.players[me]
-    const window = sh ? blockWindow(sh) : -1
-    const fresh = sh !== null && sh.by === me && window >= 0 && myShot?.n === sh.n && now - myShot.at <= window + lat + BLOCK_GRACE_MS
+    const blockFor = sh ? blockWindow(sh) : -1
+    const fresh = sh !== null && sh.by === me && blockFor >= 0 && myShot?.n === sh.n && now - myShot.at <= blockFor + lat + BLOCK_GRACE_MS
     const charging = world.owner === me && !sh && mp.state === 'shooting'
     const target = msg.n === -1 ? charging || fresh : fresh && sh.n === msg.n
     const from = sh ? sh.from : mp
     const reach = dist(world.players[rival], from) < BLOCK_REACH + TOUCH_TOL + (lat / 1000) * PLAYER_SPEED
     // El taponador vio mi estado con una latencia de retraso y su aviso tarda otra: ¿saltó a mi finta?
-    if (msg.n === -1 && !sh && reach && fakedAt !== null && fakedAt >= now - 2 * lat - 2 * TICK_MS) {
+    if (msg.n === -1 && !sh && !charging && reach && fakedAt !== null && fakedAt >= now - 2 * lat - 2 * TICK_MS) {
       stunRival(now)
       hseq += 1
       sendSt()
@@ -712,7 +713,9 @@ export function startBasketball(
     const tol = 2 * PLAYER_R + STEAL_REACH + TOUCH_TOL + (lat / 1000) * PLAYER_SPEED
     if (dist(world.players[rival], mp) >= tol) return
     const recent = (at: number | null) => at !== null && at >= now - lat - 2 * TICK_MS
-    const beaten = mp.state === 'dribble' || mp.state === 'fake' || recent(dribble?.to ?? null) || recent(fakedAt)
+    // Una finta reciente ya no cuenta con otra carga en marcha.
+    const justFaked = mp.state !== 'shooting' && recent(fakedAt)
+    const beaten = mp.state === 'dribble' || mp.state === 'fake' || recent(dribble?.to ?? null) || justFaked
     lastStealDecided = n
     if (beaten) stunRival(now)
     else {

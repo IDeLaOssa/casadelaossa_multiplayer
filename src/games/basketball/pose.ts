@@ -78,9 +78,13 @@ export function dunkPose(from: Vec, u: number): ShotPose & { at: Vec; ball: Vec 
   return { squash: 1, lift, up: true, ballH, at, ball: { x: mix(at.x, RIM.x, slam), y: mix(at.y, RIM.y, slam) } }
 }
 
-const METER_MIN_H = 90
-/** Alto mínimo del medidor en pantalla (px), por encima de los 64 pedidos. */
+/** Alto del medidor: al menos estos px y este tanto del alto del jugador en pantalla. */
 const METER_MIN_PX = 72
+const METER_PER_PLAYER = 1.1
+/** Grosor respecto del alto: el medidor se ve igual en cualquier pantalla. */
+const METER_ASPECT = 0.17
+/** Lo mínimo que se dibuja de la ventana verde (px), aunque la real sea más estrecha. */
+export const WINDOW_MIN_PX = 7
 
 /**
  * Medidor curvo junto a quien tira (`at`: sus pies), al lado contrario del aro y abombado hacia
@@ -88,8 +92,8 @@ const METER_MIN_PX = 72
  */
 export function meterArc(feet: Vec, zoom: number): { at(t: number): Vec; height: number; width: number; side: -1 | 1 } {
   const side = feet.x <= RIM.x ? -1 : 1
-  const height = Math.max(METER_MIN_H, METER_MIN_PX / zoom)
-  const width = Math.max(14, 12 / zoom)
+  const height = Math.max(METER_MIN_PX / zoom, METER_PER_PLAYER * AVATAR_H)
+  const width = METER_ASPECT * height
   const gap = PLAYER_R + 12 + width / 2
   return {
     height,
@@ -97,4 +101,12 @@ export function meterArc(feet: Vec, zoom: number): { at(t: number): Vec; height:
     side,
     at: (t) => ({ x: feet.x + side * (gap + 0.2 * height * Math.sin(Math.PI * t)), y: feet.y - t * height }),
   }
+}
+
+/** La ventana que se dibuja (0–1): la real, ensanchada desde su centro si no llega a verse. */
+export function meterWindow(g0: number, g1: number, height: number, zoom: number): [number, number] {
+  const min = WINDOW_MIN_PX / (height * zoom)
+  if (g1 - g0 >= min) return [g0, g1]
+  const c = (g0 + g1) / 2
+  return [c - min / 2, c + min / 2]
 }

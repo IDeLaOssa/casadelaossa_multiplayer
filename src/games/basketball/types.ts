@@ -5,15 +5,15 @@ export type Body = Vec & { vx: number; vy: number }
 export type Side = 'host' | 'guest'
 /** Balón con altura (z sobre el suelo, vz vertical). */
 export type Ball = { x: number; y: number; z: number; vx: number; vy: number; vz: number }
+/** Tiro en suspensión (por tiempo), bandeja o mate. */
+export type ShotKind = 'jump' | 'layup' | 'dunk'
+/** Cómo se soltó un tiro en suspensión respecto del punto ideal. */
+export type ShotTiming = 'veryEarly' | 'early' | 'green' | 'late' | 'veryLate'
 /**
  * Tiro en el aire. `n` = número de tiro (no sumar dos veces), `by` quien tira, `from` donde
  * soltó, `t`/`T` ms transcurridos / duración del vuelo, `make` si entra (decidido al soltar),
  * `seed` para el rebote en el aro (igual en los dos lados).
  */
-/** Tiro en suspensión (por tiempo), bandeja o mate. */
-export type ShotKind = 'jump' | 'layup' | 'dunk'
-/** Cómo se soltó un tiro en suspensión respecto del punto ideal. */
-export type ShotTiming = 'veryEarly' | 'early' | 'green' | 'late' | 'veryLate'
 export type ShotInFlight = {
   n: number
   by: Side

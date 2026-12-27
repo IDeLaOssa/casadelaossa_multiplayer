@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { RIM, SHOT_FULL_MS, SHOT_IDEAL_MS } from '../../../src/games/basketball/config'
-import { HAND_H, dunkPose, fakePose, followPose, jumpPose, meterArc } from '../../../src/games/basketball/pose'
+import { AVATAR_H, HAND_H, dunkPose, fakePose, followPose, jumpPose, meterArc, meterWindow, WINDOW_MIN_PX } from '../../../src/games/basketball/pose'
 
 describe('posturas del tiro', () => {
   it('agacha, sube con el balón sobre la cabeza y está en lo alto en el punto ideal', () => {
@@ -30,6 +30,22 @@ describe('posturas del tiro', () => {
 })
 
 describe('medidor curvo', () => {
+  it('mide máx(72 px, 1,1 × jugador en pantalla) y el grosor va en proporción', () => {
+    for (const zoom of [0.4, 0.6, 1.07, 1.6]) {
+      const m = meterArc({ x: 600, y: 350 }, zoom)
+      expect(m.height * zoom).toBeCloseTo(Math.max(72, 1.1 * AVATAR_H * zoom), 6)
+      expect(m.width / m.height).toBeCloseTo(meterArc({ x: 600, y: 350 }, 1).width / meterArc({ x: 600, y: 350 }, 1).height, 9)
+    }
+  })
+
+  it('la ventana dibujada mide al menos 6 px y sigue centrada en la real', () => {
+    const [a, b] = meterWindow(0.64, 0.66, 100, 0.72) // 2 u = 1,4 px
+    expect((b - a) * 100 * 0.72).toBeCloseTo(WINDOW_MIN_PX, 6)
+    expect(WINDOW_MIN_PX).toBeGreaterThanOrEqual(6)
+    expect((a + b) / 2).toBeCloseTo(0.65, 9)
+    expect(meterWindow(0.5, 0.8, 100, 1)).toEqual([0.5, 0.8])
+  })
+
   it('mide al menos 64 px en pantalla y va al lado contrario del aro, curvado hacia fuera', () => {
     for (const zoom of [0.4, 0.6, 1, 1.6]) {
       const left = meterArc({ x: 600, y: 350 }, zoom)
