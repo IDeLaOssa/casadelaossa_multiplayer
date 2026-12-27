@@ -99,6 +99,14 @@
 /* Jugada preparada: violeta y, para no depender del color, marco de trazos en las dos casillas. */
 .chess-root .chess-sq.premove { box-shadow: inset 0 0 0 100vmax var(--hl-pre); }
 .chess-root .chess-sq.premove .chess-coord { color: #fff; opacity: 1; }
+/* Si además es la última jugada o la selección, su color queda en una banda por fuera de los trazos. */
+.chess-root .chess-sq.premove:is(.last, .selected) {
+  --banda: max(4px, 1.3cqw);
+  box-shadow: inset 0 0 0 var(--banda) var(--ring), inset 0 0 0 100vmax var(--hl-pre);
+}
+.chess-root .chess-sq.premove.last { --ring: #f0bc00; }
+.chess-root .chess-sq.premove.selected { --ring: #1f6fe0; }
+.chess-root .chess-sq.premove:is(.last, .selected)::before { inset: var(--banda); }
 .chess-root .chess-sq.premove::before {
   content: '';
   position: absolute;
@@ -260,7 +268,11 @@
   font-family: 'Segoe UI Symbol', 'Noto Sans Symbols 2', 'DejaVu Sans', 'Apple Symbols', serif;
 }
 .chess-root .chess-cap-piece.w { color: #fffdf6; -webkit-text-stroke: 0.8px #2a2a2a; }
-.chess-root .chess-cap-piece.b { color: #1d1d1f; -webkit-text-stroke: 0.4px #000; text-shadow: 0 0 2px rgba(255, 255, 255, 0.5); }
+.chess-root .chess-cap-piece.b {
+  color: #1d1d1f;
+  /* Contorno claro: sobre el panel oscuro las negras casi no se veían. */
+  text-shadow: 1px 0 0 var(--sq-light), -1px 0 0 var(--sq-light), 0 1px 0 var(--sq-light), 0 -1px 0 var(--sq-light);
+}
 .chess-root .chess-adv { margin-left: calc(0.32em + 6px); font-size: 0.8rem; font-weight: 700; color: var(--muted); }
 
 /* Capa de flechas y círculos (botón derecho): encima del tablero, sin recoger eventos */
@@ -279,7 +291,10 @@
 /* ---- Partida a pantalla completa: todo a la vista, sin desplazar ---- */
 /* El tablero mide lo que quepa de ancho o de alto; --b es su lado. Vertical: estado, rival,
    tablero, yo, últimas jugadas y botones. Horizontal: tablero a la izquierda y panel a la derecha. */
-.screen-match.is-immersive .chess-game {
+/* Las medidas van en la pantalla: las usan el tablero y los avisos. */
+.screen-match.is-immersive:has(.chess-game) {
+  /* Una variable no admite el respaldo de «declarar dos veces»: se elige con @supports. */
+  --vh: 100vh;
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
@@ -289,8 +304,13 @@
   /* Alto de todo lo que no es tablero: estado 52, relojes 2×44, tira 24, botones 44, huecos y márgenes. */
   --b: min(
     100vw - 2 * var(--pad) - var(--safe-l) - var(--safe-r),
-    100dvh - 244px - var(--safe-t) - var(--safe-b)
+    var(--vh) - 244px - var(--safe-t) - var(--safe-b)
   );
+}
+@supports (height: 100dvh) {
+  .screen-match.is-immersive:has(.chess-game) { --vh: 100dvh; }
+}
+.screen-match.is-immersive .chess-game {
   position: absolute;
   inset: 0;
   display: grid;
@@ -375,13 +395,17 @@
 .screen-match.is-immersive .chess-game .chess-offer .chess-btn { padding: 0 10px; font-size: 0.8rem; }
 
 @media (orientation: landscape) {
-  .screen-match.is-immersive .chess-game {
-    --gap: 6px;
+  .screen-match.is-immersive:has(.chess-game) {
     --b: min(
-      100dvh - 2 * var(--pad) - var(--safe-t) - var(--safe-b),
+      var(--vh) - 2 * var(--pad) - var(--safe-t) - var(--safe-b),
       100vw - 2 * var(--pad) - 12px - 240px - var(--safe-l) - var(--safe-r)
     );
     --panel-w: min(340px, 100vw - var(--b) - 2 * var(--pad) - 12px - var(--safe-l) - var(--safe-r));
+    /* Lo que sobra de alto, a partes iguales y sin pisar las zonas seguras. */
+    --margen: calc((var(--vh) - var(--safe-t) - var(--safe-b) - var(--b)) / 2);
+  }
+  .screen-match.is-immersive .chess-game {
+    --gap: 6px;
     grid-template-columns: var(--b) var(--panel-w);
     grid-template-rows: 52px 44px minmax(0, 1fr) 44px 44px;
     /* El alto es el del tablero: la lista de jugadas se queda con lo que sobre. */
@@ -391,8 +415,6 @@
     align-content: stretch;
   }
   .screen-match.is-immersive .chess-game {
-    /* Lo que sobra de alto, a partes iguales y sin pisar las zonas seguras. */
-    --margen: calc((100dvh - var(--safe-t) - var(--safe-b) - var(--b)) / 2);
     padding-top: calc(var(--safe-t) + var(--margen));
     padding-bottom: calc(var(--safe-b) + var(--margen));
   }
@@ -401,15 +423,12 @@
     display: block;
     min-height: 0;
     max-height: none;
-    padding: 4px 8px 4px 2.6em;
+    padding: 4px 8px;
     overflow-y: auto;
     line-height: 1.4;
-    list-style: decimal;
-    counter-reset: none;
   }
   .screen-match.is-immersive .chess-game .chess-moves:empty { display: none; }
-  .screen-match.is-immersive .chess-game .chess-moves li { display: grid; grid-template-columns: 1fr 1fr; }
-  .screen-match.is-immersive .chess-game .chess-moves li::before { content: none; }
+  .screen-match.is-immersive .chess-game .chess-moves li { display: grid; grid-template-columns: 4ch 1fr 1fr; }
 }
 
 /* Avisos de la partida (rival desconectado…): sobre el estado y el rival, nunca bajo el menú. */
@@ -418,6 +437,17 @@
   left: calc(env(safe-area-inset-left, 0px) + 8px);
   transform: none;
   max-width: calc(100% - 76px);
+}
+/* En horizontal ahí está el tablero: van en el panel, sobre la lista de jugadas. */
+@media (orientation: landscape) {
+  .screen-match.is-immersive:has(.chess-game) .match-notices {
+    top: calc(var(--safe-t) + var(--margen) + 108px);
+    left: auto;
+    right: calc(var(--safe-r) + (100vw - var(--safe-l) - var(--safe-r) - var(--b) - 12px - var(--panel-w)) / 2);
+    width: var(--panel-w);
+    max-width: none;
+    align-items: stretch;
+  }
 }
 
 /* ---- Pantalla de análisis ---- */
@@ -442,3 +472,33 @@
 
 .an-eval.is-flipped .an-eval-fill { top: 0; bottom: auto; }
 .an-num { text-align: right; font-size: 0.8rem; opacity: 0.7; }
+
+/* Móvil tumbado: el tablero cabe entero a la izquierda; a la derecha, datos, controles y jugadas
+   con su propio desplazamiento. La cabecera de la app se queda (lleva la vuelta al grupo). */
+@media (orientation: landscape) and (max-height: 500px) {
+  #app:has(.screen-analysis) { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+  #app:has(.screen-analysis) .app-outlet { flex: 1; min-height: 0; padding: 0; }
+  /* La barra de secciones fija de abajo se comería 64px: para volver está «‹ GRUPO». */
+  #app:has(.screen-analysis) .section-nav { display: none; }
+  .screen-analysis.chess-root {
+    container-type: size;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    align-items: stretch;
+    gap: 4px 12px;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    padding: 8px;
+  }
+  .screen-analysis .an-layout { display: contents; }
+  /* 20px de la barra de ventaja y su hueco; al panel le quedan al menos 240px. */
+  .screen-analysis .an-board-wrap { grid-area: 1 / 1 / 4 / 2; align-self: center; width: calc(min(100cqh, 100cqw - 272px) + 20px); }
+  .screen-analysis .an-head { grid-area: 1 / 2; }
+  .screen-analysis .an-status { grid-area: 2 / 2; }
+  .screen-analysis .an-side { grid-area: 3 / 2; display: flex; flex-direction: column; min-height: 0; }
+  .screen-analysis .an-nav { margin-bottom: 4px; }
+  .screen-analysis .an-caption { margin-bottom: 4px; }
+  .screen-analysis .an-moves { flex: 1; min-height: 0; max-height: none; }
+}
